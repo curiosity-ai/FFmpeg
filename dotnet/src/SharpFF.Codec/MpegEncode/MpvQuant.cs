@@ -908,6 +908,7 @@ internal sealed partial class MpvContext
             case IdctKind.Simple: SimpleIdct.PutTransposed(block, dst, stride); break;
             case IdctKind.Xvid: XvidIdct.Put(block, dst, stride); break;
             case IdctKind.Wmv2: Wmv2Dsp.Put(Transposed(block), dst, stride); break;
+            case IdctKind.Faan: FaanIdct.Put(block, dst, stride); break;
             default: JRevDct.Put(block, dst, stride); break;
         }
     }
@@ -919,6 +920,7 @@ internal sealed partial class MpvContext
             case IdctKind.Simple: SimpleIdct.AddTransposed(block, dst, stride); break;
             case IdctKind.Xvid: XvidIdct.Add(block, dst, stride); break;
             case IdctKind.Wmv2: Wmv2Dsp.Add(Transposed(block), dst, stride); break;
+            case IdctKind.Faan: FaanIdct.Add(block, dst, stride); break;
             default: JRevDct.Add(block, dst, stride); break;
         }
     }

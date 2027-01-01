@@ -7,7 +7,7 @@ using SharpFF.Util;
 
 namespace SharpFF.Codec.MpegEncode;
 
-internal enum IdctKind { Simple, Xvid, Int, Wmv2 }
+internal enum IdctKind { Simple, Xvid, Int, Wmv2, Faan }
 
 /// <summary>MPVMainEncContext: options, picture queue, rate control and everything that is shared by the slice contexts.</summary>
 internal abstract partial class MpvEnc : Encoder
@@ -159,7 +159,7 @@ internal abstract partial class MpvEnc : Encoder
         {
             1 => (IdctKind.Int, false),
             14 => (IdctKind.Xvid, false),
-            20 => throw SharpFFException.NotSupported("floating point AAN IDCT"),
+            20 => (IdctKind.Faan, false),
             _ => (IdctKind.Simple, true),
         };
         SetPermutation();
@@ -180,7 +180,7 @@ internal abstract partial class MpvEnc : Encoder
                 IdctKind.Xvid => XvidIdct.Permutation[i],
                 _ => (byte)i,
             };
-        PermNone = IdctAlgo == IdctKind.Wmv2;
+        PermNone = IdctAlgo is IdctKind.Wmv2 or IdctKind.Faan;
         PermTranspose = IdctAlgo == IdctKind.Simple;
     }
 

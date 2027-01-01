@@ -67,10 +67,54 @@ public class MpegEncodeTests
     [InlineData("amv", "yuvj420p", "-qscale 4")]
     public void MpegVideo(string codec, string format, string options) => Same(Source("176x144", 8, format), $"-c:v {codec} {options}{(options.Contains("-s ") || options.Contains("-pix_fmt") ? Sws : "")}");
 
+    // state of the slices other than the first
+    [Theory]
+    [InlineData("mpeg2video", "-b:v 400k -tcplx_mask 0.5 -bf 2 -slices 3")]
+    [InlineData("mpeg4", "-b:v 300k -mpv_flags +qp_rd -mbd 2 -slices 3")]
+    [InlineData("mpeg4", "-qscale 5 -error_rate 50 -slices 2")]
+    [InlineData("mpeg1video", "-qscale 5 -motion_est zero -mepre 1 -subcmp satd -slices 3")]
+    // the quantiser of the H.263 family
+    [InlineData("h263", "-qscale 5 -inter_matrix 8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71")]
+    [InlineData("flv", "-qscale 5 -intra_matrix 8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71 -g 3")]
+    // comparison functions that use the scratch buffer of the sub-pel search
+    [InlineData("mpeg4", "-qscale 5 -mbcmp rd -flags +mv4")]
+    [InlineData("mpeg4", "-qscale 5 -mbcmp nsse+chroma -flags +mv4")]
+    [InlineData("mpeg2video", "-qscale 5 -idct faani -mbd rd")]
+    [InlineData("mpeg4", "-qscale 5 -idct faani")]
+    [InlineData("mpeg1video", "-b:v 200k -maxrate 200k -bf 2 -tcplx_mask 0.1 -mpv_flags +naq")]
+    [InlineData("mpeg2video", "-b:v 400k -bf 1 -rc_override 0,2,5/3,7,-50")]
+    public void StateOfMacroblocks(string codec, string options) => Same(Source("176x144", 8), $"-c:v {codec} {options}");
+
+    /// <summary>Some macroblocks have no candidate mode. C reaches av_unreachable there, so its packets are no reference; C must decode ours to the same pictures as the port.</summary>
+    [Fact]
+    public void NoCandidateMode()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"nocand-{Guid.NewGuid():N}.nut");
+        try
+        {
+            File.WriteAllBytes(file, Net(Source("176x144", 8), "-threads 1 -c:v mpeg1video -b:v 200k -bf 1 -cmp msad -intra_penalty 2000 -mbd 1 -f nut"));
+            AssertSame(file, "-f framecrc", "-threads 1 -err_detect explode");
+        }
+        finally { File.Delete(file); }
+    }
+
+    // frame threads are the default of the MJPEG encoder: no restart markers
+    [Theory]
+    [InlineData("-threads 3")]
+    [InlineData("-threads 3 -thread_type slice")]
+    [InlineData("-threads 3 -slices 2")]
+    public void MjpegThreads(string options) =>
+        AssertSame(Source("176x144", 4, "yuvj422p"), $"-c:v mjpeg -q:v 5 {options} -f framecrc");
+
+    [Fact]
+    public void InterlacedDctComparison() =>
+        Assert.Throws<SharpFFException>(() => Net(Source("176x144", 2), "-c:v mpeg4 -flags +ildct -ildctcmp rd -f framecrc"));
+
     [Theory]
     [InlineData("1280x720", "yuv422p", "-b:v 90M -mbd rd")]
     [InlineData("1920x1080", "yuv422p", "-b:v 120M -flags +ildct")]
     [InlineData("1920x1080", "yuv422p10le", "-b:v 185M")]
+    [InlineData("270x135", "yuv422p10le", "-profile:v dnxhr_hqx -trellis 1")] // C has no trellis for 10 bits
     [InlineData("270x135", "yuv422p", "-profile:v dnxhr_lb")]
     [InlineData("270x135", "yuv422p10le", "-profile:v dnxhr_hqx")]
     [InlineData("270x135", "gbrp10le", "-profile:v dnxhr_444")]
@@ -82,6 +126,7 @@ public class MpegEncodeTests
     [InlineData("720x576", "yuv422p", "-flags +ildct")]
     [InlineData("1440x1080", "yuv422p", "-flags +ildct")]
     [InlineData("960x720", "yuv422p", "-fps_mode cfr -r 50 -quant_deadzone 20")]
+    [InlineData("720x576", "yuv420p", "-flags +ildct -ildctcmp zero")]
     public void DvVideo(string size, string format, string options) =>
         Same(Media($"mpegenc-dv-{size}-{format}.y4m", $"-f lavfi -i testsrc2=s={size}:r=25,noise=alls=12:allf=t,format={format},setparams=chroma_location=topleft -frames:v 2"), "-c:v dvvideo " + options);
 

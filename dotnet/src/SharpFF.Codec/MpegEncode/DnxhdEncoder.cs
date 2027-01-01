@@ -343,6 +343,7 @@ internal sealed class DnxhdEncoder : MpvEnc
         if (_depth == 10) DnxhdIdct.Transform10(t);
         else if (IdctAlgo == IdctKind.Simple) SimpleIdct.Transform(t, true);
         else if (IdctAlgo == IdctKind.Int) JRevDct.Transform(t);
+        else if (IdctAlgo == IdctKind.Faan) FaanIdct.Transform(t);
         else throw SharpFFException.NotSupported("the Xvid IDCT for DNxHD"); // C fails an assertion
         var sum = Vector256<int>.Zero;
         for (int i = 0; i < 64; i += 16)
