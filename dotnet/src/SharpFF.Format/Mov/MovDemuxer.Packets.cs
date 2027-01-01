@@ -437,28 +437,36 @@ internal sealed partial class MovDemuxer
         }
         if (!have)
         {
-            if (!IO.CanReach(e.Pos))
+            try
             {
-                if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
-                throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
+                if (!IO.CanReach(e.Pos))
+                {
+                    if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
+                    throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
+                }
+                if (e.Pos < 0) throw SharpFFException.InvalidData("invalid sample position");
+                IO.Seek(e.Pos);
+                if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
+                {
+                    if (!ReadEia608(IO, pkt, e.Size)) throw SharpFFException.InvalidData("invalid c608 sample");
+                }
+                else if (sc.Iamf is not null)
+                {
+                    FinalizePacket(st, sc, e, current.Index, trim, pkt);
+                    return ReadIamfSample(sc, pkt, e.Size);
+                }
+                else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
+                else
+                {
+                    int size = e.Size;
+                    if (st.Par.CodecId == CodecId.Apv && size > 4) size = (int)Math.Min(IO.ReadU32BE(), (uint)size - 4);
+                    if (!IO.ReadPacket(pkt, size)) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
+                }
             }
-            if (e.Pos < 0) throw SharpFFException.InvalidData("invalid sample position");
-            IO.Seek(e.Pos);
-            if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
-            {
-                if (!ReadEia608(IO, pkt, e.Size)) throw SharpFFException.InvalidData("invalid c608 sample");
-            }
-            else if (sc.Iamf is not null)
-            {
-                FinalizePacket(st, sc, e, current.Index, trim, pkt);
-                return ReadIamfSample(sc, pkt, e.Size);
-            }
-            else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
-            else
-            {
-                int size = e.Size;
-                if (st.Par.CodecId == CodecId.Apv && size > 4) size = (int)Math.Min(IO.ReadU32BE(), (uint)size - 4);
-                if (!IO.ReadPacket(pkt, size)) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
+            catch (SharpFFException ex) when (ex.Code != ErrorCode.EndOfFile && !IO.Eof)
+            {   // should_retry: the next call tries the same sample again
+                sc.Current = current;
+                throw;
             }
         }
         if (bufferPreroll)

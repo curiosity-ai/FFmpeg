@@ -26,9 +26,10 @@ public static class ExtractExtradata
     /// extract_extradata_lcevc: a unit with the sequence, global and additional information blocks of each unit. The blocks count
     /// bytes without emulation prevention, but keep it in the copy.
     /// </summary>
-    private static byte[]? Lcevc(ReadOnlySpan<byte> d)
+    private static byte[]? Lcevc(ReadOnlySpan<byte> d, bool strict = false)
     {
         List<byte> result = [];
+        if (strict && d.Length >= 4 && d.IndexOf("\0\0\u0001"u8) < 0) return Invalid(strict);
         for (int start = d.IndexOf("\0\0\u0001"u8); start >= 0;)
         {
             var unit = d[(start + 3)..];
@@ -42,22 +43,22 @@ public static class ExtractExtradata
             while (p < last)
             {
                 int block = p, code = Next(unit, ref p, ref zeros), size = code >> 5;
-                if (size == 6) return null;
+                if (size == 6) return Invalid(strict);
                 if (size == 7)
                 {
                     long n = 0;
                     for (int i = 0, b = 128; i < 10 && (b & 128) != 0; i++)
                     {
-                        if (p >= unit.Length) return null;
+                        if (p >= unit.Length) return Invalid(strict);
                         b = Next(unit, ref p, ref zeros);
                         n = Math.Min(n << 7 | (uint)b & 127, int.MaxValue);
                     }
                     size = (int)n;
                 }
-                if (size > last - p) return null;
+                if (size > last - p) return Invalid(strict);
                 for (int i = 0; i < size; i++)
                 {
-                    if (p >= last) return null;
+                    if (p >= last) return Invalid(strict);
                     Next(unit, ref p, ref zeros);
                 }
                 if ((code & 31) is not (0 or 1 or 5)) continue;
@@ -65,7 +66,7 @@ public static class ExtractExtradata
                 (any, config) = (true, config | (code & 31) != 5);
                 result.AddRange(unit[block..p]);
             }
-            if (any && !config) return null;
+            if (any && !config) return Invalid(strict);
             if (any) result.Add(0x80);
         }
         return result.Count == 0 ? null : [.. result];
@@ -133,8 +134,14 @@ public static class ExtractExtradata
         return null;
     }
 
-    /// <summary>Extract as the bitstream filter does it: a packet of H.264, HEVC or VVC without start codes is an error.</summary>
-    internal static byte[]? ExtractStrict(CodecId id, ReadOnlySpan<byte> d) => id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc ? H2645(id, d, null, true) : Extract(id, d);
+    /// <summary>Extract as the bitstream filter does it: invalid data, like a packet of H.264, HEVC or VVC without start codes, is an error.</summary>
+    internal static byte[]? ExtractStrict(CodecId id, ReadOnlySpan<byte> d) => id switch
+    {
+        CodecId.H264 or CodecId.Hevc or CodecId.Vvc => H2645(id, d, null, true),
+        CodecId.Av1 => Av1(d, true),
+        CodecId.Lcevc => Lcevc(d, true),
+        _ => Extract(id, d),
+    };
 
     /// <summary>The extradata as Extract; what remains of the packet without it goes to <paramref name="rest"/> (option remove).</summary>
     internal static byte[]? Remove(CodecId id, ReadOnlySpan<byte> d, MemoryStream rest)
@@ -214,7 +221,7 @@ public static class ExtractExtradata
         return o is not null && sps && (!hevc || vps) ? o.ToArray() : null;
     }
 
-    private static byte[]? Av1(ReadOnlySpan<byte> d)
+    private static byte[]? Av1(ReadOnlySpan<byte> d, bool strict = false)
     {
         MemoryStream? o = null;
         bool seq = false;
@@ -223,13 +230,13 @@ public static class ExtractExtradata
             byte h = d[0];
             int type = h >> 3 & 15, pos = 1 + (h >> 2 & 1);
             long size;
-            if ((h & 0x80) != 0 || pos > d.Length) return null;
+            if ((h & 0x80) != 0 || pos > d.Length) return Invalid(strict);
             if ((h & 2) != 0)
             {
-                if (!Leb(d, ref pos, out size)) return null;
+                if (!Leb(d, ref pos, out size)) return Invalid(strict);
             }
             else size = d.Length - pos;
-            if (size > d.Length - pos) return null;
+            if (size > d.Length - pos) return Invalid(strict);
             int total = pos + (int)size;
             bool global = type == 1;
             if (type == 5)
@@ -246,6 +253,8 @@ public static class ExtractExtradata
         }
         return seq ? o!.ToArray() : null;
     }
+
+    private static byte[]? Invalid(bool strict) => strict ? throw SharpFFException.InvalidData("extract_extradata: invalid data") : null;
 
     private static bool Leb(ReadOnlySpan<byte> d, ref int pos, out long v)
     {

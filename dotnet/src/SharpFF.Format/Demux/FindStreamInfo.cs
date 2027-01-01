@@ -26,7 +26,7 @@ public abstract partial class Demuxer
             sti.ExtractSupported = ExtractExtradata.Supports(st.Par.CodecId);
             sti.ExtractInited = true;
         }
-        if (sti.ExtractSupported && ExtractExtradata.Extract(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
+        if (sti.ExtractSupported && ExtractExtradata.ExtractStrict(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
     }
 
     private SharpFFException? _readError;
@@ -473,7 +473,15 @@ public abstract partial class Demuxer
                 RfpsAddFrame(st, pkt.Dts);
                 if (pkt.Dts != pkt.Pts && pkt.Dts != FFConst.NoPts && pkt.Pts != FFConst.NoPts) info.FrameDelayEvidence = true;
             }
-            if (sti.Ctx.ExtraData.Length == 0) TryExtractExtradata(st, pkt);
+            if (sti.Ctx.ExtraData.Length == 0)
+                try { TryExtractExtradata(st, pkt); }
+                catch (SharpFFException e)
+                {   // find_stream_info_err: nothing that was found so far is used
+                    _readError = e;
+                    Log.Warn($"probing stopped: {e.Message}");
+                    foreach (var s in Streams) EndProbe(s.State);
+                    return;
+                }
             TryDecodeFrame(st, pkt, frame);
             sti.CodecInfoNbFrames++;
         }
@@ -518,10 +526,15 @@ public abstract partial class Demuxer
                 AddCpbProperties(st.Par);
             }
             sti.CtxInited = false;
-            sti.Info = null;
-            sti.ProbeInited = false;
-            CloseDecoder(sti);
+            EndProbe(sti);
         }
+    }
+
+    private static void EndProbe(StreamState sti)
+    {
+        sti.Info = null;
+        sti.ProbeInited = false;
+        CloseDecoder(sti);
     }
 
     /// <summary>The rates a decoder or parser found, as AVCPBProperties.</summary>

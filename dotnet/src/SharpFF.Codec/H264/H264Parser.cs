@@ -278,7 +278,7 @@ public sealed class H264Parser : Parser
     {
         gb.UeLong();
         int sliceType = gb.Ue31();
-        PictureType = (uint)sliceType > 9 ? PictureType.None : (sliceType % 5) switch
+        PictureType = (sliceType % 5) switch
         {
             0 => PictureType.P,
             1 => PictureType.B,

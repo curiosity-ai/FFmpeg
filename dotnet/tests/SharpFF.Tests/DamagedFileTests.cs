@@ -14,10 +14,12 @@ public class DamagedFileTests
     [InlineData("aac/al15_44.mp4", "dref", 8, "00000002")]
     [InlineData("aac/al15_44.mp4", "dref", 12, "00000008")]
     [InlineData("aac/al15_44.mp4", "stts", 8, "10000000")]
-    public void Mp4(string sample, string tag, int offset, string bytes)
+    [InlineData("mov/frag_overlap.mp4", "trun", 20, "2000000020000000")] // a sample that fails in the analysis fails again when it is read
+    [InlineData("flv/streamloop.flv", "0x170000000001", 5, "E1")] // no avcC: the analysis ends at the packet without start codes
+    public void Field(string sample, string tag, int offset, string bytes)
     {
         byte[] d = File.ReadAllBytes(Reference.Fate(sample));
-        Convert.FromHexString(bytes).CopyTo(d, d.AsSpan().IndexOf(Encoding.ASCII.GetBytes(tag)) + offset);
+        Convert.FromHexString(bytes).CopyTo(d, d.AsSpan().IndexOf(tag.StartsWith("0x") ? Convert.FromHexString(tag.AsSpan(2)) : Encoding.ASCII.GetBytes(tag)) + offset);
         Compare(d, Path.GetExtension(sample));
     }
 
