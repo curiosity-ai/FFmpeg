@@ -38,7 +38,7 @@ internal sealed class ApngDemuxer : Demuxer
         st.SetTimeBase(1, 100000);
         var ihdr = extra.ToArray().AsSpan();
         (st.Par.CodecType, st.Par.CodecId, st.Par.Width, st.Par.Height) = (MediaType.Video, CodecId.Apng, (int)BE(ihdr[8..]), (int)BE(ihdr[12..]));
-        if (st.Par.Width <= 0 || st.Par.Height <= 0) throw SharpFFException.InvalidData("invalid APNG size");
+        if (st.Par.Width <= 0 || st.Par.Height <= 0) throw SharpFFException.InvalidArgument("invalid APNG size");
         bool found = false;
         while (true)
         {

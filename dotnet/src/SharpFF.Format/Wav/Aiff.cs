@@ -103,12 +103,6 @@ public sealed class AiffDemuxer : PcmDemuxerBase
         bool done = false;
         while (left > 0 && !done)
         {
-            if (io.Eof)
-            {
-                if (offset <= 0 || par.BlockAlign == 0) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
-                done = true; // header parser hit EOF
-                break;
-            }
             long size = GetTag(out tag), pad = size & 1;
             left -= size + 8;
             switch (tag)

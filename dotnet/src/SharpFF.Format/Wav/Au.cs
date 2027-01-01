@@ -24,7 +24,7 @@ public sealed class AuDemuxer : PcmDemuxerBase
     {
         long next = IO.Position + size;
         var b = AudioFileTags.ReadChunk(IO, size);
-        if (b.Length < size) throw SharpFFException.InvalidData("truncated AU annotation");
+        if (b.Length < size) throw new SharpFFException(ErrorCode.EndOfFile, "truncated AU annotation");
         IO.Seek(next);
         ReadOnlySpan<byte> s = b;
         while (true)

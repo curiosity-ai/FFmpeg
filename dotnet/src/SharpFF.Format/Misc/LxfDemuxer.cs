@@ -76,9 +76,11 @@ internal sealed class LxfDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        if (PacketHeader() != 120) throw SharpFFException.InvalidData("expected 120 B size header");
+        int size = PacketHeader();
+        if (size < 0) throw new SharpFFException(ErrorCode.EndOfFile, "end of file in the LXF header");
+        if (size != 120) throw SharpFFException.InvalidData("expected 120 B size header");
         Span<byte> h = stackalloc byte[120];
-        if (IO.ReadExact(h) != 120) throw SharpFFException.InvalidData("truncated LXF header");
+        if (IO.ReadExact(h) != 120) throw new SharpFFException(ErrorCode.EndOfFile, "truncated LXF header");
         var st = NewStream();
         uint video = L(h, 40), disk = L(h, 116);
         st.Duration = L(h, 32);

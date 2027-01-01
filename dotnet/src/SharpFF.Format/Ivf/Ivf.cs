@@ -23,7 +23,7 @@ internal sealed class IvfDemuxer : Demuxer
         int den = (int)IO.ReadU32LE(), num = (int)IO.ReadU32LE();
         st.FrameCount = IO.ReadU32LE();
         Span<byte> unused = stackalloc byte[4];
-        if (IO.ReadExact(unused) < 4) throw SharpFFException.InvalidData("truncated IVF header");
+        if (IO.ReadExact(unused) is < 4 and var n) throw new SharpFFException(n == 0 ? ErrorCode.EndOfFile : ErrorCode.InvalidData, "truncated IVF header");
         // the time base usually is 1/frame rate, then this is the duration
         st.Duration = st.FrameCount;
         st.NeedParsing = ParseMode.Headers;
