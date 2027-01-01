@@ -75,6 +75,8 @@ public sealed class MediaProgram(int id)
     public List<int> StreamIndexes { get; } = [];
     public Dictionary<string, string> Metadata = [];
     public int PmtPid, PcrPid, PmtVersion = -1;
+    /// <summary>No stream of the program is wanted, so the demuxer can skip it.</summary>
+    public bool Discard;
     public long StartTime = FFConst.NoPts, EndTime = FFConst.NoPts;
     internal long WrapReference = FFConst.NoPts;
     internal int WrapBehavior;
@@ -184,10 +186,17 @@ public abstract partial class Demuxer : IDisposable
     }
 
     private int _maxStreams = -1;
-    protected internal MediaStream NewStream()
+    protected internal MediaStream NewStream() => TryNewStream() ?? throw new SharpFFException(ErrorCode.NoMemory, "No more streams are allowed");
+
+    /// <summary>avformat_new_stream: null when the limit of the option max_streams is reached.</summary>
+    protected internal MediaStream? TryNewStream()
     {
         if (_maxStreams < 0) _maxStreams = Options.Int("max_streams", 1000, 0);
-        if (Streams.Count >= _maxStreams) throw new SharpFFException(ErrorCode.NoMemory, $"Number of streams exceeds max_streams parameter ({_maxStreams}), see the documentation if you wish to increase it");
+        if (Streams.Count >= _maxStreams)
+        {
+            Log.Error($"Number of streams exceeds max_streams parameter ({_maxStreams}), see the documentation if you wish to increase it");
+            return null;
+        }
         var st = new MediaStream(Streams.Count);
         st.State.Info = new();
         Streams.Add(st);

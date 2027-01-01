@@ -136,6 +136,38 @@ public sealed class ContainerCommandTests : IDisposable
         -i WEBM -map 0 -c copy -f webm_chunk -header @/h.hdr @/x.chk
         """);
 
+    /// <summary>The filters of a tee output run after the corrections of ffmpeg, so that the muxer itself gets the wrong timestamps.</summary>
+    [Fact]
+    public void Timestamps() => Compare("""
+        -i MP4 -map 0 -c copy -f tee [bsfs/v=setts=dts=5-N]@/a.ts|[f=framecrc]@/b
+        -i MP4 -map 0 -c copy -f tee [bsfs/v=setts=dts=5-N:onfail=ignore]@/a.ts|[f=framecrc]@/b
+        -i MP4 -map 0 -c copy -f tee [f=mp4:bsfs/v=setts=pts=DTS-5]@/a
+        -i MP4 -map 0 -c copy -f tee [f=framecrc:bsfs/v=setts=dts=NOPTS]@/a
+        -i MP4 -map 0 -c copy -f tee [f=matroska:bsfs/v=setts=ts=NOPTS]@/a
+        -i MP4 -map 0 -c copy -f tee [f=flv:bsfs/v=setts=dts=PREV_OUTDTS]@/a
+        -i MP4 -map 0:v -c copy -f tee [f=m4v:bsfs/v=setts=dts=5-N]@/a
+        -i MP4 -map 0:v -c copy -bsf:v setts=dts=5-N -f m4v @/a
+        -i MP4 -map 0 -c copy -bsf:v setts=pts=NOPTS:dts=NOPTS -f framecrc @/a
+        -i MP4 -map 0 -c copy -max_interleave_delta 100000 -bsf:a setts=ts=TS+200000 -f framecrc @/a
+        -i MP4 -map 0 -c copy -f tee [bsfs/v=setts=dts=mod(DTS,5120)]@/a.ts|[f=framecrc]@/b
+        """);
+
+    /// <summary>Streams beyond the limit are dropped, programs that are not wanted are skipped.</summary>
+    [Fact]
+    public void ProgramsAndStreamLimit()
+    {
+        Make("-i AV -map 0:v -map 0:a -map 0:a -c copy -program st=0:st=1 -program program_num=9:st=2 -f mpegts %/p.ts");
+        Make("-i AV -map 0:v -map 0:a -map 0:a -c:v copy -c:a:0 mp2 -c:a:1 ac3 -f vob %/a.vob");
+        Compare(string.Join('\n', Enumerable.Range(0, 3).SelectMany(static n => (string[])[$"-max_streams {n} -i AV -map 0 -c copy -f framecrc @/a", $"-max_streams {n} -i %/p.ts -map 0 -c copy -f framecrc @/a",
+            $"-max_streams {n} -i %/a.vob -map 0 -c copy -f framecrc @/a"])));
+        Compare("""
+            -i %/p.ts -map 0:2 -c copy -f framecrc @/a
+            -i %/p.ts -map 0:0 -c copy -f framecrc @/a
+            -ss 3 -i %/a.vob -map 0 -c copy -f framecrc @/a
+            -skip_changes 1 -i %/p.ts -c copy -f framecrc @/a
+            """);
+    }
+
     [Fact]
     public void ConcatScripts()
     {
