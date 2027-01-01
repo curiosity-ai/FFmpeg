@@ -33,7 +33,7 @@ public sealed class QtRleDecoder : KeptFrameDecoder
         if (!duplicate)
         {
             int size = (int)(g.BE32() & 0x3FFFFFFF), start = 0, height = Par.Height;
-            if (size - pkt.Size > size * 95L / 100) throw SharpFFException.InvalidData("qtrle: packet too small"); // discard_damaged_percentage
+            if (size - pkt.Size > size * (long)Options.DiscardDamaged / 100) throw SharpFFException.InvalidData("qtrle: packet too small");
             if ((g.BE16() & 8) != 0)
             {
                 if (pkt.Size < 14) duplicate = true;

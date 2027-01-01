@@ -25,7 +25,7 @@ internal sealed class FicDecoder : KeptFrameDecoder
 
     public FicDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _skipCursor = options.GetInt("skip_cursor", 0) != 0;
+        _skipCursor = options.GetBool("skip_cursor", 0) != 0;
         Par.PixelFormat = PixelFormat.Yuv420p;
         Par.BitsPerRawSample = 8;
     }

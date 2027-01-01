@@ -18,14 +18,36 @@ public sealed class CodecOptions : Dictionary<string, string>
         : Evaluate(name, s, def) is var d && Math.Abs(d) < 9.3e18 ? (long)Math.Round(d) : throw OutOfRange(name, s);
     public double GetDouble(string name, double def) =>
         !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : Evaluate(name, s, def);
+    /// <summary>An option with limits.</summary>
+    public int GetInt(string name, int def, int min, int max) => GetInt(name, def, min, max, default(ReadOnlySpan<string>));
     /// <summary>An option with limits and named values; the names stand for 0, 1, 2...</summary>
     public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<string> names)
     {
         if (!TryGetValue(name, out var s)) return def;
         int v = names.IndexOf(s);
-        if (v < 0) v = GetInt(name, def);
-        return v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+        double d = v >= 0 ? v : Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
     }
+    /// <summary>An option with limits whose names stand for the given values.</summary>
+    public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<(string Name, int Value)> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        double d = double.NaN;
+        foreach (var (n, v) in names) if (n == s) d = v;
+        if (double.IsNaN(d)) d = Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+    }
+    /// <summary>The value of a numeric option as in set_string_number (libavutil/opt.c), without the names of its unit.</summary>
+    internal static double Number(string name, string s, double def, double min, double max)
+    {
+        if (double.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double v)) return v;
+        try { return Expr.Parse(s, ["default", "max", "min", "none", "all"]).Eval([def, max, min, 0, -1]); }
+        catch (SharpFFException) { throw Unparsable(name, s); }
+    }
+
+    /// <summary>-discard_damaged_percentage: pictures of which more is missing are not returned.</summary>
+    internal int DiscardDamaged => GetInt("discard_damaged_percentage", 95, 0, 100);
+
     /// <summary>AV_OPT_TYPE_BOOL; -1 stands for "auto" and is an error unless <paramref name="auto"/> is set.</summary>
     public int GetBool(string name, int def, bool auto = false)
     {

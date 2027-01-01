@@ -35,7 +35,15 @@ internal sealed class CDecoder : Decoder
         (c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location) = ((int)par.ColorRange, par.ColorPrimaries, par.ColorTransfer, par.ColorSpace, par.ChromaLocation);
         (c.sample_rate, c.block_align, c.frame_size, c.sample_fmt) = (par.SampleRate, par.BlockAlign, par.FrameSize, (int)par.SampleFormat);
         c.ch_layout.Set(par.ChannelLayout);
+        c.flags = o.GetFlags("flags", 0, GenericOptions.Flags);
+        c.flags2 = o.GetFlags("flags2", 0, GenericOptions.Flags2);
         if (o.BitExact) c.flags |= 1 << 23;
+        (c.err_recognition, c.strict_std_compliance) = ((int)Detect, o.Strict);
+        if (!_audio)
+        {
+            c.idct_algo = GenericOptions.Idct(o);
+            c.discard_damaged_percentage = o.DiscardDamaged;
+        }
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
         if (_audio && o.TryGetValue("request_sample_fmt", out var rf)) c.request_sample_fmt = (int)SampleFormats.FromName(rf);
@@ -304,6 +312,28 @@ internal sealed class CDecoder : Decoder
     }
 }
 
+/// <summary>The names of options_table.h that translated codecs need.</summary>
+internal static class GenericOptions
+{
+    public static readonly (string, int)[] Flags =
+    [
+        ("unaligned", 1), ("qscale", 1 << 1), ("mv4", 1 << 2), ("output_corrupt", 1 << 3), ("qpel", 1 << 4), ("recon_frame", 1 << 6), ("copy_opaque", 1 << 7),
+        ("frame_duration", 1 << 8), ("pass1", 1 << 9), ("pass2", 1 << 10), ("loop", 1 << 11), ("gray", 1 << 13), ("psnr", 1 << 15), ("ildct", 1 << 18),
+        ("low_delay", 1 << 19), ("global_header", 1 << 22), ("bitexact", 1 << 23), ("aic", 1 << 24), ("ilme", 1 << 29), ("cgop", 1 << 31),
+    ];
+
+    public static readonly (string, int)[] Flags2 =
+    [
+        ("fast", 1), ("noout", 1 << 2), ("local_header", 1 << 3), ("chunks", 1 << 15), ("ignorecrop", 1 << 16), ("showall", 1 << 22), ("export_mvs", 1 << 28),
+        ("skip_manual", 1 << 29), ("ass_ro_flush_noop", 1 << 30), ("icc_profiles", 1 << 31), ("fixed_frame_size", 1 << 17),
+    ];
+
+    public static int Idct(CodecOptions o) => o.GetInt("idct", 0, 0, int.MaxValue, ("auto", 0), ("int", 1), ("simple", 2), ("simplemmx", 3), ("arm", 7), ("altivec", 8),
+        ("simplearm", 10), ("simplearmv5te", 16), ("simplearmv6", 17), ("simpleneon", 22), ("xvid", 14), ("xvidmmx", 14), ("faani", 20), ("simpleauto", 128));
+
+    public static int Dct(CodecOptions o) => o.GetInt("dct", 0, 0, int.MaxValue, ("auto", 0), ("fastint", 1), ("int", 2), ("mmx", 3), ("altivec", 5), ("faan", 6), ("neon", 7));
+}
+
 /// <summary>Runs a translated encoder behind the Encoder API.</summary>
 internal sealed class CEncoder : Encoder
 {
@@ -354,13 +384,6 @@ internal sealed class CEncoder : Encoder
         if (c.extradata_size > 0) Par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
     }
 
-    private static readonly (string, int)[] s_flags =
-    [
-        ("unaligned", 1), ("qscale", 1 << 1), ("mv4", 1 << 2), ("output_corrupt", 1 << 3), ("qpel", 1 << 4), ("recon_frame", 1 << 6), ("copy_opaque", 1 << 7),
-        ("frame_duration", 1 << 8), ("pass1", 1 << 9), ("pass2", 1 << 10), ("loop", 1 << 11), ("gray", 1 << 13), ("psnr", 1 << 15), ("ildct", 1 << 18),
-        ("low_delay", 1 << 19), ("global_header", 1 << 22), ("bitexact", 1 << 23), ("aic", 1 << 24), ("ilme", 1 << 29), ("cgop", 1 << 31),
-    ];
-
     /// <summary>Generic options (options_table.h).</summary>
     private void Generic(string k, string v)
     {
@@ -372,7 +395,7 @@ internal sealed class CEncoder : Encoder
             case "qscale" or "q" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
             case "global_quality": c.global_quality = Options.GetInt(k, 0); break;
             case "flags":
-                c.flags |= Options.GetFlags(k, 0, s_flags);
+                c.flags |= Options.GetFlags(k, 0, GenericOptions.Flags);
                 break;
             case "cutoff": c.cutoff = Options.GetInt(k, 0); break;
             case "qmin": c.qmin = Options.GetInt(k, 0); break;
@@ -382,7 +405,15 @@ internal sealed class CEncoder : Encoder
             case "compression_level": c.compression_level = Options.GetInt(k, 0); break;
             case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
             case "bf": c.max_b_frames = Options.GetInt(k, 0); break;
-            case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
+            case "strict": c.strict_std_compliance = Options.Strict; break;
+            case "slices" when !_audio: c.slices = Options.GetInt(k, 0, 0, int.MaxValue); break;
+            case "profile" or "level":
+                int value = v == "unknown" ? -99 : Array.Find(c.codec.options ?? [], x => x.Set is null && x.Unit == "avctx." + k && x.Name == v) is { } named ? Convert.ToInt32(named.Default) : Options.GetInt(k, -99);
+                if (k == "level") c.level = value;
+                else c.profile = value;
+                break;
+            case "me_range" when !_audio: c.me_range = Options.GetInt(k, 0); break;
+            case "dct" when !_audio: c.dct_algo = GenericOptions.Dct(Options); break;
         }
         static long Bits(string v) => v.EndsWith('k') ? (long)(double.Parse(v[..^1]) * 1000) : v.EndsWith('M') ? (long)(double.Parse(v[..^1]) * 1000000) : (long)double.Parse(v);
     }
