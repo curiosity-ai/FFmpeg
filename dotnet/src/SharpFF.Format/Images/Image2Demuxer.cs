@@ -351,8 +351,8 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         if (!IO.ReadPacket(pkt, size))
         {
             if (!_loop || pos == 0 || !IO.CanSeek) return false;
-            IO.Seek(0);
-            pos = 0;
+            IO.Seek(pos = 0);
+            if (_frameSize <= 0 && Streams[0].State.Parser is null) size = (int)IO.Length;
             if (!IO.ReadPacket(pkt, size)) return false;
         }
         pkt.StreamIndex = 0;
