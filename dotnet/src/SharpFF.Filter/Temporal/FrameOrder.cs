@@ -295,7 +295,7 @@ public sealed class FsyncFilter : VideoFilter
     protected internal override void Init()
     {
         try { _map = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(Options.Str("file"))); }
-        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"fsync: cannot read '{Options.Str("file")}'", e); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"fsync: cannot read '{Options.Str("file")}'", e, Options.Str("file")); }
     }
 
     private bool Line(out long input, out long output, out Rational tb, out int next)

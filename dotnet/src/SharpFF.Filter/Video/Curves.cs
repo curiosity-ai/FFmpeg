@@ -61,7 +61,7 @@ public sealed class CurvesFilter : Filter
     {
         byte[] b;
         try { b = File.ReadAllBytes(file); }
-        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of("curves", e); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of("curves", e, file, ErrorCode.NoDevice); }
         int pos = 2, curves = Read();
         for (int i = 0; i < Math.Min(curves, 4); i++)
         {

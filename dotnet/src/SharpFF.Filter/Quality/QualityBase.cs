@@ -37,7 +37,7 @@ internal sealed class StatsFile : IDisposable
     {
         if (string.IsNullOrEmpty(name)) return null;
         try { return new(name == "-" ? Console.OpenStandardOutput() : File.Create(name)); }
-        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"Could not open stats file {name}", e); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"Could not open stats file {name}", e, name); }
     }
 
     public void Write(string s) => _w.Write(s);
