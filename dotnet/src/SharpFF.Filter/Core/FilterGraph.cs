@@ -323,9 +323,15 @@ public sealed class FilterGraph : IDisposable
         var pending = new List<Filter>(_filters);
         while (pending.Count > 0)
         {
-            var ready = pending.FindAll(static f => f.FormatsReady);
+            // in graph order: a filter that looks at what its input offers sees what the filters before it offered in the same round
+            var ready = new List<Filter>();
+            foreach (var f in pending)
+            {
+                if (!f.FormatsReady) continue;
+                Query(f);
+                ready.Add(f);
+            }
             if (ready.Count == 0) throw SharpFFException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
-            foreach (var f in ready) Query(f);
             pending.RemoveAll(ready.Contains);
             MergeLinks(pending);
         }
