@@ -622,7 +622,7 @@ internal static class H264ParseUtil
                 if (d.Length - p < 2) return false;
                 int size = BinaryPrimitives.ReadUInt16BigEndian(d[p..]) + 2;
                 if (size > d.Length - p) return false;
-                if (!DecodeExtradataPsMp4(d.Slice(p, size), ps, explode) && explode) return false;
+                if (!DecodeExtradataPsMp4(d.Slice(p, size), ps, explode)) return false;
                 p += size;
             }
         }
