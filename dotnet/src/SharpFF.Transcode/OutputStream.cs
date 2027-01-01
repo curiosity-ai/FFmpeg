@@ -237,6 +237,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if ((enc.ColorRangesFor?.Invoke(Options) ?? enc.ColorRanges) is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
         if (ColorOptions.Get(Options, "color_range") is > 0 and var range) g.ColorRanges = [range];
         if (ColorOptions.Get(Options, "colorspace") is { } space and not 2) g.ColorSpaces = [space]; // 2 = unspecified
+        g.AlphaModes = ColorOptions.Get(Options, "alpha_mode") is > 0 and var alpha ? [alpha] : enc.AlphaModes;
         g.ChromaLocations = ColorOptions.Get(Options, "chroma_sample_location") is > 0 and var location ? [location] : enc.ChromaLocationsFor is { } locations ? locations(name is null ? PixelFormat.None : (PixelFormat)g.Formats![0]) : enc.ChromaLocations;
         var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold, Supported = enc.FrameRates, Clip = enc.Id == CodecId.Mpeg4 ? 65535 : 0 };
         if (For("r") is { } rate) sync.FrameRate = ParseUtils.VideoRate(rate);
@@ -328,6 +329,9 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             var sar = _aspect.Num != 0 ? Rational.Reduce((long)_aspect.Num * f.Height, (long)_aspect.Den * f.Width) : f.SampleAspectRatio;
             (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.FrameRate) = (f.PixelFormat, f.Width, f.Height, CheckedSar(f.Width, f.Height, sar), output.Sync!.FrameRate);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
+            p.AlphaMode = f.AlphaMode;
+            if (enc.AlphaModes is { } modes && p.AlphaMode != 0 && !modes.Contains(p.AlphaMode) && PixelFormats.Get(p.PixelFormat).Has(PixFmtFlags.Alpha))
+                throw SharpFFException.InvalidArgument($"Specified alpha mode '{(p.AlphaMode == 1 ? "premultiplied" : "straight")}' is not supported by the {enc.Name} encoder.");
             ColorOptions.ApplyTags(p, Options);
             p.BitsPerRawSample = bits;
             bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0;

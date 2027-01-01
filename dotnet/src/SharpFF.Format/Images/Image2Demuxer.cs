@@ -45,16 +45,6 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
 
     private static bool ParseBool(string? s) => s is "1" or "true" or "yes" or "y" or "on" or "enable";
 
-    public static Rational ParseRate(string s) => s switch
-    {
-        "ntsc" or "qntsc" or "sntsc" => new(30000, 1001),
-        "pal" or "qpal" or "spal" => new(25, 1),
-        "film" => new(24, 1),
-        "ntsc-film" => new(24000, 1001),
-        _ when s.IndexOfAny(['/', ':']) is >= 0 and var k => Rational.Reduce(long.Parse(s.AsSpan(0, k)), long.Parse(s.AsSpan(k + 1)), 1001000),
-        _ => Rational.FromDouble(double.Parse(s, CultureInfo.InvariantCulture), 1001000),
-    };
-
     /// <summary>find_image_range.</summary>
     private bool FindRange(int start, int range)
     {
@@ -97,7 +87,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
     public override void ReadHeader()
     {
         var st = NewStream();
-        var rate = Options.TryGetValue("framerate", out var fr) ? ParseRate(fr) : new Rational(25, 1);
+        var rate = Options.TryGetValue("framerate", out var fr) ? ParseUtils.VideoRate(fr) : new Rational(25, 1);
         if (rate.Num <= 0 || rate.Den <= 0) throw SharpFFException.InvalidArgument("invalid framerate");
         _loop = ParseBool(Options.GetValueOrDefault("loop"));
         _frameSize = Options.GetInt("frame_size", 0);

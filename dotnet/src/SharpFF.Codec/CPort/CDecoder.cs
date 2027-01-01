@@ -33,6 +33,7 @@ internal sealed class CDecoder : Decoder
         (c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt) = (par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat);
         (c.sample_aspect_ratio, c.framerate, c.field_order) = (par.SampleAspectRatio, par.FrameRate, (int)par.FieldOrder);
         (c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location) = ((int)par.ColorRange, par.ColorPrimaries, par.ColorTransfer, par.ColorSpace, par.ChromaLocation);
+        c.alpha_mode = par.AlphaMode;
         (c.sample_rate, c.block_align, c.frame_size, c.sample_fmt) = (par.SampleRate, par.BlockAlign, par.FrameSize, (int)par.SampleFormat);
         c.ch_layout.Set(par.ChannelLayout);
         if (o.BitExact) c.flags |= 1 << 23;
@@ -84,7 +85,7 @@ internal sealed class CDecoder : Decoder
             return;
         }
         (Par.PixelFormat, Par.Width, Par.Height, Par.SampleAspectRatio, Par.FieldOrder) = ((PixelFormat)c.pix_fmt, c.width, c.height, c.sample_aspect_ratio, (FieldOrder)c.field_order);
-        Par.FrameRate = c.framerate;
+        (Par.FrameRate, Par.AlphaMode) = (c.framerate, c.alpha_mode);
         (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation, Par.VideoDelay) = ((ColorRange)c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location, c.has_b_frames);
     }
 
@@ -105,7 +106,7 @@ internal sealed class CDecoder : Decoder
         }
         _c.pkt_timebase = PacketTimeBase;
         var last = _c.@internal.last_pkt_props;
-        (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
+        (last.pts, last.dts, last.duration, last.flags, last.size, last.pos) = (p.pts, p.dts, p.duration, p.flags, p.size, p.pos);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
         if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
         if (!DecodeStep()) p.Owner = null;
@@ -211,6 +212,7 @@ internal sealed class CDecoder : Decoder
         else
         {
             (f.PixelFormat, f.Width, f.Height, f.PictureType, f.SampleAspectRatio, f.RepeatPict) = ((PixelFormat)a.format, a.width, a.height, (PictureType)a.pict_type, a.sample_aspect_ratio, a.repeat_pict);
+            f.AlphaMode = a.alpha_mode;
             (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = ((ColorRange)a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location);
             for (int i = 0; i < 4 && !a.data[i].IsNull; i++)
             {
@@ -224,7 +226,7 @@ internal sealed class CDecoder : Decoder
         f.Flags = (FrameFlags)a.flags;
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
         if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
-        (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
+        (f.Pts, f.PktDts, f.Duration, f.PacketPosition, f.PacketSize) = (a.pts, a.pkt_dts, a.duration, a.PacketPosition, a.PacketSize);
         f.BestEffortTimestamp = failed ? FFConst.NoPts : GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
         var (trim, discard) = (a.Trim, (a.flags & 4) != 0);
@@ -495,7 +497,11 @@ internal sealed class CEncoder : Encoder
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
             c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Select(static l => l.Value).Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
-            { FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0 });
+            {
+                FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0,
+                ColorRanges = c.color_ranges is 1 or 2 ? [(ColorRange)c.color_ranges] : null, // 3 is both, which still excludes nothing
+                AlphaModes = c.alpha_modes is 1 or 2 ? [(int)c.alpha_modes] : null,
+            });
     }
 
     private static List<int> List(PS32 p, int end)

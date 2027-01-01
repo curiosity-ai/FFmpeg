@@ -15,7 +15,7 @@ internal sealed class Av1Parser : Parser
     private sealed class Sequence
     {
         public int Profile, Level, Points, BufferRemovalLength, PresentationLength, WidthBits, HeightBits, MaxWidth, MaxHeight, DeltaIdLength, IdLength, OrderHintBits;
-        public int ForceScreenContent, ForceIntegerMv, BitDepth, SubX, SubY, Primaries, Transfer, Matrix;
+        public int ForceScreenContent, ForceIntegerMv, BitDepth, SubX, SubY, Primaries, Transfer, Matrix, ChromaPosition;
         public bool Reduced, DecoderModel, EqualInterval, FrameIds, Superres, Mono, FullRange;
         public Rational FrameRate = new(0, 1);
         public readonly int[] PointIdc = new int[32];
@@ -56,6 +56,8 @@ internal sealed class Av1Parser : Parser
     public override void ParseComplete(ReadOnlySpan<byte> data) => ParseComplete(data, out _);
 
     /// <summary>The maximum frame size of the sequence.</summary>
+    /// <summary>AVCHROMA_LOC_*, which only the decoder sets; 0 when unknown.</summary>
+    internal int ChromaLocation => _seq?.ChromaPosition switch { 1 => 1, 2 => 3, _ => 0 };
     internal (int Width, int Height) SequenceSize => _seq is { } s ? (s.MaxWidth, s.MaxHeight) : default;
 
     /// <summary>False when the data is damaged; frame: there is one that has to be decoded.</summary>
@@ -271,7 +273,7 @@ internal sealed class Av1Parser : Parser
                     if (s.SubX != 0) s.SubY = r.ReadBit1();
                 }
             }
-            if (s.SubX != 0 && s.SubY != 0) r.Skip(2);
+            if (s.SubX != 0 && s.SubY != 0) s.ChromaPosition = (int)r.Read(2);
         }
         r.Skip(s.Mono ? 1 : 2); // separate_uv_delta_q, film_grain_params_present
         if (r.BitsLeft < 0) return false;

@@ -612,7 +612,7 @@ public abstract partial class Demuxer
         bool vvc = c.CodecId == CodecId.Vvc && p.ColorRange != ColorRange.Unspecified;
         if (vvc || p.CodecId is CodecId.Av1 or CodecId.Apv or CodecId.Jpegxl or CodecId.Jpegxl_anim) // the only parsers that set these
         {
-            if (!vvc) c.ChromaLocation = p.ChromaLocation;
+            if (!vvc && p.CodecId != CodecId.Av1) c.ChromaLocation = p.ChromaLocation;
             if (!vvc && p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
             (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
         }
@@ -970,17 +970,17 @@ public abstract partial class Demuxer
 /// <summary>ff_raw_*_read_header + ff_raw_read_partial_packet: reads an elementary stream in chunks and relies on the codec parser.</summary>
 public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxer
 {
-    public override DemuxerFlags Flags => DemuxerFlags.NoTimestamps | DemuxerFlags.GenericIndex;
+    public override DemuxerFlags Flags => DemuxerFlags.NoTimestamps | DemuxerFlags.GenericIndex | (Name == "m4v" ? DemuxerFlags.TsDiscont : 0);
 
     public override void ReadHeader()
     {
+        chunk = Options.Int("raw_packet_size", chunk, 1);
         var st = NewStream();
         (st.Par.CodecType, st.Par.CodecId, st.NeedParsing) = (type, id, ParseMode.FullRaw);
         if (type == MediaType.Audio) st.StartTime = 0;
         else if (type == MediaType.Video)
         {
-            var fr = Options.TryGetValue("framerate", out var s) ? Rational.FromDouble(double.Parse(s), 1001000) : new Rational(25, 1);
-            st.AvgFrameRate = fr;
+            st.AvgFrameRate = Options.TryGetValue("framerate", out var s) ? ParseUtils.VideoRate(s) : new Rational(25, 1);
             st.SetTimeBase(1, 1200000);
         }
     }

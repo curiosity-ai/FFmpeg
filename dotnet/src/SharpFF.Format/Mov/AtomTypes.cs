@@ -6,6 +6,7 @@ internal static partial class A
 {
     internal const uint iacb = 0x69616362;
     internal const uint frma = 0x66726d61;
+    internal const uint vmhd = 0x766d6864;
     internal const uint pssh = 0x70737368;
     internal const uint saio = 0x7361696f;
     internal const uint saiz = 0x7361697a;

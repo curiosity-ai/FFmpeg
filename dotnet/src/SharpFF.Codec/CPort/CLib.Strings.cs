@@ -134,7 +134,7 @@ internal abstract partial class CLib
                 case 'f': { double x = ScanDouble(t, i, out i); v = x; break; }
                 default:
                 {
-                    PS8 p = S(t) + i, e = default;
+                    PS8 p = S(width > 0 && i + width < t.Length ? t[i..(i + width)] : t[i..]), e = default;
                     v = strtol(p, ref e, 10);
                     i += e.IsNull ? 0 : e - p;
                     break;
@@ -197,7 +197,7 @@ internal abstract partial class CLib
     public static int sscanf(PS8 s, string f, PS8 a) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); return r.Count; }
     public static int sscanf(PS8 s, string f, PS8 a, PS8 b) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); if (r.Count > 1) Put(b, r[1]); return r.Count; }
 
-    /// <summary>%d with optional zero padding and width.</summary>
+    /// <summary>%d with optional zero padding, width or precision.</summary>
     public static int snprintf(PS8 d, ulong n, string f, params ReadOnlySpan<long> v)
     {
         var b = new System.Text.StringBuilder();
@@ -206,6 +206,7 @@ internal abstract partial class CLib
             if (f[i] != '%') { b.Append(f[i]); continue; }
             int w = 0;
             for (i++; char.IsAsciiDigit(f[i]); i++) w = w * 10 + f[i] - '0';
+            if (f[i] == '.') for (i++, w = 0; char.IsAsciiDigit(f[i]); i++) w = w * 10 + f[i] - '0';
             b.Append(v[k++].ToString("D" + w, System.Globalization.CultureInfo.InvariantCulture));
         }
         av_strlcpy(d, Utf8(b.ToString()), n);

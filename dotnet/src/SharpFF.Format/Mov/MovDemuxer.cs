@@ -95,6 +95,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.jp2h: ReadExtraFor(pb, a, CodecId.Jpeg2000); break;
             case A.mdat: if (a.Size != 0) _foundMdat = true; break;
             case A.mdhd: ReadMdhd(pb); break;
+            case A.vmhd: ReadVmhd(pb); break;
             case A.meta: ReadMeta(pb, a); break;
             case A.moof: ReadMoof(pb, a); break;
             case A.moov: ReadMoov(pb, a); break;

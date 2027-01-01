@@ -84,11 +84,12 @@ internal sealed class Svq3Decoder : Decoder
 
     public Svq3Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        (Par.PixelFormat, Par.ColorRange) = (PixelFormat.Yuvj420p, ColorRange.Jpeg);
+        (Par.PixelFormat, Par.ColorRange, Par.BitsPerRawSample) = (PixelFormat.Yuvj420p, ColorRange.Jpeg, 8);
         var x = par.ExtraData.AsSpan();
         int m = x.Length > 8 ? x[..^5].IndexOf("SEQH"u8) : -1;
         if (m >= 0) ReadSequenceHeader(x[m..], ref _halfPel, ref _thirdPel, ref _lowDelay, ref _watermark, ref _watermarkKey);
         else Images.ImageUtil.SetDimensions(Par, Par.Width, Par.Height);
+        if (m >= 0) Par.VideoDelay = _lowDelay ? 0 : 1;
         (_mbWidth, _mbHeight) = (Par.Width + 15 >> 4, Par.Height + 15 >> 4);
         _bStride = 4 * _mbWidth;
         _modes = new sbyte[(_mbWidth + 1) * 16];

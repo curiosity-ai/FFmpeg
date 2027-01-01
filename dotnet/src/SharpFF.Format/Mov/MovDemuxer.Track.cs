@@ -103,6 +103,15 @@ internal sealed partial class MovDemuxer
         pb.ReadU16BE();
     }
 
+    private void ReadVmhd(IOReader pb)
+    {
+        pb.ReadU32BE();
+        int mode = pb.ReadU16BE();
+        if (LastStream is not { Par.CodecType: MediaType.Video } st) return;
+        st.Par.AlphaMode = mode switch { 0x100 => 2, 0x102 => 1, _ => 0 };
+        if (mode is not (0 or 0x40 or 0x100 or 0x102)) Log.Warn($"Unhandled graphics mode: 0x{mode:x}");
+    }
+
     private void ReadTkhd(IOReader pb)
     {
         if (LastStream is not { } st) return;

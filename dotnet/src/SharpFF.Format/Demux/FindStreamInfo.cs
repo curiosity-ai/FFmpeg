@@ -118,6 +118,7 @@ public abstract partial class Demuxer
         S(ref c.ColorPrimaries, ref b.ColorPrimaries, d.ColorPrimaries);
         S(ref c.ColorTransfer, ref b.ColorTransfer, d.ColorTransfer);
         S(ref c.ColorSpace, ref b.ColorSpace, d.ColorSpace);
+        S(ref c.AlphaMode, ref b.AlphaMode, d.AlphaMode);
         S(ref c.ChromaLocation, ref b.ChromaLocation, d.ChromaLocation);
         S(ref c.VideoDelay, ref b.VideoDelay, d.VideoDelay);
         S(ref c.SampleFormat, ref b.SampleFormat, d.SampleFormat);

@@ -1,6 +1,7 @@
 // Port of libavformat/flvenc.c (metadata), avc.c, vpcc.c (codec configuration records) (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using SharpFF.Codec;
+using SharpFF.Format.Mux;
 using SharpFF.Format.Riff;
 using SharpFF.Util;
 using static SharpFF.Format.Flv.FlvConst;
@@ -187,9 +188,8 @@ internal sealed partial class FlvMuxer
                 SharpFF.Format.Mux.VvcConfig.Write(pb, d, true);
                 break;
             case CodecId.Av1:
-                if (d.Length == 0) break;
-                if ((d[0] & 0x80) == 0) throw SharpFFException.NotSupported("av1 without av1C extradata in FLV");
-                if (d[0] == 0x81 && d.Length >= 4) pb.Write(d);
+                try { Av1Obus.WriteAv1C(pb, d, true); }
+                catch (SharpFFException) { } // the return value is ignored
                 break;
         }
     }

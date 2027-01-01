@@ -377,7 +377,9 @@ internal sealed partial class MovMuxer
             pb.WriteU32BE(20);
             pb.WriteTag("vmhd");
             pb.WriteU32BE(1);
-            pb.WriteU64BE(0); // graphics mode "copy": CodecParameters has no alpha mode
+            pb.WriteU16BE((ushort)(t.Mode == Mode.Mov ? t.Par.AlphaMode switch { 1 => 0x102, 2 => 0x100, _ => 0 } : 0)); // mov_graphics_mode
+            pb.WriteU16BE(0);
+            pb.WriteU32BE(0);
         }
         else if (t.Par.CodecType == MediaType.Audio)
         {
