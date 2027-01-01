@@ -383,13 +383,14 @@ public sealed class WtvMuxer : Muxer
         long sector = IO.Position;
         int root = WriteRoot(sector);
         long end = IO.Position;
-        IO.Seek(0x30);
+        // as in C, the values land at the end when the output cannot seek
+        IO.TrySeek(0x30);
         IO.WriteU32LE((uint)root);
-        IO.Seek(0x38);
+        IO.TrySeek(IO.Position + 4);
         IO.WriteU32LE((uint)(sector >> Wtv.SectorBits));
-        IO.Seek(0x5c);
+        IO.TrySeek(0x5c);
         IO.WriteU32LE((uint)(end >> Wtv.SectorBits));
-        IO.Seek(end);
+        if (IO.CanSeek) IO.Seek(end);
     }
 
     public override void Dispose()

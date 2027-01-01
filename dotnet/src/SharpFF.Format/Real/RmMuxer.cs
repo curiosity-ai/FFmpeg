@@ -82,9 +82,8 @@ public sealed class RmMuxer : Muxer
         foreach (var s in _st) WriteMediaProperties(s);
 
         _dataPos = (int)IO.Position;
-        if (IO.CanSeek)
+        if (IO.TrySeek(dataOffset))
         {
-            IO.Seek(dataOffset);
             IO.WriteU32BE((uint)_dataPos);
             IO.Seek(_dataPos);
         }
