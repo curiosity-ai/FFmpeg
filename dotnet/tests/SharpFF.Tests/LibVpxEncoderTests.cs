@@ -389,6 +389,18 @@ public class LibVpxEncoderTests
         Vp9(clip, $"-deadline realtime -cpu-used {speed}");
     }
 
+    /// <summary>With more than one layer of alternate references the buffer for packets is larger: a small one lost pictures at the end of the clip.</summary>
+    [Theory]
+    [InlineData("yuv420p", "-auto-alt-ref 6")]
+    [InlineData("yuv420p", "-auto-alt-ref 1")]
+    [InlineData("yuv420p12le", "-auto-alt-ref 2")]
+    public void LargePacketsAtTheEnd(string format, string options)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-static-{format}.nut", $"-f lavfi -i nullsrc=s=66x48:r=30,geq=random(1)*255:128+random(2)*40:128 -frames:v 5 -c:v rawvideo -pix_fmt {format}");
+        SameTwoPasses(clip, "libvpx-vp9", "-cpu-used 4 -b:v 20M " + options);
+    }
+
     [Theory]
     [InlineData("libvpx", "-noise-sensitivity 9", "yuv420p")]
     [InlineData("libvpx-vp9", "-noise-sensitivity 9", "yuv420p")]

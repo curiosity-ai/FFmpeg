@@ -220,11 +220,12 @@ internal sealed class Vp9Codec : VpxCodec
     /// <summary>encoder_encode.</summary>
     public override void Encode(Frame? frame, int firstPlane, long pts, long duration, int flags, int deadline)
     {
-        if (frame != null && _bufferSize == 0)
+        if (frame != null)
         {
+            // grows at the second picture: only coding the first one finds out about more than one layer of alternate references
             int bits = (_config.SubX, _config.SubY) switch { (1, 1) => 12, (0, 0) => 24, _ => 16 } * (_config.BitDepth > 8 ? 2 : 1);
-            _bufferSize = Math.Max(_config.Width * _config.Height * bits / 8 * (_encoder.MultiLayerArf ? 8 : 2), 8192);
-            _buffer = new byte[_bufferSize];
+            int size = Math.Max(_config.Width * _config.Height * bits / 8 * (_encoder.MultiLayerArf ? 8 : 2), 8192);
+            if (_bufferSize < size) _buffer = new byte[_bufferSize = size];
         }
         ChooseMode(duration, deadline);
         if ((flags & VpxFlags.NoUpdateGolden) != 0 && (flags & VpxFlags.ForceGolden) != 0 || (flags & VpxFlags.NoUpdateAltRef) != 0 && (flags & VpxFlags.ForceAltRef) != 0)
