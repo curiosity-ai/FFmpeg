@@ -53,12 +53,12 @@ internal sealed partial class MpegTsMuxer
         foreach (var g in ts.Groups) w.Byte(Streams[g.StreamIndexes[g.EnhancementIndex]].Id);
     }
 
-    /// <summary>encode_str8: length byte and text; UTF-8 is announced when the text needs it.</summary>
-    private static byte[] EncodeString(string s)
+    /// <summary>encode_str8: length byte and text; UTF-8 is announced when the text needs it. Null if it is too long.</summary>
+    private static byte[]? EncodeString(string s)
     {
         byte[] d = Encoding.UTF8.GetBytes(s);
         bool utf8 = s.Length > 0 && s[0] >= 0x20 && d.Length != s.Length;
-        if (d.Length > (utf8 ? 254 : 255)) throw SharpFFException.InvalidArgument("Too long service or provider name");
+        if (d.Length > (utf8 ? 254 : 255)) return null;
         return utf8 ? [(byte)(d.Length + 1), 0x15, .. d] : [(byte)d.Length, .. d];
     }
 
@@ -225,7 +225,7 @@ internal sealed partial class MpegTsMuxer
                 case MediaType.Video:
                     if (type == 0xD1) w.Registration("drac"u8);
                     else if (type == 0xEA) w.Registration("VC-1"u8);
-                    else if (type == 0x24) w.Registration("HEVC"u8);
+                    else if (type == 0x24 && FormatUtil.Strictness(Options) <= 0) w.Registration("HEVC"u8);
                     else if (type is 0x42 or 0xD2 or 0xD4) w.Registration("AVSV"u8);
                     if (ts.Groups.Count > 0) LcevcDescriptor(ref w, ts, type);
                     break;

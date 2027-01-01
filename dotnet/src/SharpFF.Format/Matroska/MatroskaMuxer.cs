@@ -80,7 +80,7 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         _reserveCues = Options.GetInt("reserve_index_space", 0);
         _cuesToFront = Options.GetInt("cues_to_front", 0) != 0;
         _clusterSizeLimit = Options.GetInt("cluster_size_limit", -1);
-        _clusterTimeLimit = Options.GetInt("cluster_time_limit", -1);
+        _clusterTimeLimit = Options.GetLong("cluster_time_limit", -1);
         _seekable = IO.CanSeek && !_live;
         if (AvoidNegativeTs < 0) (AvoidNegativeTs, AvoidNegativeTsUsePts) = (1, true);
         _scale = TimestampScale();
@@ -674,8 +674,8 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
     private void FlushAudio()
     {
         if (_audioPkt.Size == 0) return;
-        WritePacketInternal(_audioPkt);
-        _audioPkt.Unref();
+        try { WritePacketInternal(_audioPkt); }
+        finally { _audioPkt.Unref(); } // not written again by the trailer
     }
 
     public override void WriteTrailer()

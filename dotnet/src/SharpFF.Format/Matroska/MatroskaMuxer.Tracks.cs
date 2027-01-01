@@ -150,7 +150,7 @@ internal sealed partial class MatroskaMuxer
                 Ebml.EndMaster(io, info);
                 break;
             case MediaType.Subtitle:
-                if (!native) throw SharpFFException.NotSupported($"Subtitle codec {CodecDescriptors.GetName(par.CodecId)} is not supported.");
+                if (!native) throw new SharpFFException(ErrorCode.NotImplemented, $"Subtitle codec {CodecDescriptors.GetName(par.CodecId)} is not supported.");
                 if (!webm && (disp & Disposition.Descriptions) != 0) Ebml.UInt(io, MkvId.Trackflagtextdescriptions, 1);
                 Ebml.UInt(io, MkvId.Tracktype, (ulong)subType);
                 break;
@@ -306,11 +306,20 @@ internal sealed partial class MatroskaMuxer
     /// <summary>mkv_update_codecprivate.</summary>
     private void UpdateCodecPrivate(byte[] ex, CodecParameters par, IOWriter io, Track t, int alternativeSize)
     {
-        AssembleCodecPrivate(par, ex, true, false);
+        try { AssembleCodecPrivate(par, ex, true, false); }
+        catch
+        {
+            _tmp.Reset();
+            throw;
+        }
         var d = _tmp.Data;
         if (d.Length > t.CodecPrivateSize)
         {
-            if (alternativeSize == 0) throw SharpFFException.InvalidData("no space for the new extradata");
+            if (alternativeSize == 0)
+            {
+                _tmp.Reset();
+                throw SharpFFException.InvalidData("no space for the new extradata");
+            }
             d = d[..alternativeSize];
         }
         io.Seek(t.CodecPrivateOffset);
@@ -327,7 +336,7 @@ internal sealed partial class MatroskaMuxer
             Ebml.UInt(io, MkvId.Trackmaxblkaddid, 0);
             if (par.CodecType == MediaType.Video) Ebml.Void(io, 3 + 4 + 4);
         }
-        if (webm || Side(par, PacketSideDataType.DoviConf) is not { Length: >= 9 } dovi) return;
+        if (Side(par, PacketSideDataType.DoviConf) is not { Length: >= 9 } dovi) return;
         if (dovi[2] <= 10)
         {
             Mapping("Dolby Vision configuration", dovi[2] > 7 ? 0x64767643u : 0x64766343u, DoviRecord(dovi));
@@ -459,9 +468,9 @@ internal sealed partial class MatroskaMuxer
     {
         var e = _tree;
         e.Open(MkvId.Videocolor);
-        if (par.ColorTransfer != 2) e.UInt(MkvId.Videocolortransfercharacteristics, (ulong)par.ColorTransfer);
-        if (par.ColorSpace != 2) e.UInt(MkvId.Videocolormatrixcoeff, (ulong)par.ColorSpace);
-        if (par.ColorPrimaries != 2) e.UInt(MkvId.Videocolorprimaries, (ulong)par.ColorPrimaries);
+        if (par.ColorTransfer is not 2 and < 19) e.UInt(MkvId.Videocolortransfercharacteristics, (ulong)par.ColorTransfer);
+        if (par.ColorSpace is not 2 and < 18) e.UInt(MkvId.Videocolormatrixcoeff, (ulong)par.ColorSpace);
+        if (par.ColorPrimaries is not 2 and < 23) e.UInt(MkvId.Videocolorprimaries, (ulong)par.ColorPrimaries);
         if (par.ColorRange != ColorRange.Unspecified) e.UInt(MkvId.Videocolorrange, (ulong)par.ColorRange);
         if (par.ChromaLocation is > 0 and <= 4)
         {

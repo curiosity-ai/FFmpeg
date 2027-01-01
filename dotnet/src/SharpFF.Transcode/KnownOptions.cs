@@ -21,7 +21,7 @@ internal static partial class KnownOptions
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek2any side_data_prefer_packet seek_flags seek_streams_individually serial_offset " +
-        "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
+        "skip_alpha skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
         "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
         "channel_order highpass max_order msbc non_pcm_mode non_pcm_options postfilter sbc_delay max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
         "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +

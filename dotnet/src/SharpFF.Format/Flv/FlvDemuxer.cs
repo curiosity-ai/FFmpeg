@@ -346,7 +346,6 @@ internal sealed partial class FlvDemuxer : Demuxer
     /// <summary>avio_read into a zeroed buffer; the size is kept when the file ends early.</summary>
     private byte[] ReadPadded(int size)
     {
-        if (IO.Length >= 0 && size > IO.Length) throw SharpFFException.InvalidData("extradata larger than the file");
         var b = new byte[size];
         IO.ReadExact(b);
         return b;
@@ -694,8 +693,9 @@ internal sealed partial class FlvDemuxer : Demuxer
                     else if (trackSize != 0)
                     {
                         // ff_get_extradata fails on short reads
-                        if (IO.Length >= 0 && trackSize > IO.Length - IO.Position) return Invalid;
-                        par.ExtraData = ReadPadded(trackSize);
+                        var data = new byte[trackSize];
+                        if (IO.ReadExact(data) != trackSize) return Invalid;
+                        par.ExtraData = data;
                         st.State.NeedContextUpdate = true;
                         if (par.CodecId == CodecId.Aac && GetMetadata("Encoder") == "Omnia A/XE" && par.ExtraData.Length > 2) par.ExtraData = par.ExtraData[..2];
                     }

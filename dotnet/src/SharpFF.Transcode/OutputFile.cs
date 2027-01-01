@@ -340,7 +340,14 @@ internal sealed class OutputFile : IDisposable
     public void Close()
     {
         if (!_headerWritten) throw SharpFFException.InvalidArgument("Nothing was written into output file, because at least one of its streams received no packets.");
-        _queue!.Flush();
+        try { _queue!.Flush(); }
+        catch (Exception e) when (e is SharpFFException or IOException or UnauthorizedAccessException)
+        {
+            // as in C the trailer is written also after an error, and the first error counts
+            try { _mux!.WriteTrailer(); }
+            catch (Exception x) when (x is SharpFFException or IOException or UnauthorizedAccessException) { }
+            throw;
+        }
         _mux!.WriteTrailer();
     }
 

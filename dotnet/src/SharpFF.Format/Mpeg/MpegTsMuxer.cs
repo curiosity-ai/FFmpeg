@@ -93,7 +93,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         _tsId = Range("mpegts_transport_stream_id", 1, 1, 0xFFFF);
         _networkId = Range("mpegts_original_network_id", 0xFF01, 1, 0xFFFF);
         int serviceId = Range("mpegts_service_id", 1, 1, 0xFFFF);
-        _serviceType = Options.Enum("mpegts_service_type", 1, ("digital_tv", 1), ("digital_radio", 2), ("teletext", 3), ("advanced_codec_digital_radio", 0x0A),
+        _serviceType = Options.Enum("mpegts_service_type", 1, (1, 255), ("digital_tv", 1), ("digital_radio", 2), ("teletext", 3), ("advanced_codec_digital_radio", 0x0A),
             ("mpeg2_digital_hdtv", 0x11), ("advanced_codec_digital_sdtv", 0x16), ("advanced_codec_digital_hdtv", 0x19), ("hevc_digital_hdtv", 0x1F));
         if (_serviceType is < 1 or > 0xFF) throw SharpFFException.OutOfRange($"Value {_serviceType} for parameter 'mpegts_service_type' out of range [1 - 255]");
         int pmtPid = _m2ts ? 0x100 : Range("mpegts_pmt_start_pid", 0x1000, FirstPid, LastPid), startPid = Range("mpegts_start_pid", 0x100, FirstPid, LastPid);
@@ -115,17 +115,16 @@ internal sealed partial class MpegTsMuxer : Muxer
         bool discontinuity = (_flags & TsFlags.Discontinuity) != 0;
         (_pat, _nit, _sdt) = (new(0, discontinuity), new(0x10, discontinuity), new(0x11, discontinuity));
         if (_m2ts && Programs.Count > 1) throw SharpFFException.InvalidArgument("Only one program is allowed in m2ts mode!");
-        _networkName = EncodeString((Meta.Get(Metadata, "service_provider") ?? "FFmpeg"));
         _services = new Service[Math.Max(Programs.Count, 1)];
         int left = SectionLength - 3;
         for (int i = 0; i < _services.Length; i++)
         {
             var program = Programs.Count > 0 ? Programs[i] : null;
             var meta = program?.Metadata ?? Metadata;
-            byte[] provider = EncodeString((Meta.Get(meta, "service_provider") ?? "FFmpeg"));
-            byte[] name = EncodeString(Meta.Get(meta, "service_name") ?? Meta.Get(meta, "title") ?? $"Service{i + 1:00}");
-            left -= 10 + provider[0] + name[0];
-            if (left < 0) throw SharpFFException.InvalidArgument("Too long service or provider name");
+            byte[]? provider = EncodeString(Meta.Get(meta, "service_provider") ?? "FFmpeg");
+            byte[]? name = EncodeString(Meta.Get(meta, "service_name") ?? Meta.Get(meta, "title") ?? $"Service{i + 1:00}");
+            if (provider is null || name is null || (left -= 10 + provider[0] + name[0]) < 0)
+                throw new SharpFFException(ErrorCode.NoMemory, "Too long service or provider name"); // the code of C
             _services[i] = new(program?.Id ?? serviceId, program, new(pmtPid + i, discontinuity), provider, name, _tablesVersion);
         }
 
@@ -174,6 +173,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         }
         if (!_copyTs) _firstPcr = MathUtil.Rescale(maxDelay, PcrTimeBase, 1_000_000);
         foreach (var s in _services) SelectPcrStream(s);
+        _networkName = EncodeString(Meta.Get(Metadata, "service_provider") ?? "FFmpeg") ?? throw SharpFFException.InvalidArgument("Too long provider name");
     }
 
     /// <summary>select_pcr_streams.</summary>

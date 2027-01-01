@@ -13,7 +13,7 @@ namespace SharpFF.Format.Wav;
 public abstract class WavMuxerBase : Muxer
 {
     protected long DataPos, FactPos;
-    private long _minPts = long.MaxValue, _maxPts, _lastDuration;
+    private long _minPts, _maxPts, _lastDuration;
 
     protected MediaStream Init()
     {
@@ -23,6 +23,8 @@ public abstract class WavMuxerBase : Muxer
         if (st.Par.SampleRate <= 0 || st.Par.ChannelLayout.Channels <= 0) throw SharpFFException.InvalidArgument("Invalid sample rate or number of channels");
         return st;
     }
+
+    protected void StartPts() => _minPts = long.MaxValue;
 
     protected void Track(Packet p)
     {
@@ -86,7 +88,8 @@ public sealed class WavMuxer : WavMuxerBase
         if (_peak != 2)
         {
             long fmt = RiffWriter.StartTag(io, "fmt ");
-            RiffWriter.WriteWavHeader(io, par);
+            try { RiffWriter.WriteWavHeader(io, par); }
+            catch (SharpFFException e) { throw new SharpFFException(ErrorCode.NotImplemented, e.Message); }
             RiffWriter.EndTag(io, fmt);
             if (_rf64 < 0)
             {   // reserve space: fmt + JUNK will be overwritten by ds64 + fmt
@@ -105,6 +108,7 @@ public sealed class WavMuxer : WavMuxerBase
         if (_bext) WriteBext();
         if (_peak != 0) InitPeak(par);
         Streams[0].SetTimeBase(1, par.SampleRate);
+        StartPts(); // not in w64, where the fact chunk counts from 0
         if (_peak != 2)
         {
             RiffWriter.WriteInfo(io, RiffWriter.MuxMetadata(this));
@@ -127,13 +131,13 @@ public sealed class WavMuxer : WavMuxerBase
             }
             Fill(max - len);
         }
-        io.WriteU64LE(Meta.Get(Metadata, "time_reference") is { } tr && ulong.TryParse(tr, out ulong t) ? Math.Min(t, long.MaxValue) : 0);
+        io.WriteU64LE(Meta.Get(Metadata, "time_reference") is { } tr ? (ulong)CScan.Strtol(Encoding.UTF8.GetBytes(tr)) : 0);
         io.WriteU16LE(1); // version
         if (Meta.Get(Metadata, "umid") is { } umid && umid.Length > 2)
         {
-            int n = Math.Min((umid.Length - 2) / 16, 4 * 2);
+            int n = (umid.Length - 2) / 16;
             for (int i = 0; i < n; i++)
-                io.WriteU64BE(ulong.TryParse(umid.AsSpan(2 + i * 16, 16), NumberStyles.HexNumber, null, out ulong part) ? part : 0);
+                io.WriteU64BE(Hex(umid.AsSpan(2 + i * 16, 16)));
             Fill(64 - n * 8);
         }
         else Fill(64);
@@ -146,10 +150,22 @@ public sealed class WavMuxer : WavMuxerBase
         RiffWriter.EndTag(io, bext);
     }
 
+    /// <summary>strtoull: the digits up to the first other character.</summary>
+    private static ulong Hex(ReadOnlySpan<char> s)
+    {
+        ulong v = 0;
+        foreach (char c in s)
+        {
+            if (!char.IsAsciiHexDigit(c)) break;
+            v = v << 4 | (uint)Convert.ToInt32(c.ToString(), 16);
+        }
+        return v;
+    }
+
     private void InitPeak(CodecParameters par)
     {
         if (par.CodecId is not (CodecId.Pcm_s8 or CodecId.Pcm_s16le or CodecId.Pcm_u8 or CodecId.Pcm_u16le))
-            throw SharpFFException.NotSupported($"Codec {CodecDescriptors.GetName(par.CodecId)} not supported for Peak Chunk");
+            throw new SharpFFException(ErrorCode.Failed, $"Codec {CodecDescriptors.GetName(par.CodecId)} not supported for Peak Chunk");
         _peakBps = AudioUtil.BitsPerSample(par.CodecId) / 8;
         if (_peakBps == 1 && _peakFormat == 2) throw SharpFFException.InvalidArgument("Writing 16 bit peak for 8 bit audio does not make sense");
         _maxPos = new int[par.ChannelLayout.Channels];
@@ -291,8 +307,7 @@ public sealed class W64Muxer : WavMuxerBase
     {
         long pos = IO.Position, end = (pos + 7) & ~7L;
         Fill((int)(end - pos));
-        if (!IO.CanSeek) return;
-        IO.Seek(start + 16);
+        if (!IO.TrySeek(start + 16)) return; // the header is still in the buffer of a pipe
         IO.WriteU64LE((ulong)(end - start));
         IO.Seek(end);
     }

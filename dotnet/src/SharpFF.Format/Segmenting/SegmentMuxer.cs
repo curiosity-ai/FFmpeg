@@ -46,12 +46,12 @@ internal sealed class SegmentMuxer : Muxer
         _listFlags = o.Flags("segment_list_flags", 1, ("cache", 1), ("live", 2));
         _listSize = o.Int("segment_list_size", 0, 0);
         _listType = (ListType)o.Enum("segment_list_type", -1, ("flat", 0), ("csv", 1), ("ext", 3), ("ffconcat", 4), ("m3u8", 2), ("hls", 2));
-        (_useClock, _clockOffset, _clockWrap) = (o.Bool("segment_atclocktime"), o.Duration("segment_clocktime_offset", 0), o.Duration("segment_clocktime_wrap_duration", long.MaxValue));
-        (_time, _delta, _minDuration) = (o.Duration("segment_time", 2000000), o.Duration("segment_time_delta", 0), o.Duration("min_seg_duration", 0));
+        (_useClock, _clockOffset, _clockWrap) = (o.Bool("segment_atclocktime"), o.Duration("segment_clocktime_offset", 0, 0, 86400000000), o.Duration("segment_clocktime_wrap_duration", long.MaxValue));
+        (_time, _delta, _minDuration) = (o.Duration("segment_time", 2000000, long.MinValue), o.Duration("segment_time_delta", 0), o.Duration("min_seg_duration", 0));
         (_wrap, _index, _wraps) = (o.Int("segment_wrap", 0, 0), o.Int("segment_start_number", 0, 0), o.Int("segment_wrap_number", 0, 0));
         (_strftime, _incrementTc, _breakAnywhere) = (o.Bool("strftime"), o.Bool("increment_tc"), o.Bool("break_non_keyframes"));
         (_individual, _writeHeader) = (o.Bool("individual_header_trailer", true), o.Bool("write_header_trailer", true));
-        (_reset, _initialOffset, _writeEmpty) = (o.Bool("reset_timestamps"), o.Duration("initial_offset", 0), o.Bool("write_empty_segments"));
+        (_reset, _initialOffset, _writeEmpty) = (o.Bool("reset_timestamps"), o.Duration("initial_offset", 0, -long.MaxValue), o.Bool("write_empty_segments"));
     }
 
     private void Init()
@@ -94,6 +94,7 @@ internal sealed class SegmentMuxer : Muxer
         SelectReference();
         _format = ChildMuxer.Guess(Options.Text("segment_format"), Url);
         if (_format.NoFile) throw SharpFFException.InvalidArgument($"format {_format.Name} not supported.");
+        foreach (var s in Streams) s.Par = s.Par.Clone(); // an encoder changes its extradata at the end, which must not reach the header of the last segment
         CreateChild();
         SetFileName();
         var oc = _child!;
@@ -135,6 +136,7 @@ internal sealed class SegmentMuxer : Muxer
         _child = new(this, _format, "", _formatOptions) { Filters = false };
         _child.CloneAll(this);
         _child.DropForeignTags();
+        _child.ClonePrograms(this);
     }
 
     private void SetFileName()
@@ -151,6 +153,7 @@ internal sealed class SegmentMuxer : Muxer
         Init();
         var oc = _child!;
         oc.WriteHeader();
+        oc.CheckOptions(_formatOptions);
         for (int i = 0; i < Streams.Count; i++) Streams[i].SetTimeBase(oc.Mux.Streams[i].TimeBase.Num, oc.Mux.Streams[i].TimeBase.Den);
         if (_writeHeader && _headerFile is null) return;
         oc.Flush();
@@ -198,9 +201,10 @@ internal sealed class SegmentMuxer : Muxer
     private void End(bool trailer, bool last)
     {
         var oc = _child!;
+        if (!oc.IsOpen) throw SharpFFException.InvalidArgument("no segment is open");
         try
         {
-            if (!oc.Flush() && !trailer) oc.Flush();
+            if ((!trailer || oc.Mux is not Ogg.OggMuxer) && !oc.Flush() && !trailer) oc.Flush(); // Ogg marks its last page in the trailer
             if (trailer) oc.WriteTrailer();
             if (_list is not null)
             {
@@ -242,6 +246,7 @@ internal sealed class SegmentMuxer : Muxer
 
     public override void WritePacket(Packet pkt)
     {
+        if (!_child!.IsOpen || !_child.HeaderWritten) throw SharpFFException.InvalidArgument("no segment is open");
         var st = Streams[pkt.StreamIndex];
         if (st.Par.ExtraData.Length == 0 && pkt.SideData?.Find(static s => s.Type == PacketSideDataType.NewExtradata) is { Data.Length: > 0 } extra) st.Par.ExtraData = extra.Data[..];
         bool reference = pkt.StreamIndex == _reference;
