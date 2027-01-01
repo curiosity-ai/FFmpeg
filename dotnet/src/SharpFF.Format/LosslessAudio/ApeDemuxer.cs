@@ -70,8 +70,8 @@ public sealed class ApeDemuxer : Demuxer
         }
         if (total == 0 || IO.Eof) throw SharpFFException.InvalidArgument("No frames in the file!");
         if (seekTable / 4 < total) throw SharpFFException.InvalidData($"Number of seek entries is less than number of frames: {seekTable / 4} vs. {total}");
-        // C allocates first and then finds the table truncated
-        if (total > int.MaxValue / 64 || IO.CanSeek && total * 4L > IO.Length - IO.Position) throw SharpFFException.InvalidData("seektable truncated");
+        // C allocates first and then finds the table truncated, except with a single frame
+        if (total > int.MaxValue / 64 || total > 1 && IO.CanSeek && total * 4L > IO.Length - IO.Position) throw SharpFFException.InvalidData("seektable truncated");
 
         var frames = _frames = new Frame[total];
         uint first = junk + descriptor + header + seekTable + wavHeader;

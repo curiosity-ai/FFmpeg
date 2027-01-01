@@ -452,7 +452,7 @@ internal sealed class JacosubDemuxer : SubtitleDemuxer
             else _timeRes = 30;
         }
         if (!header.IsComplete) throw SharpFFException.InvalidData("jacosub: header too long");
-        st.Par.ExtraData = header.ToArray();
+        st.Par.ExtraData = header.Length == 0 ? new byte[0] : header.ToArray(); // not null in C
         foreach (var e in Queue.Events) SetTimes(e); // SHIFT and TIMERES may follow the events
         Queue.Finish();
     }
