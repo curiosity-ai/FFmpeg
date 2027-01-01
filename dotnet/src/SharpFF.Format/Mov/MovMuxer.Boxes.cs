@@ -878,6 +878,7 @@ internal sealed partial class MovMuxer
         }
         if (mp4 && !(fragment && baseMoof)) pb.WriteTag("mp41");
         if (Has(MovFlags.Dash) && Has(MovFlags.GlobalSidx)) pb.WriteTag("dash");
+        // C also has the brand aid3, for files with timed ID3, but looks for it in the tracks, where such streams never are
         End(pb, pos);
     }
 

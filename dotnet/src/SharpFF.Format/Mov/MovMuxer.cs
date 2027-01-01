@@ -177,7 +177,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         var scale = new Rational(0, 1);
         foreach (var st in Streams)
         {
-            if (IsCover(st)) continue;
+            if (IsCover(st) || st.Par.CodecId == CodecId.Timed_id3) continue;
             long lcm = scale.Den / Math.Max(1, MathUtil.Gcd(scale.Den, st.TimeBase.Den)) * st.TimeBase.Den;
             scale = lcm < int.MaxValue ? new((int)MathUtil.Gcd(scale.Num, st.TimeBase.Num), (int)lcm) : new(1, 0);
         }
@@ -193,7 +193,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                 _metaTimecodes = 0;
             }
         }
-        for (int i = 0; i < Streams.Count; i++) InitTrack(_streamTracks[i], i);
+        for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecId != CodecId.Timed_id3) InitTrack(_streamTracks[i], i);
         LinkGroups();
         for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecTag == Fcc("tmcd")) _streamTracks[i].Sources.Add(0);
         EnableTracks();
