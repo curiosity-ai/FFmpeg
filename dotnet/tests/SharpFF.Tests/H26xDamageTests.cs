@@ -125,6 +125,11 @@ public sealed class H26xDamageTests
         WithFile(nals, ".hevc", f => AssertSame(f, Decode, "-err_detect " + detect));
     }
 
+    /// <summary>Encrypted streams without a key: no picture can be decoded, and the output still has the size and format that the analysis found.</summary>
+    [Theory]
+    [InlineData("mov/mov-3elist-encrypted.mov")]
+    public void NothingDecoded(string sample) => AssertSame(Fate(sample), Decode);
+
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
         List<byte> d = [6];
