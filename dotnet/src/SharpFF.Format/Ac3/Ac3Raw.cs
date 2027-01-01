@@ -72,7 +72,7 @@ namespace SharpFF.Format.Ac3
 
         public override bool ReadPacket(Packet pkt)
         {
-            if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024))) return false;
+            if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024, 1, int.MaxValue))) return false;
             pkt.StreamIndex = 0;
             pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not flag the short last read
             return true;

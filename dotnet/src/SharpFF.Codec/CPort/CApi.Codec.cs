@@ -75,10 +75,12 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
         }
-        if (o.Type == "BOOL") return new() { i64 = new CodecOptions { [o.Name] = s }.GetBool(o.Name, 0, true) };
+        if (o.Type == "BOOL") return new() { i64 = new CodecOptions { [o.Name] = s }.GetBool(o.Name, 0, o.Min < 0) };
         // names such as "film3+": only flags are lists
         if (o.Type != "FLAGS" && o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named)
             return new() { i64 = Convert.ToInt64(named.Default), dbl = Convert.ToDouble(named.Default) };
+        if (o.Type is "INT" or "INT64" or "UINT" or "UINT64") return new() { i64 = new CodecOptions { [o.Name] = s }.GetLong(o.Name, 0) is var l ? l : 0, dbl = l };
+        if (o.Type is "DOUBLE" or "FLOAT") return new() { dbl = new CodecOptions { [o.Name] = s }.GetDouble(o.Name, 0) is var f ? f : 0, i64 = (long)f };
         long sum = 0;
         foreach (var part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
         {

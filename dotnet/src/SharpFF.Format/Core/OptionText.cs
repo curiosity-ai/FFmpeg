@@ -116,12 +116,12 @@ public static class OptionText
         path.LastIndexOf('.') is >= 0 and var i && extensions.Split(',').Contains(path[(i + 1)..], StringComparer.OrdinalIgnoreCase);
 
     public static string? Text(this CodecOptions o, string name) => o.GetValueOrDefault(name);
-    public static bool Bool(this CodecOptions o, string name, bool def = false) => o.GetValueOrDefault(name)?.ToLowerInvariant() switch
+    public static bool Bool(this CodecOptions o, string name, bool def = false, bool auto = false) => o.GetValueOrDefault(name)?.ToLowerInvariant() switch
     {
         null => def,
         "1" or "true" or "y" or "yes" or "enable" or "enabled" or "on" => true,
-        "0" or "false" or "n" or "no" or "disable" or "disabled" or "off" => false,
-        "auto" or "-1" => def,
+        "0" or "" or "false" or "n" or "no" or "disable" or "disabled" or "off" => false,
+        "auto" or "-1" when auto => def,
         var s => throw SharpFFException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\" as boolean"),
     };
 

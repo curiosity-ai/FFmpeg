@@ -30,7 +30,7 @@ internal sealed class SpdifMuxer : Muxer
     public override void WriteHeader()
     {
         if (Streams.Count != 1) throw SharpFFException.InvalidArgument("spdif muxer supports only one stream of type audio");
-        _bigEndian = Options.Flags("spdif_flags", 0, ("be", 1)) != 0;
+        _bigEndian = (Options.GetFlags("spdif_flags", 0, ("be", 1)) & 1) != 0;
         (_dtsRate, _dtsFallback) = (Options.Int("dtshd_rate", 0, 0, 768000), Options.Int("dtshd_fallback_time", 60, -1));
         var id = Streams[0].Par.CodecId;
         if (id is CodecId.Truehd or CodecId.Mlp) for (int i = 0; i < Buffers; i++) _mat[i] = new byte[MatFrame];

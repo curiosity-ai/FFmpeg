@@ -905,9 +905,10 @@ public abstract partial class Demuxer
 }
 
 /// <summary>ff_raw_*_read_header + ff_raw_read_partial_packet: reads an elementary stream in chunks and relies on the codec parser.</summary>
-public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxer
+public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024, DemuxerFlags more = DemuxerFlags.None) : Demuxer
 {
-    public override DemuxerFlags Flags => DemuxerFlags.NoTimestamps | DemuxerFlags.GenericIndex;
+    public override DemuxerFlags Flags => DemuxerFlags.NoTimestamps | DemuxerFlags.GenericIndex | more;
+    private int _size;
 
     public override void ReadHeader()
     {
@@ -916,7 +917,7 @@ public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxe
         if (type == MediaType.Audio) st.StartTime = 0;
         else if (type == MediaType.Video)
         {
-            var fr = Options.TryGetValue("framerate", out var s) ? Rational.FromDouble(double.Parse(s), 1001000) : new Rational(25, 1);
+            var fr = Options.TryGetValue("framerate", out var s) ? ParseUtils.VideoRate(s) : new Rational(25, 1);
             st.AvgFrameRate = fr;
             st.SetTimeBase(1, 1200000);
         }
@@ -924,7 +925,8 @@ public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxe
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, chunk)) return false;
+        if (_size == 0) _size = Options.GetInt("raw_packet_size", chunk, 1, int.MaxValue);
+        if (!IO.ReadPacket(pkt, _size)) return false;
         pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not mark short reads
         pkt.StreamIndex = 0;
         return true;

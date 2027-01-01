@@ -78,6 +78,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
     private Queue2? _queue;
 
     private bool IsD10 => kind == MxfKind.D10;
+    private Rational _audioEditRate = new(25, 1);
     private bool IsOpAtom => kind == MxfKind.OpAtom;
     public override bool TsNonStrict => true;
     public override PacketInterleaver? Interleaver => _queue;
@@ -132,6 +133,8 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         _comments = Options.GetBool("store_user_comments", IsD10 ? 0 : 1) != 0 && Metadata.Keys.Any(static k => k.StartsWith("comment_", StringComparison.OrdinalIgnoreCase));
         if (IsOpAtom)
         {
+            if (Options.TryGetValue("mxf_audio_edit_rate", out var v)) _audioEditRate = ParseUtils.Ratio(v, int.MaxValue);
+            if (_audioEditRate.ToDouble() < 0) throw SharpFFException.OutOfRange($"Value {v} for parameter 'mxf_audio_edit_rate' out of range");
             if (Streams.Count != 1) throw Fail("there must be exactly one stream for mxf opatom");
             var par = Streams[0].Par;
             if (par.CodecId == CodecId.Prores || par.CodecType is not (MediaType.Video or MediaType.Audio)) throw SharpFFException.NotSupported($"mxf opatom with {par.CodecId}");
@@ -243,9 +246,8 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         {
             if (!pcm) throw SharpFFException.NotSupported("Only pcm_s16le and pcm_s24le audio codecs are implemented");
             if (ch != 1) throw Arg("MXF OPAtom only supports single channel audio");
-            var rate = Options.TryGetValue("mxf_audio_edit_rate", out var v) ? FormatUtil.ParseRational(v) : new(25, 1);
             _tb = st.TimeBase;
-            InitTimecode(st, rate.Invert());
+            InitTimecode(st, _audioEditRate.Invert());
             _unitBytes = AudioUtil.BitsPerSample(par.CodecId) * ch >> 3;
             t.Index = EssenceIndex.Wav;
         }

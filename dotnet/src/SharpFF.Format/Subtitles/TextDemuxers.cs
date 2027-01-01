@@ -189,12 +189,12 @@ internal sealed class WebVttDemuxer : SubtitleDemuxer
 
     public override void ReadHeader()
     {
-        bool map = Options.GetInt("timestamp_map", 0) != 0;
+        bool map = Options.GetBool("timestamp_map", 0) != 0;
         var st = AddSubtitles(CodecId.Webvtt, 1, map ? 90000 : 1000);
         st.Disposition |= Options.GetValueOrDefault("kind", "0") switch
         {
             "subtitles" => 0, "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata,
-            var k => (Disposition)CScan.Strtol(System.Text.Encoding.ASCII.GetBytes(k)),
+            _ => (Disposition)Options.GetInt("kind", 0, 0, int.MaxValue),
         };
         var reader = new TextReader(IO, detect: false);
         var cue = new ByteBuilder();

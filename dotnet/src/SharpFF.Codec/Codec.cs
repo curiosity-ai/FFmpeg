@@ -34,7 +34,7 @@ public sealed class CodecOptions : Dictionary<string, string>
         {
             "auto" => -1,
             "true" or "y" or "yes" or "enable" or "enabled" or "on" => 1,
-            "false" or "n" or "no" or "disable" or "disabled" or "off" => 0,
+            "false" or "n" or "no" or "disable" or "disabled" or "off" or "" => 0,
             _ => int.TryParse(s, CultureInfo.InvariantCulture, out int n) ? n : throw Unparsable(name, s),
         };
         return v is 0 or 1 || v == -1 && auto ? v : throw Unparsable(name, s);
@@ -55,7 +55,8 @@ public sealed class CodecOptions : Dictionary<string, string>
     public int GetFlags(string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
     {
         if (!TryGetValue(name, out var s)) return def;
-        int r = s.Length > 0 && s[0] is '+' or '-' ? def : 0;
+        if (s.Length == 0) throw Unparsable(name, s);
+        int r = s[0] is '+' or '-' ? def : 0;
         for (int i = 0; i < s.Length;)
         {
             bool remove = s[i] == '-';
@@ -65,7 +66,7 @@ public sealed class CodecOptions : Dictionary<string, string>
             int v = 0, k = 0;
             while (k < names.Length && names[k].Name != flag) k++;
             if (k < names.Length) v = names[k].Value;
-            else if (!int.TryParse(flag, CultureInfo.InvariantCulture, out v)) throw Unparsable(name, s);
+            else if (!int.TryParse(flag, CultureInfo.InvariantCulture, out v)) v = (int)(long)Evaluate(name, flag, def);
             r = remove ? r & ~v : r | v;
             i = end;
         }

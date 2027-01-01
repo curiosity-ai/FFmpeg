@@ -20,7 +20,7 @@ internal class RawAudioDemuxer(CodecId id) : Demuxer
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024))) return false;
+        if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024, 1, int.MaxValue))) return false;
         pkt.StreamIndex = 0;
         pkt.Flags &= ~PacketFlags.Corrupt;
         return true;

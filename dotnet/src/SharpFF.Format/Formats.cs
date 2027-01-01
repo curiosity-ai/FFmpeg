@@ -387,6 +387,7 @@ public static class FormatRegistry
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
             d.ProbeScore = score;
             d.SetForcedCodecs();
+            CheckOptions(d.Options);
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;
@@ -401,6 +402,21 @@ public static class FormatRegistry
             io.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Options of several demuxers that the headers or packets may not need: C rejects wrong values before it reads anything.</summary>
+    private static void CheckOptions(CodecOptions o)
+    {
+        if (o.Count == 0) return;
+        o.GetInt("raw_packet_size", 1, 1, int.MaxValue);
+        o.GetInt("stride", 0, 0, int.MaxValue);
+        o.GetInt("start_number", 0);
+        o.GetInt("start_number_range", 1, 1, int.MaxValue);
+        o.GetInt("pattern_type", 0, 0, int.MaxValue, "glob_sequence", "glob", "sequence", "none");
+        o.GetInt("ts_from_file", 0, 0, 2, "none", "sec", "ns");
+        foreach (string name in (ReadOnlySpan<string>)["loop", "usetoc", "eia608_extract", "export_path_metadata", "export_xmp", "ignore_loop", "merge_alpha", "strict_mime_boundary", "timestamp_map", "usebgcolor"]) o.GetBool(name, 0);
+        if (o.TryGetValue("video_size", out var size)) ParseUtils.VideoSize(size);
+        if (o.TryGetValue("subfps", out var rate) && ParseUtils.Ratio(rate, int.MaxValue) is var r && (r.Num < 0 || r.Den < 0)) throw SharpFFException.OutOfRange($"Value {rate} for parameter 'subfps' out of range");
     }
 
     /// <summary>avformat_open_input on a reader of a demuxer that contains demuxers. It belongs to the result, also when this fails.</summary>

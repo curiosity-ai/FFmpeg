@@ -233,7 +233,7 @@ internal sealed class Mp3Demuxer : Demuxer
     }
 
     private bool _hasToc;
-    private bool UseToc => Options.TryGetValue("usetoc", out var v) && v is not ("0" or "false" or "no" or "n" or "off" or "disable" or "disabled");
+    private bool UseToc => Options.GetBool("usetoc", 0) != 0;
 
     /// <summary>AVFMT_FLAG_FAST_SEEK.</summary>
     private bool FastSeek => Options.TryGetValue("fflags", out var f) && f.Contains("fastseek", StringComparison.Ordinal);

@@ -138,7 +138,7 @@ internal sealed class DashMuxer : Muxer
         (_removeAtExit, _singleFile, _streaming) = (o.Bool("remove_at_exit"), o.Bool("single_file") || o.Text("single_file_name") is not null, o.Bool("streaming"));
         (_availabilityMs, _presentationDelay, _targetLatency) = (o.Long("availability_start_time_ms", 0, 0), o.Duration("suggested_presentation_delay", 0), o.Duration("target_latency", 0));
         (_updatePeriod, _template, _timeline, _utcUrl) = (o.Long("update_period", 0, 0), o.Bool("use_template", true) && !_singleFile, o.Bool("use_timeline", true), o.Text("utc_timing_url"));
-        _writePrft = o.Bool("write_prft", false) ? 1 : o.ContainsKey("write_prft") && o["write_prft"] != "-1" ? 0 : -1;
+        _writePrft = o.Bool("write_prft", false, true) ? 1 : o.ContainsKey("write_prft") && o["write_prft"] is not ("-1" or "auto") ? 0 : -1;
         if (_profile == 0) throw Invalid("At least one profile must be enabled.");
         if (_lhls && FormatUtil.Strictness(o) > -2) throw Invalid("LHLS is experimental, Please set -strict experimental in order to enable it.");
         _streaming |= _lhls || _ldash;
