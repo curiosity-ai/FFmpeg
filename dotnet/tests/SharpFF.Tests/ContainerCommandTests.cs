@@ -169,6 +169,97 @@ public sealed class ContainerCommandTests : IDisposable
     }
 
     [Fact]
+    public void Ogg()
+    {
+        WriteOggDirac(Fate("dirac/vts.profile-main.drc"), Path.Combine(In, "dirac.ogg"));
+        Compare("""
+            -i %/dirac.ogg -map 0 -c copy -f framecrc @/a
+            -i %/dirac.ogg -vframes 3 -f framecrc @/a
+            -ss 0.5 -i %/dirac.ogg -c copy -f framecrc @/a
+            -f lavfi -i sine=d=3 -c:a flac -f segment -segment_time 1 @/%d.ogg
+            -f lavfi -i sine=d=3 -c:a flac -start_preroll 00:00:01 @/a.ogg
+            -f lavfi -i sine=d=3 -c:a flac -start_preroll -1us @/a.ogg
+            -f lavfi -i sine=d=3 -c:a flac -start_preroll -2us @/a.ogg
+            -f lavfi -i sine=d=3 -c:a flac -start_preroll x @/a.ogg
+            """);
+    }
+
+    /// <summary>The Dirac mapping: one page for the sequence header, then a packet per picture. No muxer writes it.</summary>
+    private static void WriteOggDirac(string input, string output)
+    {
+        byte[] d = File.ReadAllBytes(input);
+        using var o = new MemoryStream();
+        uint seq = 0;
+        void Page(ReadOnlySpan<byte> packet, long granule, byte flags)
+        {
+            for (bool last = false; !last; flags = 1)
+            {
+                int n = Math.Min(packet.Length, 255 * 255), laces = Math.Min(n / 255 + 1, 255);
+                last = laces <= n / 255 ? packet.Length == n && n % 255 != 0 : true;
+                var p = new byte[27 + laces + n];
+                "OggS"u8.CopyTo(p);
+                p[5] = flags;
+                System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(p.AsSpan(6), last ? granule : -1);
+                p[14] = 77;
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(18), seq++);
+                p[26] = (byte)laces;
+                for (int i = 0; i < laces; i++) p[27 + i] = (byte)Math.Min(255, n - 255 * i);
+                packet[..n].CopyTo(p.AsSpan(27 + laces));
+                packet = packet[n..];
+                uint crc = 0;
+                foreach (byte b in p)
+                {
+                    crc ^= (uint)b << 24;
+                    for (int k = 0; k < 8; k++) crc = crc << 1 ^ (crc >> 31) * 0x04c11db7;
+                }
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(22), crc);
+                o.Write(p);
+            }
+        }
+        int units = 0, start = 0;
+        for (long pos = 0, n = 0; pos + 13 <= d.Length && units < 40; units++)
+        {
+            int size = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan((int)pos + 5)), code = d[pos + 4];
+            if (size == 0) break;
+            pos += size;
+            if (units == 0) Page(d.AsSpan(0, size), 0, 2);
+            else if ((code & 8) != 0)
+            {
+                long distance = (code & 3) == 0 ? 0 : n;
+                Page(d.AsSpan(start, (int)pos - start), 2 * n << 31 | 4 << 9 | distance >> 8 << 22 | distance & 255, 0);
+                n++;
+            }
+            if (units == 0 || (code & 8) != 0) start = (int)pos;
+        }
+        File.WriteAllBytes(output, o.ToArray());
+    }
+
+    [Fact]
+    public void AviFlvWav()
+    {
+        Make("-f lavfi -i testsrc2=s=160x120:r=10:d=6 -f lavfi -i sine=d=6 -vf select='not(between(n,20,39))*not(between(n,48,56))' -fps_mode passthrough -c:v mpeg4 -g 10 -bf 0 -c:a mp2 -bitexact %/gap.avi");
+        Compare("""
+            -ss 2.5 -i %/gap.avi -c copy -f framecrc @/a
+            -ss 5.3 -i %/gap.avi -c copy -f framecrc @/a
+            -i %/gap.avi -an -t 0.1 -c copy -bsf:v setts=duration=70000 @/a.avi
+            -i MP4 -c copy -strict -1 -flvflags 6 @/a.flv
+            -i MP4 -c copy -strict -1 -flvflags +add_keyframe_index-add_keyframe_index @/a.flv
+            -i MP4 -c copy -strict -1 -flvflags no_metadata @/a.flv
+            -i MP4 -c copy -strict -1 -flvflags xx @/a.flv
+            -f lavfi -i sine=d=1 -ar 32000 -c:a pcm_s16le @/a.flv
+            -f lavfi -i sine=d=1 -c:a alac @/a.flv
+            -f lavfi -i sine=d=1 -c:a alac @/a.wav
+            -f lavfi -i sine=d=1 -c:a alac @/a.w64
+            -f lavfi -i sine=d=1 -c:a pcm_s24le -write_peak 1 @/a.wav
+            -f lavfi -i sine=d=1 -write_peak only -rf64 always @/a.wav
+            -itsoffset 3 -f lavfi -i sine=d=1 -c:a adpcm_ms @/a.w64
+            -f lavfi -i sine=d=1 -write_bext 1 -metadata time_reference=-5 -metadata umid=0x0123456789abcdefGG @/a.wav
+            -f lavfi -i sine=d=1 -write_bext 1 -metadata time_reference=77x -metadata umid=0x1212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212121212 @/a.wav
+            -f lavfi -i sine=d=1 -f mpegts -metadata service_name=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa @/a.ts
+            """);
+    }
+
+    [Fact]
     public void ConcatScripts()
     {
         Write("missing.txt", $"ffconcat version 1.0\nfile '{Mp4}'\nfile 'none.mp4'\n");

@@ -180,17 +180,9 @@ public sealed class OggMuxer(bool nonStrict) : Muxer
     {
         _serialOffset = Options.GetInt("serial_offset", -1);
         _prefDuration = Options.GetLong("page_duration", 1000000);
-        _startPreroll = Options.TryGetValue("start_preroll", out var r) ? ParseDuration(r) : -1;
+        _startPreroll = Options.Duration("start_preroll", -1, -1, int.MaxValue);
         Init();
         WriteLinkHeader();
-    }
-
-    /// <summary>AV_OPT_TYPE_DURATION: seconds, or a number with a unit.</summary>
-    private static long ParseDuration(string s)
-    {
-        var (n, scale) = s.EndsWith("us", StringComparison.Ordinal) ? (s[..^2], 1m) : s.EndsWith("ms", StringComparison.Ordinal) ? (s[..^2], 1000m) :
-            (s.EndsWith('s') ? s[..^1] : s, 1000000m);
-        return decimal.TryParse(n, System.Globalization.CultureInfo.InvariantCulture, out var v) ? (long)(v * scale) : throw SharpFFException.InvalidArgument($"invalid start_preroll '{s}'");
     }
 
     private void WriteLinkHeader()
@@ -584,6 +576,21 @@ public sealed class OggMuxer(bool nonStrict) : Muxer
             if (os.Page.SegCount > 0) BufferPage(os);
         }
         WritePages(1);
+    }
+
+    /// <summary>ogg_write_packet without a packet: everything is written, whatever the start trim.</summary>
+    internal override bool FlushPackets()
+    {
+        for (int i = 0; i < _os.Length; i++)
+        {
+            var os = _os[i];
+            CommitPrimer(Streams[i], os);
+            os.HeadersHeld = false;
+            os.StartPrimerSegments = 0;
+            if (os.Page.SegCount > 0) BufferPage(os);
+        }
+        WritePages(2);
+        return true;
     }
 
     public override void Dispose()

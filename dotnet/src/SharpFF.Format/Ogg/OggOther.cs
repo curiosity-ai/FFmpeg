@@ -17,10 +17,10 @@ internal sealed class OggSkeleton : OggMapping
         var p = os.Packet;
         st.Par.CodecType = MediaType.Data;
         if ((os.Flags & OggStream.FlagEos) != 0 && p.IsEmpty) return true;
-        if (p.Length < 8) throw SharpFFException.InvalidData("short skeleton packet");
+        if (p.Length < 8) throw new SharpFFException(ErrorCode.Failed, "short skeleton packet");
         if (p.StartsWith("fishead\0"u8))
         {
-            if (p.Length < 64 || BinaryPrimitives.ReadUInt16LittleEndian(p[8..]) is not (3 or 4)) throw SharpFFException.InvalidData("Unknown skeleton version");
+            if (p.Length < 64 || BinaryPrimitives.ReadUInt16LittleEndian(p[8..]) is not (3 or 4)) throw new SharpFFException(ErrorCode.Failed, "Unknown skeleton version");
             // The overall start time: the skeleton stream itself is timeless, but the generic layer would assume 0
             long num = BinaryPrimitives.ReadInt64LittleEndian(p[12..]), den = BinaryPrimitives.ReadInt64LittleEndian(p[20..]);
             if (den > 0 && num > 0)
@@ -32,7 +32,7 @@ internal sealed class OggSkeleton : OggMapping
         }
         else if (p.StartsWith("fisbone\0"u8))
         {
-            if (p.Length < 52) throw SharpFFException.InvalidData("short fisbone");
+            if (p.Length < 52) throw new SharpFFException(ErrorCode.Failed, "short fisbone");
             int target = d.FindStream(BinaryPrimitives.ReadUInt32LittleEndian(p[12..]));
             long start = BinaryPrimitives.ReadInt64LittleEndian(p[36..]);
             if (target < 0) Log.Warn("Serial number in fisbone doesn't match any stream");

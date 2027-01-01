@@ -94,6 +94,7 @@ internal sealed class SegmentMuxer : Muxer
         SelectReference();
         _format = ChildMuxer.Guess(Options.Text("segment_format"), Url);
         if (_format.NoFile) throw SharpFFException.InvalidArgument($"format {_format.Name} not supported.");
+        foreach (var s in Streams) s.Par = s.Par.Clone(); // an encoder changes its extradata at the end, which must not reach the header of the last segment
         CreateChild();
         SetFileName();
         var oc = _child!;
@@ -203,7 +204,7 @@ internal sealed class SegmentMuxer : Muxer
         if (!oc.IsOpen) throw SharpFFException.InvalidArgument("no segment is open");
         try
         {
-            if (!oc.Flush() && !trailer) oc.Flush();
+            if ((!trailer || oc.Mux is not Ogg.OggMuxer) && !oc.Flush() && !trailer) oc.Flush(); // Ogg marks its last page in the trailer
             if (trailer) oc.WriteTrailer();
             if (_list is not null)
             {
