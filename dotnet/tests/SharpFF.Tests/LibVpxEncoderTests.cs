@@ -368,6 +368,16 @@ public class LibVpxEncoderTests
     }
 
     [Theory]
+    [InlineData("libvpx", "-profile:v unknown", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v unknown", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v main10", "yuv420p10le")]
+    public void NamesOfProfiles(string codec, string options, string format)
+    {
+        NeedsReference();
+        Same(Clip("motion", 96, 80, 3, format), codec, $"-deadline good -cpu-used 4 {options}");
+    }
+
+    [Theory]
     [InlineData("libvpx", "-noise-sensitivity 9", "yuv420p")]
     [InlineData("libvpx-vp9", "-noise-sensitivity 9", "yuv420p")]
     [InlineData("libvpx-vp9", "-profile:v 1", "yuv420p")]

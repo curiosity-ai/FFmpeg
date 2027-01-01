@@ -116,7 +116,7 @@ namespace SharpFF.Codec.LibVpx
                 try { c.Statistics = Convert.FromBase64String(text.Trim()); }
                 catch (FormatException) { throw new SharpFFException(ErrorCode.InvalidData, "Stat buffer decode failed"); }
             }
-            if (reader.Int("profile", -99) is not -99 and var profile) c.Profile = profile;
+            if (reader.Int("profile", -99, int.MinValue, int.MaxValue, ("unknown", -99), ("main10", 2)) is not -99 and var profile) c.Profile = profile;
             // both values mean the same: FFmpeg passes a truth value to the library, which has a second mode for "partitions"
             c.ErrorResilient = reader.Flags("error-resilient", 0, ("default", 1), ("partitions", 2)) != 0 || (legacy & 1) != 0 ? 1 : 0;
             ReadTemporalLayers(reader.Str("ts-parameters"));
