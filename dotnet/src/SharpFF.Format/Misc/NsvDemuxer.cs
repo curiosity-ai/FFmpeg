@@ -67,16 +67,16 @@ internal sealed class NsvDemuxer : Demuxer
         if (_nsvf) return;
         _nsvf = true;
         uint size = IO.ReadU32LE();
-        if (size < 28) throw Bad();
+        if (size < 28) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         IO.ReadU32LE();
         _duration = IO.ReadU32LE();
         int strings = (int)IO.ReadU32LE(), entries = (int)IO.ReadU32LE(), used = (int)IO.ReadU32LE();
-        if (IO.Eof) throw Bad();
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         if (strings > 0) ParseStrings(IO.ReadBytes((int)Math.Min(strings, IO.Remaining(strings))));
-        if (IO.Eof) throw Bad();
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         if (used > 0)
         {
-            if (IO.Remaining(4L * used) < 4L * used) throw Bad();
+            if (IO.Remaining(4L * used) < 4L * used) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
             _offsets = new uint[used];
             foreach (ref uint o in _offsets.AsSpan()) o = IO.ReadU32LE() + size;
             if (entries > used && IO.ReadU32LE() == Bytes.Tag("TOC2"))
@@ -86,7 +86,7 @@ internal sealed class NsvDemuxer : Demuxer
             }
         }
         IO.Seek(size);
-        if (IO.Eof) throw Bad();
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         _state = State.HasReadNsvf;
     }
 
@@ -169,13 +169,14 @@ internal sealed class NsvDemuxer : Demuxer
     {
         for (int i = 0; i < MaxResyncTries; i++)
         {
-            if (!Resync()) throw Bad();
+            if (!Resync()) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
             if (_state == State.FoundNsvf) ParseFileHeader();
             if (_state != State.FoundNsvs) continue;
             ParseStreamHeader();
             break;
         }
-        if (Streams.Count < 1 || !ReadChunk(true)) throw Bad();
+        if (Streams.Count < 1) throw Bad();
+        if (!ReadChunk(true)) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
     }
 
     private bool ReadChunk(bool first)

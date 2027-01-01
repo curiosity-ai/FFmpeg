@@ -96,7 +96,7 @@ public sealed partial class AsfDemuxer : Demuxer
         else if (g == AsfGuids.JfifMedia) (type, par.CodecId) = (MediaType.Video, CodecId.Mjpeg);
         else if (g == AsfGuids.CommandStream) type = MediaType.Data;
         else if (g == AsfGuids.ExtStreamEmbedStreamHeader) (type, testExtAudio) = (MediaType.Unknown, true);
-        else throw SharpFFException.InvalidData("unknown ASF stream type");
+        else throw new SharpFFException(ErrorCode.Failed, "unknown ASF stream type");
         IO.ReadGuid();
         IO.Skip(8); // total size
         int typeSpecificSize = (int)IO.ReadU32LE();
@@ -314,8 +314,8 @@ public sealed partial class AsfDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        _exportXmp = Options.GetInt("export_xmp", 0) != 0;
-        _noResyncSearch = Options.GetInt("no_resync_search", 0) != 0;
+        _exportXmp = Options.GetBool("export_xmp", 0) != 0;
+        _noResyncSearch = Options.GetBool("no_resync_search", 0) != 0;
         if (IO.ReadGuid() != AsfGuids.Header) throw SharpFFException.InvalidData("no ASF header");
         IO.Skip(14);
         _asfIdToAvId.AsSpan().Fill(-1);

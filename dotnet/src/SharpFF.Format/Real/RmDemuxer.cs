@@ -39,7 +39,7 @@ public abstract class RealDemuxer : Demuxer
 
     private void ReadExtraData(CodecParameters par, uint size)
     {
-        if (size >= 1 << 24) throw SharpFFException.InvalidData($"extradata size {size} too large");
+        if (size >= 1 << 24) throw new SharpFFException(ErrorCode.Failed, $"extradata size {size} too large");
         IO.ReadExtraData(par, (int)size);
     }
 
@@ -128,13 +128,13 @@ public abstract class RealDemuxer : Demuxer
                 ast.AudioFrameSize = par.BlockAlign;
                 if (par.CodecId == CodecId.Sipr)
                 {
-                    if (flavor > 3) throw SharpFFException.InvalidData($"bad SIPR file flavor {flavor}");
+                    if (flavor > 3) throw new SharpFFException(ErrorCode.Failed, $"bad SIPR file flavor {flavor}");
                     par.BlockAlign = Rm.SiprSubPacketSize[flavor];
                     st.NeedParsing = ParseMode.FullRaw;
                 }
                 else
                 {
-                    if (ast.SubPacketSize <= 0) throw SharpFFException.InvalidData("sub_packet_size is invalid");
+                    if (ast.SubPacketSize <= 0) throw new SharpFFException(ErrorCode.Failed, "sub_packet_size is invalid");
                     par.BlockAlign = ast.SubPacketSize;
                 }
                 ReadExtraData(par, length);

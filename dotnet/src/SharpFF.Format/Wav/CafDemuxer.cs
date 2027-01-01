@@ -45,7 +45,7 @@ public sealed class CafDemuxer : Demuxer
     {
         var (io, st) = (IO, Streams[0]);
         var par = st.Par;
-        if (size is < 0 or > int.MaxValue - 64) throw SharpFFException.InvalidData("invalid magic cookie size");
+        if (size is < 0 or > int.MaxValue - 64) throw new SharpFFException(ErrorCode.Failed, "invalid magic cookie size");
         long start = io.Position;
         switch (par.CodecId)
         {
