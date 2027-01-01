@@ -141,7 +141,8 @@ internal sealed partial class Vp8Encoder
         var bins = X.ErrorBins;
         int i = 0, first = (_oxcf.EncodeBreakout > 2000 ? (int)_oxcf.EncodeBreakout : 2000) >> 7;
         uint skipped = 0, sum = 0;
-        for (; i < first; i++) skipped += (uint)bins[i];
+        for (; i < Math.Min(first, 1024); i++) skipped += (uint)bins[i];
+        i = first;
         for (; i < 1024; i++)
         {
             sum += (uint)bins[i];
