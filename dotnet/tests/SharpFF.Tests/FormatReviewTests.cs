@@ -22,6 +22,8 @@ public class FormatReviewTests
         "WTV" => Cut(Media("fr-mpeg2.wtv", "-f lavfi -i testsrc2=s=176x144:r=25:d=0.4 -c:v mpeg2video -bitexact"), 4000),
         "AA" => Cut(Fate("aa/bush.aa"), 1000),
         "IPU" => Ipu(),
+        "IFV" => Write("noaudio.ifv", Ifv()),
+        "RCWT" => Write("cut.rcwt", [0xCC, 0xCC, 0xED, 0xCC, 0, 0x50, 0, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 2, 0, 4, 1, 2, 5, 6]),
         _ => a.StartsWith("fate:") ? Fate(a[5..]) : a,
     };
 
@@ -32,6 +34,17 @@ public class FormatReviewTests
 
     /// <summary>An IPU file with one picture of zeros; only the container is looked at.</summary>
     private static string Ipu() => Write("zero.ipu", [.. "ipum"u8, 100, 0, 0, 0, 16, 0, 16, 0, 2, 0, 0, 0, .. new byte[100], 0, 0, 1, 0xB0, .. new byte[100], 0, 0, 1, 0xB0]);
+
+    /// <summary>An IFV header without pictures whose audio index would be beyond the end of the file.</summary>
+    private static byte[] Ifv()
+    {
+        var d = new byte[9000];
+        "H264"u8.CopyTo(d.AsSpan(0x68));
+        "GRAW"u8.CopyTo(d.AsSpan(0x9c));
+        d[0x98 + 1] = 0x1f;
+        d.AsSpan(0xe8, 4).Fill(0x2f);
+        return d;
+    }
 
     private static string Write(string name, byte[] data)
     {
@@ -195,6 +208,8 @@ public class FormatReviewTests
         crc|-i AMR -c copy -f framecrc
         crc|-i WTV -c copy -f framecrc
         crc|-i AA -c copy -f framecrc
+        crc|-f ifv -i IFV -c copy -f framecrc
+        crc|-f rcwt -i RCWT -c copy -f framecrc
         """);
 
     [Fact]

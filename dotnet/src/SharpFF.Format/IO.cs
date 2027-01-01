@@ -307,7 +307,7 @@ public sealed class IOReader : IDisposable
         const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
         if (!CanSeek || Remaining(target - Position) >= target - Position) return false;
         long end = Math.Max((Position + Block - 1) / Block, 1) * Block, length = Length; // of the block
-        if (target > Math.Min(length, end) + Block) return false;
+        if (target > Math.Max(Position, Math.Min(length, end)) + Block) return false;
         long last = (length - 1) / Block * Block;
         if (last >= end) Seek(last);
         Eof = true;
