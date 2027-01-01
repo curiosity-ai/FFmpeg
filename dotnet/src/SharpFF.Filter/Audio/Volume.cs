@@ -99,7 +99,7 @@ public sealed class VolumeFilter : Filter
         }
         else if (peak == 0) peak = 100000;
         float g = gain / 100000f, p = peak / 100000f;
-        _volume = Math.Pow(2, 3.32192809488736234787 * ((g + _preamp) / 20));
+        _volume = CMath.Exp10((g + _preamp) / 20);
         if (_noClip) _volume = Math.Min(_volume, 1.0 / p);
         _fixed = CMath.ToInt(_volume * 256 + 0.5);
     }

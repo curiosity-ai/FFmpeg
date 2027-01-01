@@ -77,7 +77,6 @@ public sealed class BiquadFilter : Filter
         }
     }
 
-    private static double Exp10(double x) => Math.Pow(2, 3.32192809488736234787 * x);
     private static int Sign(double x) => x > 0 ? 1 : -1;
 
     protected internal override void ConfigureOutput(Link o)
@@ -107,7 +106,7 @@ public sealed class BiquadFilter : Filter
     /// <summary>config_filter. A command (without <paramref name="reset"/>) keeps the state, and with a wrong frequency also the filter.</summary>
     private void Configure(bool reset)
     {
-        double gain = _gain * (_type == BiquadType.TiltShelf ? 2.0 : 1.0), A = Exp10(gain / 40), w0 = 2 * Math.PI * _frequency / In.SampleRate, k = Math.Tan(w0 / 2.0);
+        double gain = _gain * (_type == BiquadType.TiltShelf ? 2.0 : 1.0), A = CMath.Exp10(gain / 40), w0 = 2 * Math.PI * _frequency / In.SampleRate, k = Math.Tan(w0 / 2.0);
         bool valid = !(w0 > Math.PI || w0 <= 0) || _type == BiquadType.Biquad;
         _bypass = (!valid && (reset || _section is null) || _width <= 0) && _type != BiquadType.Biquad;
         _section?.SetMix(_mix);
@@ -182,7 +181,7 @@ public sealed class BiquadFilter : Filter
         void Set(double a0, double a1, double a2, double b0, double b1, double b2) => (a[0], a[1], a[2], b[0], b[1], b[2]) = (a0, a1, a2, b0, b1, b2);
         void OnePole(double ro, bool low)
         {
-            double g = Exp10(gain / 20), n = (g + 1) / (g - 1), alpha1 = g == 1.0 ? 0.0 : n - Sign(n) * Math.Sqrt(n * n - 1);
+            double g = CMath.Exp10(gain / 20), n = (g + 1) / (g - 1), alpha1 = g == 1.0 ? 0.0 : n - Sign(n) * Math.Sqrt(n * n - 1);
             double beta0 = ((1 + g) + (1 - g) * alpha1) * 0.5, beta1 = ((1 - g) + (1 + g) * alpha1) * 0.5;
             if (low) Set(1 + ro * alpha1, -ro - alpha1, 0, beta0 + ro * beta1, -beta1 - ro * beta0, 0);
             else Set(1 + ro * alpha1, ro + alpha1, 0, beta0 + ro * beta1, beta1 + ro * beta0, 0);
@@ -229,7 +228,7 @@ public sealed class BiquadFilter : Filter
     /// <summary>convert_dir2zdf.</summary>
     private void DesignZdf(double[] a, double[] m)
     {
-        double rate = In.SampleRate, w0 = 2.0 * Math.PI * _frequency / rate, A = Exp10(_gain / 40.0);
+        double rate = In.SampleRate, w0 = 2.0 * Math.PI * _frequency / rate, A = CMath.Exp10(_gain / 40.0);
         double q = _widthType switch
         {
             Width.Hertz => _frequency / _width,
@@ -249,7 +248,7 @@ public sealed class BiquadFilter : Filter
         else if (_type is BiquadType.Bass or BiquadType.LowShelf) g /= Math.Sqrt(A);
         else if (_type == BiquadType.TiltShelf)
         {
-            A = Exp10(_gain / 20.0);
+            A = CMath.Exp10(_gain / 20.0);
             g /= Math.Sqrt(A);
         }
         else if (_type is BiquadType.Treble or BiquadType.HighShelf) g *= Math.Sqrt(A);

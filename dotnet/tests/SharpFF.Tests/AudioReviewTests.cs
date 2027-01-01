@@ -92,6 +92,8 @@ public class AudioReviewTests
         """, Refused);
 
     [Fact] public void BiquadCommands() => Run("""
+        aformat=dblp,bass=gain=-0.9086
+        aformat=s32,bass=gain=-0.9086:a=tdii
         asendcmd=c='0.2 allpass mix 0.3',allpass
         asendcmd=c='0.2 bass g 10;0.3 bass f 0;0.4 bass f 1000',bass
         asendcmd=c='0.1 bass g 10;0.2 bass f 0;0.3 bass mix 0.2',bass=g=5
