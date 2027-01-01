@@ -94,6 +94,11 @@ public sealed class H26xDamageTests
         WithFile(n, ".264", static f => ProbeCompare.Same("-show_streams", "-show_packets", "-f", "h264", f));
     }
 
+    /// <summary>The SEI message behind the first slice still counts for the first picture, which comes out later.</summary>
+    [Theory]
+    [InlineData("h264/late-sei.mp4")]
+    public void PropertiesKnownAtOutput(string sample) => ProbeCompare.Same("-show_frames", Fate(sample));
+
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
         List<byte> d = [6];

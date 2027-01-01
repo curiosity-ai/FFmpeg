@@ -692,6 +692,7 @@ internal sealed class HevcDecoder : Decoder
         if ((f.Flags & HevcFrame.FlagCorrupt) != 0) src.Flags |= FrameFlags.Corrupt;
         var dst = NewFrame();
         dst.Ref(src);
+        FillColorProperties(dst);
         dst.ApplyCropping(AlignedCropping);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);

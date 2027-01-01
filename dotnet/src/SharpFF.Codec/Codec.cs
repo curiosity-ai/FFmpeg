@@ -229,6 +229,17 @@ public abstract partial class Decoder : IDisposable
         else _open.Frames.Enqueue(frame);
     }
 
+    /// <summary>fill_frame_props: what the picture was not given at its start, but the stream knows when it comes out.</summary>
+    protected void FillColorProperties(Frame f)
+    {
+        if (f.ColorPrimaries == 2) f.ColorPrimaries = Par.ColorPrimaries;
+        if (f.ColorTransfer == 2) f.ColorTransfer = Par.ColorTransfer;
+        if (f.ColorSpace == 2) f.ColorSpace = Par.ColorSpace;
+        if (f.ColorRange == ColorRange.Unspecified) f.ColorRange = Par.ColorRange;
+        if (f.ChromaLocation == 0) f.ChromaLocation = Par.ChromaLocation;
+        if (f.SampleAspectRatio.Num == 0) f.SampleAspectRatio = Par.SampleAspectRatio;
+    }
+
     /// <summary>
     /// AV_PKT_FLAG_DISCARD of the current packet. Video decoders pass it on as FrameFlags.Discard with the other packet properties
     /// (SetTiming does it); Output then drops the frame. Frames that will be dropped must not take part in the timestamp correction.

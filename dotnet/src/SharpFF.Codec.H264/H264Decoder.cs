@@ -443,6 +443,7 @@ internal sealed partial class H264Decoder : Decoder
         if (o.NeedsGrain) dst.CopyProps(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
+        FillColorProperties(dst);
         dst.ApplyCropping(AlignedCropping);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
