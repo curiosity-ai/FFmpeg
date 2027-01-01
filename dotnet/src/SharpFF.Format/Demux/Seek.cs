@@ -193,7 +193,7 @@ public abstract partial class Demuxer
         {
             if (ix.Count > 0)
             {
-                IO.Seek(ix[ix.Count - 1].Pos);
+                if (!IO.TrySkip(ix[ix.Count - 1].Pos - IO.Position)) return false;
                 UpdateCurDts(st, ix[ix.Count - 1].Timestamp);
             }
             else IO.Seek(DataOffset);
@@ -209,7 +209,7 @@ public abstract partial class Demuxer
         if (index < 0) return false;
         FlushReader();
         if (Seek(stream, ts, flags)) return true;
-        IO.Seek(ix[index].Pos);
+        if (!IO.TrySkip(ix[index].Pos - IO.Position)) return false;
         UpdateCurDts(st, ix[index].Timestamp);
         return true;
     }

@@ -29,9 +29,7 @@ public sealed class ApeDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata);
-        Id3.ReadV1(IO, Metadata);
-        uint junk = (uint)IO.Position;
+        uint junk = (uint)IO.Position; // a leading ID3v2 tag is an error here, as in C
         if (!IO.ReadBytes(4).AsSpan().SequenceEqual("MAC "u8)) throw SharpFFException.InvalidData("not a Monkey's Audio file");
         int version = (short)IO.ReadU16LE();
         if (version is < MinVersion or > MaxVersion) throw SharpFFException.NotSupported($"Unsupported file version - {version / 1000}.{version % 1000 / 10:00}");
@@ -128,7 +126,6 @@ public sealed class ApeDemuxer : Demuxer
             Id3.ReadApe(IO, Metadata, NewStream);
             IO.Seek(0);
         }
-        Id3.Apply(extra, this, NewStream);
     }
 
     public override bool ReadPacket(Packet pkt)

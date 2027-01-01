@@ -301,6 +301,22 @@ public sealed class IOReader : IDisposable
     /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
     public void Skip(long n) { if (n != 0) Seek(Position + n); }
 
+    /// <summary>
+    /// avio_skip whose result is checked. C does not notice a seek beyond the end of a file, except for a short step: that
+    /// reads the rest, finds the end and fails with AVERROR_EOF, and so do streams that cannot seek.
+    /// </summary>
+    internal bool TrySkip(long n)
+    {
+        long left = n > 0 ? Remaining(n) : 0;
+        if (left < n && n - Math.Max(left, 0) <= 32768 && left <= 32768)
+        {
+            Eof = true;
+            return false;
+        }
+        Skip(n);
+        return CanSeek || !Eof;
+    }
+
     public void Dispose()
     {
         if (_buf.Length > 0) ArrayPool<byte>.Shared.Return(_buf);

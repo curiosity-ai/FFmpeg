@@ -83,16 +83,17 @@ internal sealed class DtsHdDemuxer : Demuxer
         long dataStart = 0;
         while (true)
         {
-            if (IO.CanSeek && IO.Length - IO.Position < 16) break;
             ulong type = IO.ReadU64BE(), size = IO.ReadU64BE();
             if (IO.Eof) break;
             if (size is < 4 or > 1UL << 61) throw SharpFFException.InvalidData($"DTS-HD chunk size {size}");
             long next = IO.Position + (long)size;
+            bool skip = true; // the chunk ends beyond the end of the file: an error only where C checks it
             switch (type)
             {
                 case StrmData:
                     dataStart = IO.Position;
                     _dataEnd = next;
+                    if (!IO.CanSeek) goto found;
                     break;
                 case AuprHdr:
                     if (size < 21) throw SharpFFException.InvalidData("DTS-HD AUPR-HDR size");
@@ -108,19 +109,26 @@ internal sealed class DtsHdDemuxer : Demuxer
                     st.StartTime = st.State.StartSkipSamples = st.Par.InitialPadding;
                     st.State.FirstDiscardSample = samples + st.Par.InitialPadding;
                     st.State.LastDiscardSample = st.Duration;
+                    skip = false;
                     break;
                 case FileInfo:
-                    if (size > int.MaxValue || (IO.CanSeek && next > IO.Length)) break;
+                    if (size > int.MaxValue) break;
+                    if (IO.Remaining((long)size) < (long)size)
+                    {   // C reads what there is, and then skips the size of the whole chunk
+                        IO.Skip(IO.Remaining((long)size));
+                        next = IO.Position + (long)size;
+                        break;
+                    }
                     var value = IO.ReadBytes((int)size);
                     value[^1] = 0;
                     Metadata["fileinfo"] = Encoding.UTF8.GetString(value.AsSpan(0, value.AsSpan().IndexOf((byte)0)));
                     break;
             }
-            if (IO.CanSeek && next >= IO.Length) break;
-            IO.Skip(next - IO.Position);
+            if (!IO.TrySkip(next - IO.Position) && skip) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
         }
-        if (_dataEnd == 0) throw SharpFFException.InvalidData("DTS-HD file without STRMDATA");
+        if (_dataEnd == 0) throw new SharpFFException(ErrorCode.EndOfFile, "DTS-HD file without STRMDATA");
         IO.Seek(dataStart);
+    found:
         if (st.Par.SampleRate != 0) st.SetTimeBase(1, st.Par.SampleRate);
     }
 

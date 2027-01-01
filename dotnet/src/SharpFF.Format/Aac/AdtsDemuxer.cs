@@ -40,7 +40,8 @@ internal sealed class AdtsDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata);
+        var leading = new Dictionary<string, string>();
+        var extra = Id3.ReadV2(IO, leading);
         var st = NewStream();
         st.Par.CodecType = MediaType.Audio;
         st.Par.CodecId = CodecId.Aac;
@@ -48,14 +49,14 @@ internal sealed class AdtsDemuxer : Demuxer
         if (IO.CanSeek)
         {
             long at = IO.Position;
-            if (Metadata.Count == 0) Id3.ReadV1(IO, Metadata);
+            Id3.ReadV1(IO, Metadata);
             if (Metadata.Count == 0) Id3.ReadApe(IO, Metadata);
             IO.Seek(at);
         }
-        if (!Resync()) throw SharpFFException.InvalidData("no ADTS frame found");
+        if (!Resync()) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
         DataOffset = IO.Position;
         st.SetTimeBase(1, 28224000); // LCM of all possible ADTS sample rates
-        Id3.Apply(extra, this, NewStream);
+        Id3.ApplyLeading(extra, leading, this, NewStream);
     }
 
     /// <summary>Skips data until an ADTS frame is found; false at the end of the file.</summary>

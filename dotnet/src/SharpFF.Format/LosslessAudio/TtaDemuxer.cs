@@ -18,7 +18,8 @@ public sealed class TtaDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata);
+        var leading = new Dictionary<string, string>();
+        var extra = Id3.ReadV2(IO, leading);
         Id3.ReadV1(IO, Metadata);
         var h = IO.ReadBytes(22);
         if (h.Length != 22 || !h.AsSpan().StartsWith("TTA1"u8)) throw SharpFFException.InvalidData("not a TTA file");
@@ -48,7 +49,8 @@ public sealed class TtaDemuxer : Demuxer
         for (int i = 0; i < _total; i++)
         {
             uint size = IO.ReadU32LE();
-            if (IO.Eof || size > 0x3FFFFFFF) throw SharpFFException.InvalidData("invalid seek table");
+            if (IO.Eof) throw SharpFFException.InvalidData("invalid seek table");
+            if (size > 0x3FFFFFFF) throw SharpFFException.InvalidArgument("invalid seek table");
             st.PacketIndex.Add(pos, i * (long)_frameSize, (int)size, 0, IndexFlags.Keyframe);
             BinaryPrimitives.WriteUInt32LittleEndian(entry, size);
             crc = Crc.Crc32IeeeLe.Update(crc, entry);
@@ -61,7 +63,7 @@ public sealed class TtaDemuxer : Demuxer
             Id3.ReadApe(IO, Metadata, NewStream);
             IO.Seek(pos);
         }
-        Id3.Apply(extra, this, NewStream);
+        Id3.ApplyLeading(extra, leading, this, NewStream);
     }
 
     public override bool ReadPacket(Packet pkt)
