@@ -225,6 +225,7 @@ public sealed class TrimFilter : Filter, ITrim
     public long DurationEndPts => _r.DurationEndPts;
     public Rational LimitTimeBase => In.TimeBase;
     public void SetEndPts(long pts) => _r.EndPts = pts;
+    protected override bool OnCommand(string cmd, string arg) => _r.Command(Options, Name, cmd, arg);
 
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
@@ -276,7 +277,20 @@ internal struct TrimRange
     public long StartPts, EndPts, Duration, FirstPts = FFConst.NoPts;
     public readonly long DurationEndPts => Duration == 0 || FirstPts == FFConst.NoPts ? FFConst.NoPts : FirstPts + Duration;
 
-    public TrimRange(FilterOptions o) => (StartPts, EndPts) = (o.Long("start_pts", FFConst.NoPts), o.Long("end_pts", FFConst.NoPts));
+    public TrimRange(FilterOptions o)
+    {
+        if (o.Has("duration_end_pts")) throw SharpFFException.InvalidArgument("trim: duration_end_pts can only be read");
+        (StartPts, EndPts) = (o.Long("start_pts", FFConst.NoPts), o.Long("end_pts", FFConst.NoPts));
+    }
+
+    /// <summary>The only option that may change at run time.</summary>
+    public bool Command(FilterOptions o, string name, string cmd, string arg)
+    {
+        if (cmd != "end_pts" || o.Bool("disable_commands")) return false;
+        o.Set(name, cmd, arg);
+        EndPts = o.Long(cmd, FFConst.NoPts);
+        return true;
+    }
 
     public void Configure(FilterOptions o, Rational tb)
     {
@@ -292,6 +306,7 @@ public sealed class ATrimFilter : Filter, ITrim
     public long DurationEndPts => _r.DurationEndPts;
     public Rational LimitTimeBase => new(1, In.SampleRate);
     public void SetEndPts(long pts) => _r.EndPts = pts;
+    protected override bool OnCommand(string cmd, string arg) => _r.Command(Options, Name, cmd, arg);
 
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;

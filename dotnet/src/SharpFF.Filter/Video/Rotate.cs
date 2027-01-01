@@ -60,11 +60,16 @@ public sealed class RotateFilter : Filter
         _angle = Parse("angle");
         var width = Parse("out_w");
         _v[4] = _v[5] = width.Eval(_v);
-        _v[6] = _v[7] = Size(Parse("out_h").Eval(_v));
-        _v[4] = _v[5] = Size(width.Eval(_v));
+        double h = Parse("out_h").Eval(_v);
+        if (!Valid(h)) return;
+        _v[6] = _v[7] = h;
+        double w = width.Eval(_v);
+        if (!Valid(w)) return;
+        _v[4] = _v[5] = w;
         (o.Width, o.Height) = (CMath.ToInt(_v[4] + 0.5), CMath.ToInt(_v[6] + 0.5));
 
-        static double Size(double v) => double.IsFinite(v) && v > 0 ? v : throw SharpFFException.InvalidArgument($"rotate: non-positive or indefinite output size {v}");
+        // the C code goes on with the input size after its error message for a size that is infinite or not positive
+        static bool Valid(double v) => double.IsNaN(v) ? throw SharpFFException.InvalidArgument("rotate: the output size is not a number") : double.IsFinite(v) && v > 0;
     }
 
     /// <summary>Sine of a / 2^20, scaled by 2^16.</summary>

@@ -11,6 +11,11 @@ public sealed partial class FilterOptions
     private readonly Dictionary<string, string> _values = [];
     private readonly List<string> _order = [];
 
+    /// <summary>What the C library declares for a filter with a specification in words: it checks every value and converts numbers.</summary>
+    private readonly FilterOptions? _check;
+
+    internal FilterOptions(string spec, FilterSpec? declared) : this(spec) => _check = declared is null ? null : new(declared);
+
     public FilterOptions(string spec)
     {
         foreach (var item in spec.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
@@ -77,7 +82,14 @@ public sealed partial class FilterOptions
 
     public void Set(string filter, string key, string value)
     {
-        if (!_alias.TryGetValue(key, out var name)) throw new SharpFFException(ErrorCode.OptionNotFound, $"Option '{key}' not found in filter '{filter}'");
+        if (!_alias.TryGetValue(key, out var name))
+        {
+            // filter_opt_apply of fftools: "/option=file"
+            if (!key.StartsWith('/') || !_alias.TryGetValue(key[1..], out name)) throw new SharpFFException(ErrorCode.OptionNotFound, $"Option '{key}' not found in filter '{filter}'");
+            try { value = File.ReadAllText(value); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { throw new SharpFFException(ErrorCode.IO, $"Error loading value for option '{name}' from file '{value}'"); }
+        }
+        _check?.TrySet(name, value);
         if (Spec is not null) Convert(name, value);
         _values[name] = value;
     }
@@ -101,7 +113,13 @@ public sealed partial class FilterOptions
     public Rational Ratio(string name) => ParseUtils.Ratio(Str(name), int.MaxValue);
     public long Duration(string name, long def) => _values.TryGetValue(name, out var v) ? ParseUtils.Duration(v) : def;
 
-    public bool Bool(string name) => Str(name) switch
+    private bool Checked(string name, out double v)
+    {
+        v = 0;
+        return _check is { } c && c._alias.TryGetValue(name, out var n) && c._given.Contains(n) && c._numbers.TryGetValue(n, out v);
+    }
+
+    public bool Bool(string name) => Checked(name, out double d) ? d != 0 : Str(name) switch
     {
         "1" or "true" or "y" or "yes" or "enable" or "enabled" or "on" => true,
         "0" or "false" or "n" or "no" or "disable" or "disabled" or "off" or "" => false,
@@ -111,6 +129,7 @@ public sealed partial class FilterOptions
     /// <summary>A number, an expression or one of the named constants.</summary>
     public double Double(string name, double min = double.NegativeInfinity, double max = double.PositiveInfinity, params (string Name, int Value)[] consts)
     {
+        if (Checked(name, out double known)) return known;
         string s = Str(name);
         foreach (var (n, v) in consts) if (n == s) return v;
         double d = Expr.Parse(s, consts.Select(static c => c.Name).ToArray()).Eval(consts.Select(static c => (double)c.Value).ToArray());
@@ -123,7 +142,7 @@ public sealed partial class FilterOptions
     public long Long(string name, long def)
     {
         if (!_values.TryGetValue(name, out var s)) return def;
-        return long.TryParse(s, out long v) ? v : (long)Math.Round(Expr.Parse(s).Eval());
+        return long.TryParse(s, out long v) ? v : (long)Math.Round(Checked(name, out double d) ? d : Expr.Parse(s).Eval());
     }
 
     /// <summary>AV_OPT_TYPE_FLAGS: "a+b-c" or a number.</summary>

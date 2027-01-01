@@ -55,6 +55,11 @@ internal sealed class FilterSpec
         }
     }
 
+    public static FilterSpec? Find(string filter)
+    {
+        lock (s_cache) return s_filters.ContainsKey(filter) ? Get(filter) : null;
+    }
+
     private static FilterSpec Parse(string line)
     {
         var f = line.Split('\t');
