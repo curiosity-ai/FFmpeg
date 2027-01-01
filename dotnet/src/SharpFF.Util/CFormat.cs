@@ -9,13 +9,15 @@ public static class CFormat
     public static string F(double v, int digits = 6)
     {
         if (!double.IsFinite(v)) return double.IsNaN(v) ? double.IsNegative(v) ? "-nan" : "nan" : v > 0 ? "inf" : "-inf";
-        double scale = Math.Pow(10, digits), p = v * scale, whole = Math.Floor(p);
-        if (p - whole == 0.5 && Math.Abs(p) < 1L << 52 && Math.FusedMultiplyAdd(v, scale, -p) == 0)
-        {
-            decimal even = (decimal)(whole % 2 == 0 ? whole : whole + 1) / (decimal)scale;
-            return (even == 0 && v < 0 ? "-" : "") + even.ToString("F" + digits, CultureInfo.InvariantCulture);
-        }
-        return v.ToString("F" + digits, CultureInfo.InvariantCulture);
+        string s = v.ToString("F" + digits, CultureInfo.InvariantCulture);
+        return Math.ScaleB(v, digits + 1) is var t && Math.Abs(t) < 1L << 53 && t % 2 is 1 or -1 ? Even(s, v.ToString("F" + (digits + 1), CultureInfo.InvariantCulture)) : s;
+    }
+
+    /// <summary>Resolves a tie: the result rounded away from zero if the last digit that is kept is odd, else the longer, exact text (ending in 5) cut off.</summary>
+    private static string Even(string rounded, string exact)
+    {
+        int last = exact[^2] == '.' ? exact.Length - 3 : exact.Length - 2;
+        return (exact[last] & 1) != 0 ? rounded : exact[..(last + 1)];
     }
 
     /// <summary>printf("%.Ng").</summary>
@@ -30,6 +32,12 @@ public static class CFormat
             string s = F(v, digits - 1 - x);
             return s.Contains('.') ? s.TrimEnd('0').TrimEnd('.') : s;
         }
+        // a tie: an integer whose remaining digits are 5000..., or a fraction with exactly one digit more
+        string all = v.ToString("E" + Math.Max(digits, 15), CultureInfo.InvariantCulture);
+        int dot = all.IndexOf('.'), end = all.IndexOf('E');
+        if ((x < 0 ? Math.ScaleB(v, digits - x) is var t && Math.Abs(t) < 1L << 53 && t % 2 is 1 or -1 : Math.Abs(v) < 1L << 53 && v == Math.Floor(v))
+            && all.AsSpan(dot + digits, end - dot - digits).TrimEnd('0') is "5" && (all[dot + digits - 1 == dot ? dot - 1 : dot + digits - 1] & 1) == 0)
+            e = all[..(digits == 1 ? dot : dot + digits)] + all[end..];
         string m = e[..e.IndexOf('E')];
         if (m.Contains('.')) m = m.TrimEnd('0').TrimEnd('.');
         return $"{m}e{(x < 0 ? '-' : '+')}{Math.Abs(x):00}";
