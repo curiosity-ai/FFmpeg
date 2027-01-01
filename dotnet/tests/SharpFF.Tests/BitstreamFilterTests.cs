@@ -318,4 +318,8 @@ public class TraceHeadersTests
     }
 
     private static string Lines(string log) => string.Join('\n', log.Split('\n').Where(static l => l.StartsWith("[trace_headers @ ")).Select(static l => l[(l.IndexOf(']') + 1)..].TrimEnd()));
+
+    /// <summary>A sequence header that is damaged behind what the parser needs: no packet is a key frame.</summary>
+    [Fact]
+    public void DamagedAv1() => Reference.AssertDamagedSame("av1/film_grain.ivf", "59:8", "-c copy -f framecrc");
 }
