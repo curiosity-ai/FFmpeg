@@ -377,6 +377,18 @@ public class LibVpxEncoderTests
         Same(Clip("motion", 96, 80, 3, format), codec, $"-deadline good -cpu-used 4 {options}");
     }
 
+    /// <summary>Large flat areas make the sums of the 16x16 Hadamard transform wrap in all of C's SIMD versions.</summary>
+    [Theory]
+    [InlineData("yuv420p10le", 5)]
+    [InlineData("yuv420p10le", 8)]
+    [InlineData("yuv444p12le", 6)]
+    public void HighBitDepthRealtimeOfFlatAreas(string format, int speed)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-corners-{format}.nut", $"-f lavfi -i testsrc=s=200x32:r=5,rotate=n/15 -frames:v 6 -c:v rawvideo -pix_fmt {format}");
+        Vp9(clip, $"-deadline realtime -cpu-used {speed}");
+    }
+
     [Theory]
     [InlineData("libvpx", "-noise-sensitivity 9", "yuv420p")]
     [InlineData("libvpx-vp9", "-noise-sensitivity 9", "yuv420p")]

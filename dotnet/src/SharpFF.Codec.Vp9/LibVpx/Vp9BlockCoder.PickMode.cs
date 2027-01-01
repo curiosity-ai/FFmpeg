@@ -258,7 +258,8 @@ internal sealed partial class Vp9BlockCoder
         for (int i = 0; i < 64; i += 8)
         {
             Vector256<int> a0 = Vector256.Create(o.Slice(i, 8)), a1 = Vector256.Create(o.Slice(i + 64, 8)), a2 = Vector256.Create(o.Slice(i + 128, 8)), a3 = Vector256.Create(o.Slice(i + 192, 8));
-            Vector256<int> b0 = (a0 + a1) >> 1, b1 = (a0 - a1) >> 1, b2 = (a2 + a3) >> 1, b3 = (a2 - a3) >> 1;
+            // the sums wrap at 16 bits, as in all of C's SIMD versions: that happens with more than 8 bits per sample
+            Vector256<int> b0 = (a0 + a1) << 16 >> 17, b1 = (a0 - a1) << 16 >> 17, b2 = (a2 + a3) << 16 >> 17, b3 = (a2 - a3) << 16 >> 17;
             (b0 + b2).CopyTo(o.Slice(i, 8));
             (b1 + b3).CopyTo(o.Slice(i + 64, 8));
             (b0 - b2).CopyTo(o.Slice(i + 128, 8));
