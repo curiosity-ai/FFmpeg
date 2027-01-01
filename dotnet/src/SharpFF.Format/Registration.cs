@@ -14,6 +14,7 @@ internal static partial class Registration
         RegisterMatroska();
         RegisterAvi();
         RegisterMpegPsTs();
+        RegisterMpegMuxers(); // before the elementary streams: the first format with an extension is the one that is guessed
         RegisterRawVideoEs();
         RegisterH264();
         RegisterImages();
@@ -27,7 +28,6 @@ internal static partial class Registration
         RegisterMxf();
         RegisterNut();
         RegisterReal();
-        RegisterMpegMuxers();
         RegisterSegmenting();
         RegisterGameFormats();
         RegisterMiscAudio();

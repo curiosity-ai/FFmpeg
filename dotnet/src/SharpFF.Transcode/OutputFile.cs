@@ -103,7 +103,7 @@ internal sealed class OutputFile : IDisposable
         var opts = Options.FormatOptions();
         // muxers may read codec options that were given for one stream only (as "strict")
         foreach (var o in Options.Library) if (o.Name != "flags" && o.Name != "fflags") opts.TryAdd(o.Name, o.Value);
-        opts["max_delay"] = ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString();
+        opts.TryAdd("max_delay", ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString());
         if (Options.Number("muxpreload", 0) is var preload and not 0) opts["preload"] = ((long)(preload * 1_000_000)).ToString(); // only the MPEG program stream muxers have it
         _mux = stream is not null ? FormatRegistry.CreateMuxer(Info, stream, opts)
             : Info.NoFile ? FormatRegistry.CreateMuxer(Info, url, opts)
@@ -140,7 +140,7 @@ internal sealed class OutputFile : IDisposable
             }
             var program = mux.Programs.Find(x => x.Id == id);
             if (program is null) mux.Programs.Add(program = new(id));
-            if (title is not null) program.Metadata["title"] = title;
+            if (title is not null) Meta.Set(program.Metadata, "title", title);
             foreach (int i in streams)
                 if ((uint)i >= (uint)Streams.Count) Log.Error($"stream index {i} is not valid");
                 else if (!program.StreamIndexes.Contains(i)) program.StreamIndexes.Add(i);
@@ -243,6 +243,7 @@ internal sealed class OutputFile : IDisposable
         mux.StreamGroups.AddRange(_groups);
         SharpFF.Format.Mux.MuxInit.Prepare(mux);
         mux.WriteHeader();
+        mux.FlushIfNeeded();
         _headerWritten = true;
         _queue = new(mux, i => !Streams[i.Index].Encodes, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);
         while (true)

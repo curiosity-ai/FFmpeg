@@ -42,6 +42,8 @@ internal sealed class Av1Parser : Parser
 
     public override void ParseComplete(ReadOnlySpan<byte> data) => ParseComplete(data, out _);
 
+    /// <summary>AVCHROMA_LOC_*, which only the decoder sets; 0 when unknown.</summary>
+    internal int ChromaLocation => _cbs.SequenceHeader?.ColorConfig.ChromaSamplePosition switch { 1 => 1, 2 => 3, _ => 0 };
     /// <summary>The maximum frame size of the sequence.</summary>
     internal (int Width, int Height) SequenceSize => _cbs.SequenceHeader is { } s ? (s.MaxFrameWidthMinus1 + 1, s.MaxFrameHeightMinus1 + 1) : default;
 

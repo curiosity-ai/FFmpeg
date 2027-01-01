@@ -251,6 +251,7 @@ public abstract partial class Decoder : IDisposable
             Recycle(frame);
             return;
         }
+        if (frame.AlphaMode == 0) frame.AlphaMode = Par.AlphaMode;
         if (Par.CodecType == MediaType.Video && (frame.Flags & FrameFlags.Discard) != 0) Recycle(frame); // decoded only for its followers
         else if (_open is null) _ready.Enqueue(frame);
         else _open.Frames.Enqueue(frame);
@@ -527,6 +528,8 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public ColorRange[]? ColorRanges { get; init; }
     /// <summary>Codec.get_supported_config: colour ranges that depend on the options; replaces <see cref="ColorRanges"/>.</summary>
     public Func<CodecOptions, ColorRange[]?>? ColorRangesFor { get; init; }
+    /// <summary>FFCodec.alpha_modes (1 premultiplied, 2 straight); null = any.</summary>
+    public int[]? AlphaModes { get; init; }
     /// <summary>AVCodec chroma_locations (AVCHROMA_LOC_*); null = any.</summary>
     public int[]? ChromaLocations { get; init; }
     /// <summary>Chroma locations for the pixel format that was asked for (None if there was none); replaces <see cref="ChromaLocations"/>.</summary>

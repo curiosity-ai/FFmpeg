@@ -93,7 +93,7 @@ public sealed class BufferSink : Filter
     protected internal override bool MetadataOnly => true;
     private readonly Queue<Frame> _queue = new();
     /// <summary>Accepted formats, null for any.</summary>
-    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, ChromaLocations;
+    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, AlphaModes, ChromaLocations;
     public ChannelLayout[]? Layouts;
 
     private readonly bool _discard;
@@ -110,6 +110,7 @@ public sealed class BufferSink : Filter
         if (Formats is { Length: > 0 } f) In.In.Formats = ValueSet<int>.Of(f);
         if (ColorRanges is { Length: > 0 } c) In.In.ColorRanges = ValueSet<int>.Of(c);
         if (ColorSpaces is { Length: > 0 } cs) In.In.ColorSpaces = ValueSet<int>.Of(cs);
+        if (AlphaModes is { Length: > 0 } am) In.In.AlphaModes = ValueSet<int>.Of(am);
         if (ChromaLocations is { Length: > 0 } cl) In.In.ChromaLocations = ValueSet<int>.Of(cl);
         if (SampleRates is { Length: > 0 } r) In.In.SampleRates = ValueSet<int>.Of(r);
         if (Layouts is { Length: > 0 } l) In.In.Layouts = ValueSet<ChannelLayout>.Of(l);

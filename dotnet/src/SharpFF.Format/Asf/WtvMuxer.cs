@@ -323,7 +323,7 @@ public sealed class WtvMuxer : Muxer
 
     private void WriteAttributes()
     {
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         FormatUtil.Convert(Metadata, AsfCommon.MetadataConv, true);
         foreach (var (k, v) in Metadata)
         {

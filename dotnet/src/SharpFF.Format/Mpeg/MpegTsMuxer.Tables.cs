@@ -216,7 +216,7 @@ internal sealed partial class MpegTsMuxer
             w.U16(0xE000 | ts.Pid);
             int desc = w.Length;
             w.U16(0);
-            byte[]? language = ts.St.Metadata.TryGetValue("language", out var l) && Encoding.UTF8.GetByteCount(l) >= 3 ? Encoding.UTF8.GetBytes(l) : null;
+            byte[]? language = Meta.Get(ts.St.Metadata, "language") is { } l && Encoding.UTF8.GetByteCount(l) >= 3 ? Encoding.UTF8.GetBytes(l) : null;
             bool ok = true;
             switch (ts.Type)
             {

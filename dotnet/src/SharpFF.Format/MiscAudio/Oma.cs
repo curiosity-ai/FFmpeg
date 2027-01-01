@@ -33,7 +33,7 @@ internal sealed class OmaDemuxer : PcmDemuxerBase
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata, "ea3"u8, true);
+        var extra = Id3.ReadV2(IO, Metadata, "ea3"u8, true, LegacyId3);
         Id3.Apply(new Id3.Extra { }, this, NewStream);
         foreach (var c in extra.Chapters) Id3.Apply(new Id3.Extra { Chapters = { c } }, this, NewStream);
         var h = new byte[HeaderSize];

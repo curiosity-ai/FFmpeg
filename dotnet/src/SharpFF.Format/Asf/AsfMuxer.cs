@@ -168,7 +168,7 @@ public sealed class AsfMuxer(bool streamed) : Muxer
         if (fileSize == 0)
         {
             if (FormatUtil.CreationTime(Metadata) is { } time) _creationTime = time;
-            else Meta.Remove(Metadata, "creation_time");
+            Meta.Remove(Metadata, "creation_time");
         }
         int bitRate = 0, aspects = 0;
         var audioCounts = new int[128];

@@ -155,7 +155,8 @@ internal sealed class DashMuxer : Muxer
             _minRate = _maxRate = new(1, 1);
         }
 
-        Rational Rate(string name) => o.Text(name) is { } s ? ParseUtils.Ratio(s, int.MaxValue) : new(1, 1);
+        Rational Rate(string name) => o.Text(name) is not { } s ? new(1, 1) : ParseUtils.Ratio(s, int.MaxValue) is var r && r.ToDouble() is >= 0.5 and <= 1.5 ? r
+            : throw SharpFFException.OutOfRange($"Value {r.ToDouble()} for parameter '{name}' out of range [0.5 - 1.5]");
     }
 
     private Adaptation AddSet(MediaType type)
@@ -303,8 +304,8 @@ internal sealed class DashMuxer : Muxer
         var set = o.Set!;
         o.BitRate = (int)s.Par.BitRate;
         if (o.BitRate == 0 && FormatUtil.Strictness(Options) >= 1) throw Invalid($"No bit rate set for stream {i}");
-        set.Language ??= s.Metadata.GetValueOrDefault("language");
-        set.Role ??= s.Metadata.GetValueOrDefault("role");
+        set.Language ??= Meta.Get(s.Metadata, "language");
+        set.Role ??= Meta.Get(s.Metadata, "role");
         string Ext(string t) => t.Replace("$ext$", o.Extension, StringComparison.OrdinalIgnoreCase);
         o.InitName = Ext(Options.GetValueOrDefault("init_seg_name", "init-stream$RepresentationID$.$ext$"));
         o.MediaName = Ext(Options.GetValueOrDefault("media_seg_name", "chunk-stream$RepresentationID$-$Number%05d$.$ext$"));
@@ -788,7 +789,7 @@ internal sealed class DashMuxer : Muxer
             if (_window != 0 && _template) s.Append($"\ttimeShiftBufferDepth=\"{Time(_lastDuration * _window)}\"\n");
         }
         s.Append($"\tmaxSegmentDuration=\"{Time(_maxSegment)}\"\n\tminBufferTime=\"{Time(_ldash && _maxGop != 0 ? _maxGop : _lastDuration * 2)}\">\n\t<ProgramInformation>\n");
-        if (Metadata.TryGetValue("title", out var title)) s.Append($"\t\t<Title>{OptionText.EscapeXml(title, true)}</Title>\n");
+        if (Meta.Get(Metadata, "title") is { } title) s.Append($"\t\t<Title>{OptionText.EscapeXml(title, true)}</Title>\n");
         s.Append("\t</ProgramInformation>\n\t<ServiceDescription id=\"0\">\n");
         if (!final && _targetLatency != 0 && _latencyRef >= 0) s.Append($"\t\t<Latency target=\"{_targetLatency / 1000}\"{(Streams.Count > 1 ? $" referenceId=\"{_latencyRef}\"" : "")}/>\n");
         if (_minRate != new Rational(1, 1) || _maxRate != new Rational(1, 1))

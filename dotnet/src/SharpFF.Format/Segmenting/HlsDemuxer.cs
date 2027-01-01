@@ -97,7 +97,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         for (int i = 0; i < _variants.Count; i++)
         {
             var program = new MediaProgram(i);
-            program.Metadata["variant_bitrate"] = _variants[i].Bandwidth.ToString();
+            Meta.Set(program.Metadata, "variant_bitrate", _variants[i].Bandwidth.ToString());
             Programs.Add(program);
         }
         long highest = 0;
@@ -138,7 +138,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         }
         var options = ChildMuxer.Copy(_segmentOptions);
         if (Sampled(p) && IsMov(p)) options.TryAdd("decryption_key", Convert.ToHexStringLower(p.Key));
-        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format!, options, false, x => { foreach (var (k, v) in p.IdMetadata) x.Metadata[k] = v; });
+        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format!, options, false, x => { foreach (var (k, v) in p.IdMetadata) Meta.Set(x.Metadata, k, v); });
         if (p.DeferredExtra is { } extra)
         {
             p.DeferredExtra = null;
@@ -155,7 +155,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         }
         p.HasNoHeader = (d.Flags & DemuxerFlags.NoHeader) != 0;
         UpdateStreams(p);
-        if (p.Outer.Count > 0) foreach (var (k, v) in d.Metadata) p.Outer[0].Metadata[k] = v;
+        if (p.Outer.Count > 0) foreach (var (k, v) in d.Metadata) Meta.Set(p.Outer[0].Metadata, k, v);
         if (p.IsSubtitle)
         {
             p.CloseSubtitle();
@@ -178,8 +178,8 @@ internal sealed partial class HlsDemuxer : Demuxer
             {
                 var r = p.Renditions[n];
                 if (r.Type != type) continue;
-                if (r.Language.Length > 0) st.Metadata["language"] = r.Language;
-                if (r.Name.Length > 0) st.Metadata["comment"] = r.Name;
+                if (r.Language.Length > 0) Meta.Set(st.Metadata, "language", r.Language);
+                if (r.Name.Length > 0) Meta.Set(st.Metadata, "comment", r.Name);
                 st.Disposition |= r.Disposition;
             }
             if (n >= p.Renditions.Count) break;
@@ -191,7 +191,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         st.Par = ist.Par.Clone();
         if (p.IdTimestamped != 0) st.SetTimeBase(1, 90000, 33); else st.SetTimeBase(ist.TimeBase.Num, ist.TimeBase.Den, ist.PtsWrapBits);
         st.Disposition |= ist.Disposition;
-        foreach (var (k, v) in ist.Metadata) st.Metadata[k] = v;
+        foreach (var (k, v) in ist.Metadata) Meta.Set(st.Metadata, k, v);
         ParametersChanged(st);
     }
 
@@ -214,7 +214,7 @@ internal sealed partial class HlsDemuxer : Demuxer
                     first ??= _variants[i];
                     same &= first.Bandwidth == _variants[i].Bandwidth;
                 }
-            if (first is not null && same) st.Metadata["variant_bitrate"] = first.Bandwidth.ToString();
+            if (first is not null && same) Meta.Set(st.Metadata, "variant_bitrate", first.Bandwidth.ToString());
             CopyStream(st, p, ist);
             if (_firstTimestamp != NoPts) st.StartTime = MathUtil.RescaleQ(_firstTimestamp, s_us, st.TimeBase);
         }
@@ -450,8 +450,8 @@ internal sealed partial class HlsDemuxer : Demuxer
         var ist = min.Inner!.Streams[min.Pkt.StreamIndex];
         var st = min.Outer[min.Pkt.StreamIndex];
         // timed ID3 tags, and those between ADTS frames
-        if (ist.Par.CodecId == CodecId.Timed_id3) foreach (var (k, v) in ist.Metadata) st.Metadata[k] = v;
-        if (min.Inner.Name == "aac") foreach (var (k, v) in min.Inner.Metadata) min.Outer[0].Metadata[k] = v;
+        if (ist.Par.CodecId == CodecId.Timed_id3) foreach (var (k, v) in ist.Metadata) Meta.Set(st.Metadata, k, v);
+        if (min.Inner.Name == "aac") foreach (var (k, v) in min.Inner.Metadata) Meta.Set(min.Outer[0].Metadata, k, v);
         pkt.MoveFrom(min.Pkt);
         pkt.StreamIndex = st.Index;
         if (pkt.Dts != NoPts && (!min.IsSubtitle || _firstTimestamp != NoPts)) _curTimestamp = MathUtil.RescaleQ(pkt.Dts, ist.TimeBase, s_us);

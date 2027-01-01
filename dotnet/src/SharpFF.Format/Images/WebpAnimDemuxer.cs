@@ -108,7 +108,7 @@ internal sealed class WebpAnimDemuxer : Demuxer
                 case Xmp when _xmp == 0:
                     var x = ReadAll(size);
                     int end = Array.IndexOf(x, (byte)0);
-                    Metadata["xmp"] = Encoding.UTF8.GetString(x, 0, end < 0 ? x.Length : end);
+                    Meta.Set(Metadata, "xmp", Encoding.UTF8.GetString(x, 0, end < 0 ? x.Length : end));
                     _xmp = pos;
                     break;
                 default: IO.Skip(size); break;

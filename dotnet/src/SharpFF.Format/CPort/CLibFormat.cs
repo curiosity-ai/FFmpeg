@@ -391,9 +391,7 @@ internal abstract partial class CLibFormat : CLib
     public static int ff_dict_set_timestamp(ref AVDictionary d, string key, long us) => Set(ref d, key, IsoTime(us), 0);
     public static int ff_standardize_creation_time(AVFormatContext s)
     {
-        if (av_dict_get(s.metadata, "creation_time", null, 0) is { } e && DateTime.TryParse(Text(e.value), System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var t))
-            Set(ref s.metadata, "creation_time", IsoTime((t - DateTime.UnixEpoch).Ticks / 10), 0);
+        if (av_dict_get(s.metadata, "creation_time", null, 0) is { } e && FormatUtil.ParseDate(Text(e.value)) is { } t) Set(ref s.metadata, "creation_time", IsoTime(t), 0);
         return 0;
     }
     public static void ff_metadata_conv_ctx(AVFormatContext s, SPtr<AVMetadataConv> dst, SPtr<AVMetadataConv> src)

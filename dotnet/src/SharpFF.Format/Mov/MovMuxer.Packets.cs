@@ -30,6 +30,11 @@ internal sealed partial class MovMuxer
     {
         if (_flushError is not null) throw _flushError;
         var t = _streamTracks[pkt.StreamIndex];
+        if (t.Par.CodecId == CodecId.Timed_id3)
+        {
+            WriteEventMessage(pkt, t.St!);
+            return;
+        }
         var par = t.Par;
         if (pkt.Size != 0 && par.CodecId is CodecId.Amr_nb or CodecId.Amr_wb) CheckAmr(par.CodecId, pkt.Data);
         if (t.Iamf is { } iamf)
@@ -120,6 +125,20 @@ internal sealed partial class MovMuxer
     {
         int size = (id == CodecId.Amr_nb ? AmrNbSizes : AmrWbSizes)[d[0] >> 3 & 15];
         if (size == 0 || size > d.Length && id != CodecId.Amr_nb || size < d.Length) throw SharpFFException.InvalidData("Invalid or unsupported AMR packet");
+    }
+
+    /// <summary>mov_write_emsg_tag.</summary>
+    private void WriteEventMessage(Packet pkt, MediaStream st)
+    {
+        long pos = Begin(IO, "emsg");
+        IO.WriteU32BE(0x1000000); // version and flags
+        IO.WriteU32BE((uint)st.TimeBase.Den);
+        IO.WriteU64BE((ulong)pkt.Pts);
+        IO.WriteU32BE(uint.MaxValue); // duration
+        IO.WriteU32BE(0); // id
+        IO.Write("https://aomedia.org/emsg/ID3\0\0"u8);
+        IO.Write(pkt.Data);
+        End(IO, pos);
     }
 
     /// <summary>Ends the subtitle of a track that a packet with this time follows.</summary>

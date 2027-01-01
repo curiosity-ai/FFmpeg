@@ -12,6 +12,7 @@ internal static class TagWriter
     /// <summary>ff_ape_write_tag.</summary>
     public static void WriteApe(IOWriter io, Dictionary<string, string> metadata)
     {
+        FormatUtil.StandardizeCreationTime(metadata);
         var items = new MemoryStream();
         uint count = 0;
         Span<byte> head = stackalloc byte[8];

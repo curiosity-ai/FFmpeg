@@ -167,6 +167,9 @@ internal sealed class AVFrame : ICStruct
     public ulong crop_top, crop_bottom, crop_left, crop_right;
     public AVRational sample_aspect_ratio, time_base;
     public long pts, pkt_dts, best_effort_timestamp, duration;
+    /// <summary>Position and size of the packet, which C programs pass on with AV_CODEC_FLAG_COPY_OPAQUE.</summary>
+    internal long PacketPosition = -1;
+    internal int PacketSize = -1;
     public AVChannelLayout ch_layout = new();
     public AVDictionary metadata;
     public object opaque;
@@ -189,6 +192,7 @@ internal sealed class AVFrame : ICStruct
         sample_aspect_ratio = time_base = new(0, 1);
         pts = pkt_dts = best_effort_timestamp = FFConst.NoPts;
         duration = 0;
+        PacketPosition = PacketSize = -1;
         (Side, Downmix, Trim) = (null, null, null);
         ch_layout.Clear();
         data.Clear(data.A.Length);
@@ -200,7 +204,7 @@ internal sealed class AVFrame : ICStruct
 
     internal void CopyProps(AVFrame s)
     {
-        Trim = s.Trim;
+        (Trim, alpha_mode, PacketPosition, PacketSize) = (s.Trim, s.alpha_mode, s.PacketPosition, s.PacketSize);
         (pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location) =
             (s.pict_type, s.flags, s.repeat_pict, s.quality, s.sample_rate, s.color_range, s.color_primaries, s.color_trc, s.colorspace, s.chroma_location);
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);

@@ -305,7 +305,7 @@ internal sealed partial class HlsDemuxer
             }
             if (_idFound) return;
             _idFound = true;
-            foreach (var (k, v) in meta) IdMetadata[k] = v;
+            foreach (var (k, v) in meta) Meta.Set(IdMetadata, k, v);
             DeferredExtra = extra;
         }
 

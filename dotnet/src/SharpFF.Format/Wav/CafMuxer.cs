@@ -83,6 +83,7 @@ public sealed class CafMuxer : Muxer
             if (alac) io.Write("\0\0\0\u000Cfrmaalac"u8);
             io.Write(par.ExtraData);
         }
+        FormatUtil.StandardizeCreationTime(Metadata);
         if (Metadata.Count > 0)
         {
             long size = 4;

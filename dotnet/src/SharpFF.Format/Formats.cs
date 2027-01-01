@@ -30,7 +30,7 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
-    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV and ASF demuxers skip frames for it, as in C.</summary>
+    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV, ASF, MOV, NUT and RM demuxers skip frames for it, as in C.</summary>
     public int DiscardLevel;
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;
@@ -124,7 +124,11 @@ public abstract partial class Demuxer : IDisposable
 {
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
+    internal bool LegacyId3 => (FormatFlags & FormatFlags.LegacyId3CommKeys) != 0;
     /// <summary>-err_detect; unlike decoders, demuxers check CRCs unless told otherwise.</summary>
     protected ErrorDetection Detect => ErrorDetectionOption.Get(Options, ErrorDetection.CrcCheck);
     protected bool Explode => (Detect & ErrorDetection.Explode) != 0;
@@ -179,8 +183,11 @@ public abstract partial class Demuxer : IDisposable
         }
     }
 
+    private int _maxStreams = -1;
     protected internal MediaStream NewStream()
     {
+        if (_maxStreams < 0) _maxStreams = Options.Int("max_streams", 1000, 0);
+        if (Streams.Count >= _maxStreams) throw new SharpFFException(ErrorCode.NoMemory, $"Number of streams exceeds max_streams parameter ({_maxStreams}), see the documentation if you wish to increase it");
         var st = new MediaStream(Streams.Count);
         st.State.Info = new();
         Streams.Add(st);
@@ -227,7 +234,10 @@ public abstract class Muxer : IDisposable
     public List<MediaProgram> Programs { get; } = [];
     public IOWriter IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
@@ -237,6 +247,17 @@ public abstract class Muxer : IDisposable
     public bool AvoidNegativeTsUsePts;
     /// <summary>max_interleave_delta in microseconds: how long a stream without packets may hold up the others; 0 = until it has one.</summary>
     public long MaxInterleaveDelta = 10_000_000;
+    private bool? _flush;
+    /// <summary>
+    /// flush_if_needed: what is written cannot be changed any more if the output is not seekable. Without -flush_packets C flushes files when
+    /// 256 kB are waiting, which the buffer does here, and everything else after each packet.
+    /// </summary>
+    internal void FlushIfNeeded()
+    {
+        if (IO is not { } io) return;
+        int option = _flush is null ? Options.Int("flush_packets", -1, -1, 1) : 0;
+        if (_flush ??= option == 1 || (FormatFlags & FormatFlags.FlushPackets) != 0 || option != 0 && !io.CanSeek) io.Flush();
+    }
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
     /// <summary>AVFormatContext.duration: the length the output is limited to, in microseconds, or 0. Some headers have it.</summary>
@@ -283,7 +304,7 @@ public abstract class Muxer : IDisposable
             }
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw SharpFFException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
-            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
+            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && (long)a.Num * b.Den != (long)b.Num * a.Den && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw SharpFFException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
             CheckTag(par);
         }
@@ -478,7 +499,8 @@ public static class FormatRegistry
     {
         var m = info.Create();
         (m.IO, m.Url, m.Options) = (io, url, options ?? []);
-        if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
+        m.MaxInterleaveDelta = m.Options.Long("max_interleave_delta", m.MaxInterleaveDelta, 0);
+        m.Options.Int("flush_packets", -1, -1, 1); // an invalid value is an error before anything is written
         m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
         {
             "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,

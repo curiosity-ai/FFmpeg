@@ -119,7 +119,7 @@ public sealed class WavMuxer : WavMuxerBase
         foreach (var (key, max) in new[] { ("description", 256), ("originator", 32), ("originator_reference", 32), ("origination_date", 10), ("origination_time", 8) })
         {
             int len = 0;
-            if (Metadata.TryGetValue(key, out var v))
+            if (Meta.Get(Metadata, key) is { } v)
             {
                 var b = Encoding.UTF8.GetBytes(v);
                 len = Math.Min(b.Length, max);
@@ -127,9 +127,9 @@ public sealed class WavMuxer : WavMuxerBase
             }
             Fill(max - len);
         }
-        io.WriteU64LE(Metadata.TryGetValue("time_reference", out var tr) && ulong.TryParse(tr, out ulong t) ? Math.Min(t, long.MaxValue) : 0);
+        io.WriteU64LE(Meta.Get(Metadata, "time_reference") is { } tr && ulong.TryParse(tr, out ulong t) ? Math.Min(t, long.MaxValue) : 0);
         io.WriteU16LE(1); // version
-        if (Metadata.TryGetValue("umid", out var umid) && umid.Length > 2)
+        if (Meta.Get(Metadata, "umid") is { } umid && umid.Length > 2)
         {
             int n = Math.Min((umid.Length - 2) / 16, 4 * 2);
             for (int i = 0; i < n; i++)
@@ -138,7 +138,7 @@ public sealed class WavMuxer : WavMuxerBase
         }
         else Fill(64);
         Fill(190);
-        if (Metadata.TryGetValue("coding_history", out var hist))
+        if (Meta.Get(Metadata, "coding_history") is { } hist)
         {
             io.WriteUtf8(hist);
             io.WriteByte(0);

@@ -97,7 +97,7 @@ internal sealed class FileOptions(bool isInput)
                 throw SharpFFException.InvalidArgument($"Unable to parse \"{name}\" option value \"{value}\"");
         if (value.Contains("-bitexact")) d.Remove("bitexact");
         else if (value.Contains("bitexact")) d["bitexact"] = "1";
-        var rest = value.Replace("+bitexact", "").Replace("-bitexact", "").Replace("bitexact", "");
+        var rest = name == "fflags" ? value : value.Replace("+bitexact", "").Replace("-bitexact", "").Replace("bitexact", "");
         if (rest.Length == 0) return;
         d[name] = rest[0] is '+' or '-' && d.TryGetValue(name, out var old) ? old + rest : rest;
     }

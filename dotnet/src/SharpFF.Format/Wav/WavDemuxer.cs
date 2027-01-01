@@ -45,7 +45,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
     {
         _ignoreLength = Options.GetInt("ignore_length", 0) != 0;
         _maxSize = Options.GetInt("max_size", 0);
-        var id3 = w64 ? null : Id3.ReadV2(IO, Metadata);
+        var id3 = w64 ? null : Id3.ReadV2(IO, Metadata, LegacyId3);
         if (w64) ReadW64Header(); else ReadWavHeader();
         if (id3 is not null) Id3.Apply(id3, this, NewStream);
         if (Streams[0].Par.CodecId == CodecId.Pcm_s16le) RequestCodecProbe(Streams[0], 51); // handle_stream_probing: at most 32 packets
@@ -162,7 +162,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
                 if (list == Bytes.Tag("INFO")) RiffReader.ReadInfo(io, Metadata, size - 4);
                 else if (list == Bytes.Tag("adtl") && Chapters.Count > 0) ReadLabels(next);
             }
-            else if (tag == Bytes.Tag("ID3 ") || tag == Bytes.Tag("id3 ")) Id3.Apply(Id3.ReadV2(io, Metadata), this, NewStream);
+            else if (tag == Bytes.Tag("ID3 ") || tag == Bytes.Tag("id3 ")) Id3.Apply(Id3.ReadV2(io, Metadata, LegacyId3), this, NewStream);
             else if (tag == Bytes.Tag("cue ") && size >= 4 && gotFmt && par.SampleRate > 0)
             {
                 uint n = io.ReadU32LE();
@@ -221,7 +221,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
             long next = IO.Position + size - 4;
             var b = RiffReader.ReadExtraData(IO, (int)Math.Min(size - 4, 511));
             IO.Seek(next + (next & 1));
-            if (Chapters.Find(x => x.Id == id) is { } c) c.Metadata["title"] = RiffReader.CString(b);
+            if (Chapters.Find(x => x.Id == id) is { } c) Meta.Set(c.Metadata, "title", RiffReader.CString(b));
         }
     }
 
@@ -259,9 +259,9 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
         foreach (var (key, len) in new[] { ("description", 256), ("originator", 32), ("originator_reference", 32), ("origination_date", 10), ("origination_time", 8) })
         {
             string s = RiffReader.CString(RiffReader.ReadExtraData(io, len));
-            if (s.Length > 0) Metadata[key] = s;
+            if (s.Length > 0) Meta.Set(Metadata, key, s);
         }
-        Metadata["time_reference"] = io.ReadU64LE().ToString();
+        Meta.Set(Metadata, "time_reference", io.ReadU64LE().ToString());
         if (io.ReadU16LE() >= 1)
         {
             var parts = new ulong[8];
@@ -270,7 +270,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
             if (mask != 0)
             {   // formatting per SMPTE 330M-2004 Annex C: basic (4 words) or extended UMID
                 int n = (parts[4] | parts[5] | parts[6] | parts[7]) == 0 ? 4 : 8;
-                Metadata["umid"] = "0x" + string.Concat(parts.Take(n).Select(static p => p.ToString("X16")));
+                Meta.Set(Metadata, "umid", "0x" + string.Concat(parts.Take(n).Select(static p => p.ToString("X16"))));
             }
             io.Skip(190);
         }
@@ -278,7 +278,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
         if (size > 602)
         {
             if (size - 602 > 1024 * 1024) throw SharpFFException.InvalidData("BEXT coding history too large");
-            Metadata["coding_history"] = RiffReader.CString(RiffReader.ReadExtraData(io, (int)(size - 602)));
+            Meta.Set(Metadata, "coding_history", RiffReader.CString(RiffReader.ReadExtraData(io, (int)(size - 602))));
         }
     }
 
@@ -341,7 +341,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
                         sb.Append(c);
                     }
                     io.Seek(next);
-                    Metadata[RiffReader.TagString(key)] = sb.ToString();
+                    Meta.Set(Metadata, RiffReader.TagString(key), sb.ToString());
                 }
                 io.Seek(end);
             }

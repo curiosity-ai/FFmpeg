@@ -272,6 +272,8 @@ public sealed class CodecParameters
     public FieldOrder FieldOrder;
     public ColorRange ColorRange;
     public int ColorPrimaries = 2, ColorTransfer = 2, ColorSpace = 2, ChromaLocation;
+    /// <summary>AVAlphaMode: 0 unspecified, 1 premultiplied, 2 straight.</summary>
+    public int AlphaMode;
     public int VideoDelay;
 
     // Audio
@@ -296,7 +298,7 @@ public sealed class CodecParameters
         (FieldOrder, ColorRange, ColorPrimaries, ColorTransfer, ColorSpace) = (s.FieldOrder, s.ColorRange, s.ColorPrimaries, s.ColorTransfer, s.ColorSpace);
         (ChromaLocation, VideoDelay, SampleFormat, ChannelLayout, SampleRate) = (s.ChromaLocation, s.VideoDelay, s.SampleFormat, s.ChannelLayout, s.SampleRate);
         (BlockAlign, FrameSize, InitialPadding, TrailingPadding, SeekPreroll) = (s.BlockAlign, s.FrameSize, s.InitialPadding, s.TrailingPadding, s.SeekPreroll);
-        (AudioServiceType, SideData) = (s.AudioServiceType, s.SideData);
+        (AudioServiceType, SideData, AlphaMode) = (s.AudioServiceType, s.SideData, s.AlphaMode);
     }
 
     public CodecParameters Clone()

@@ -113,7 +113,7 @@ internal sealed class DtsHdDemuxer : Demuxer
                     if (size > int.MaxValue || (IO.CanSeek && next > IO.Length)) break;
                     var value = IO.ReadBytes((int)size);
                     value[^1] = 0;
-                    Metadata["fileinfo"] = Encoding.UTF8.GetString(value.AsSpan(0, value.AsSpan().IndexOf((byte)0)));
+                    Meta.Set(Metadata, "fileinfo", Encoding.UTF8.GetString(value.AsSpan(0, value.AsSpan().IndexOf((byte)0))));
                     break;
             }
             if (IO.CanSeek && next >= IO.Length) break;

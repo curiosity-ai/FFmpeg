@@ -190,7 +190,7 @@ public sealed partial class AsfDemuxer
     private void SetPacketDuration(CodecParameters par, Packet pkt)
     {
         long ts = pkt.Pts != FFConst.NoPts ? pkt.Pts : pkt.Dts;
-        if (par.CodecType != MediaType.Audio || par.SampleRate <= 0 || _playEnd == 0 || ts == FFConst.NoPts || ts >= _playEnd) return;
+        if ((FormatFlags & FormatFlags.NoFillIn) != 0 || par.CodecType != MediaType.Audio || par.SampleRate <= 0 || _playEnd == 0 || ts == FFConst.NoPts || ts >= _playEnd) return;
         long left = _playEnd - ts;
         int samples = AudioUtil.FrameDuration(par, pkt.Size);
         if (samples > 0)

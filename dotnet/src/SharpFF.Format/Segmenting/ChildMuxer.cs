@@ -22,10 +22,12 @@ internal sealed class ChildMuxer : IDisposable
         Mux = info.Create();
         (Mux.Url, Mux.Options, Mux.IO) = (url, options is null ? [] : Copy(options), null!);
         if (outer.BitExact) Mux.Options.TryAdd("bitexact", "1");
+        if (outer.Options.TryGetValue("fflags", out var flags))
+            Mux.Options["fflags"] = Mux.Options.TryGetValue("fflags", out var own) ? own.StartsWith('+') || own.StartsWith('-') ? flags + own : own : flags;
         foreach (string s in (ReadOnlySpan<string>)["strict", "max_delay"]) if (outer.Options.TryGetValue(s, out var v)) Mux.Options.TryAdd(s, v);
-        if (Mux.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) Mux.MaxInterleaveDelta = d;
+        Mux.MaxInterleaveDelta = Mux.Options.Long("max_interleave_delta", Mux.MaxInterleaveDelta, 0);
         Mux.AvoidNegativeTs = Mux.Options.Enum("avoid_negative_ts", -1, ("auto", -1), ("disabled", 0), ("make_non_negative", 1), ("make_zero", 2));
-        foreach (var (k, v) in outer.Metadata) Mux.Metadata[k] = v;
+        foreach (var (k, v) in outer.Metadata) Meta.Set(Mux.Metadata, k, v);
     }
 
     public static CodecOptions Copy(CodecOptions o)

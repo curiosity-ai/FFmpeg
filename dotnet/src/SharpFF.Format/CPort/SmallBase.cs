@@ -214,10 +214,8 @@ internal partial class SmallBase
     /// <summary>av_parse_time for dates.</summary>
     public static int av_parse_time(ref long t, PS8 s, int duration)
     {
-        string v = Str(s);
-        if (v.Equals("now", StringComparison.OrdinalIgnoreCase)) { t = (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10; return 0; }
-        if (!DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var d)) return -22;
-        t = (d - DateTime.UnixEpoch).Ticks / 10;
+        if (FormatUtil.ParseDate(Str(s)) is not { } v) return -22;
+        t = v;
         return 0;
     }
     public static int av_parse_video_rate(ref AVRational r, PS8 s)

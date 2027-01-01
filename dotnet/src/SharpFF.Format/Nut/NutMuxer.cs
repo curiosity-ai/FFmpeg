@@ -290,7 +290,7 @@ public sealed class NutMuxer : Muxer
             WriteStreamHeader(io, i);
             PutPacket(Nut.Stream);
         }
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         int count = AddInfo(Metadata);
         io.WriteU32LE(0);
         PutV(io, count);

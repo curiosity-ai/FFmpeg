@@ -29,8 +29,21 @@ public sealed class IOReader : IDisposable
     }
 
     public static IOReader OpenFile(string path) =>
-        path is "-" or "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
+        path is "-" or "fd:" ? OpenStandardInput() :
+        path is "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
         new(new FileStream(LocalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+
+    /// <summary>fd_open: a file that is redirected to the standard input can be searched, unlike with the pipe protocol.</summary>
+    private static IOReader OpenStandardInput()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var f = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0, false), FileAccess.Read, 1);
+            if (f.CanSeek) return new(f);
+            f.Dispose();
+        }
+        return new(Console.OpenStandardInput());
+    }
 
     /// <summary>The path of a URL with or without file:. Other protocols do not exist.</summary>
     internal static string LocalPath(string url)
@@ -250,9 +263,15 @@ public sealed class IOReader : IDisposable
         }
     }
 
-    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
+    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet, and a size of 0 is an empty packet.</summary>
     public bool ReadPacket(Packet pkt, int size)
     {
+        if (size == 0)
+        {
+            pkt.Unref();
+            return Peek(1).Length > 0;
+        }
+        if (size < 0) throw new SharpFFException(ErrorCode.NoMemory, "Cannot allocate memory");
         pkt.Position = Position;
         int want = size;
         size = (int)Math.Clamp(Remaining(size), 0, size);
@@ -280,9 +299,12 @@ public sealed class IOReader : IDisposable
         if (pos >= _bufStart && pos <= _bufStart + _end) _pos = (int)(pos - _bufStart);
         else if (_s.CanSeek)
         {
+            bool eof = pos > _knownLength && SeekWouldFail(pos);
             _s.Position = pos;
             _bufStart = pos;
             _pos = _end = 0;
+            Eof = eof;
+            return pos;
         }
         else if (pos > Position)
         {
@@ -296,6 +318,16 @@ public sealed class IOReader : IDisposable
         else throw new SharpFFException(ErrorCode.IO, "stream is not seekable");
         Eof = false;
         return pos;
+    }
+
+    /// <summary>
+    /// avio_seek moves over short distances by reading on, and fails when the file ends before the target; longer seeks behind the end succeed.
+    /// The position of C's buffer is estimated.
+    /// </summary>
+    internal bool SeekWouldFail(long pos)
+    {
+        const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
+        return Length >= 0 && pos > Length && pos <= Math.Min(Length, (Position + Block - 1) / Block * Block) + Block;
     }
 
     /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>

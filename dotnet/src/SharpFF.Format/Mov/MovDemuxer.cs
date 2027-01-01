@@ -90,11 +90,13 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.fiel: ReadFiel(pb, a); break;
             case A.adrm: throw SharpFFException.NotSupported("Audible DRM");
             case A.ftyp: ReadFtyp(pb, a); break;
+            case A.dref: ReadDref(pb, a); break;
             case A.hdlr: ReadHdlr(pb, a); break;
             case A.ilst: ReadIlst(pb, a); break;
             case A.jp2h: ReadExtraFor(pb, a, CodecId.Jpeg2000); break;
             case A.mdat: if (a.Size != 0) _foundMdat = true; break;
             case A.mdhd: ReadMdhd(pb); break;
+            case A.vmhd: ReadVmhd(pb); break;
             case A.meta: ReadMeta(pb, a); break;
             case A.moof: ReadMoof(pb, a); break;
             case A.moov: ReadMoov(pb, a); break;
@@ -261,10 +263,11 @@ internal sealed partial class MovDemuxer : Demuxer
             if (!parsed) pb.Skip(a.Size);
             else
             {
+                bool oneByOne = !pb.CanSeek || _fragsComplete || (FormatFlags & FormatFlags.IgnoreIndex) != 0;
                 if (atom.Type == s_root && _foundMoov && _foundMdat && a.Size <= long.MaxValue - start
-                    && (!pb.CanSeek || _fragsComplete || start + a.Size == pb.Length))
+                    && (oneByOne || start + a.Size == pb.Length))
                 {
-                    if (!pb.CanSeek || _fragsComplete) _nextRootAtom = start + a.Size;
+                    if (oneByOne) _nextRootAtom = start + a.Size;
                     return;
                 }
                 long left = a.Size - pb.Position + start;

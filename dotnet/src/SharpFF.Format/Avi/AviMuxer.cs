@@ -187,8 +187,8 @@ public sealed class AviMuxer : Muxer
                     throw SharpFFException.InvalidArgument($"PAL8 with {par.BitsPerCodedSample} bps is not allowed");
             }
             RiffWriter.EndTag(pb, strf);
-            if (st.Metadata.TryGetValue("title", out var title)) RiffWriter.WriteInfoTag(pb, "strn", title);
-            if (xsub && st.Metadata.TryGetValue("language", out var language) && TwoLetterLanguages.Convert(language) is { } code)
+            if (Meta.Get(st.Metadata, "title") is { } title) RiffWriter.WriteInfoTag(pb, "strn", title);
+            if (xsub && Meta.Get(st.Metadata, "language") is { } language && TwoLetterLanguages.Convert(language) is { } code)
                 RiffWriter.WriteInfoTag(pb, "strn", $"Subtitle - {code}-xx;02");
         }
         if (pb.CanSeek) WriteOdmlMaster(i);

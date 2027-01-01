@@ -4,7 +4,7 @@ internal static partial class KnownOptions
 {
     /// <summary>The options of the ASF, MXF, NUT, hash, segmenting and small containers.</summary>
     private static readonly HashSet<string> s_containers = [.. (
-        "update frame_pts atomic_writing compute_pcr cryptokey d10_channelcount eia608_extract export_xmp format_version hash max_interleave_delta mxf_audio_edit_rate no_resync_search packet_size signal_standard " +
+        "update flush_packets frame_pts atomic_writing compute_pcr cryptokey d10_channelcount eia608_extract export_xmp format_version hash max_interleave_delta mxf_audio_edit_rate no_resync_search packet_size signal_standard " +
         "store_user_comments syncpoints write_index " +
         "reference_stream segment_format segment_format_options segment_list segment_header_filename segment_list_flags segment_list_size segment_list_type " +
         "segment_atclocktime segment_clocktime_offset segment_clocktime_wrap_duration segment_time segment_time_delta min_seg_duration segment_times " +
@@ -21,6 +21,6 @@ internal static partial class KnownOptions
         "boundary_tag strict_mime_boundary creation_program creation_time default_fps final_delay ignore_loop linear max_file_size mcc_version override_time_code_rate plays srgb use_u_alias write_crc min_delay max_gif_delay default_delay framerate " +
         // options of the containers in Format/CPort
         "aa_fixed_key chars_per_frame linespeed display_height display_width frame_rate hca_highkey hca_lowkey hca_subkey keep_aspect loopend loopstart max_frames merge_alpha name reverb skip_rate_check start_time tmux type version_major version_minor " +
-        "spdif_flags dtshd_rate dtshd_fallback_time " +
+        "usetoc spdif_flags dtshd_rate dtshd_fallback_time " +
         "live_start_index prefer_x_start allowed_extensions allowed_segment_extensions extension_picky max_reload m3u8_hold_counters seg_format_options seg_max_retry").Split(' ')];
 }

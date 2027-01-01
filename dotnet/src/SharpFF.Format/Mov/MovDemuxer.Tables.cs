@@ -27,6 +27,64 @@ internal sealed partial class MovDemuxer
         return null;
     }
 
+    /// <summary>mov_read_dref: where the media data is. The parts that only mov_open_dref needs are skipped.</summary>
+    private void ReadDref(IOReader pb, MovAtom atom)
+    {
+        if (LastStream is not { } st) return;
+        pb.ReadU32BE();
+        int entries = (int)pb.ReadU32BE();
+        if (entries == 0 || entries > (atom.Size - 1) / 12 + 1 || (uint)entries >= uint.MaxValue / 120) throw SharpFFException.InvalidData("invalid DREF entry count");
+        var paths = new List<string?>();
+        for (int i = 0; i < entries; i++)
+        {
+            uint size = pb.ReadU32BE();
+            long next = pb.Position;
+            if (size < 12 || next > long.MaxValue - size) throw SharpFFException.InvalidData("invalid DREF entry size");
+            next += size - 4;
+            bool alias = pb.ReadU32BE() == 0x616c6973; // "alis", a macintosh alias record
+            pb.ReadU32BE();
+            if (alias && size > 150)
+            {
+                string? path = null;
+                pb.Skip(10);
+                int volumeLength = Math.Min((int)pb.ReadByte(), 27);
+                var volume = ReadDrefText(pb, 27)[..volumeLength];
+                pb.Skip(13);
+                ReadDrefText(pb, 63);
+                pb.Skip(36);
+                for (short type = 0; type != -1 && pb.Position < next;)
+                {
+                    if (pb.Eof) throw EndOfFile();
+                    type = (short)pb.ReadU16BE();
+                    int len = (ushort)(pb.ReadU16BE() + 1 & ~1);
+                    if (type == 0) ReadDrefText(pb, len);
+                    else if (type != 2)
+                    {
+                        if (pb.SeekWouldFail(pb.Position + len)) throw EndOfFile();
+                        pb.Skip(len);
+                    }
+                    else
+                    {   // absolute path
+                        ReadOnlySpan<byte> text = ReadDrefText(pb, len);
+                        if (len > volumeLength && text.StartsWith(volume)) text = text[volumeLength..];
+                        path = Utf8Text.Decode(text.TrimEnd((byte)0)).Replace(':', '/');
+                    }
+                }
+                paths.Add(path);
+            }
+            pb.Seek(next);
+        }
+        Track(st).DataPaths = paths;
+    }
+
+    /// <summary>ffio_read_size.</summary>
+    private static byte[] ReadDrefText(IOReader pb, int size)
+    {
+        var b = new byte[size];
+        if (pb.ReadExact(b) != size) throw SharpFFException.InvalidData("truncated DREF atom");
+        return b;
+    }
+
     private void ReadStco(IOReader pb, MovAtom atom)
     {
         if (TableTrack("STCO") is not { } sc) return;
@@ -176,9 +234,13 @@ internal sealed partial class MovDemuxer
         var st = LastStream!;
         pb.ReadU32BE();
         uint entries = pb.ReadU32BE();
+        // C loses a second table that is not larger than the first one, because its size variable keeps the old value
+        long bytes = Math.Min(entries, 1 << 20) * 8L;
+        if (bytes > sc.SttsAllocated) sc.SttsAllocated = Math.Max(17 * bytes / 16 + 32, bytes);
+        else if (entries != 0) throw new SharpFFException(ErrorCode.NoMemory, "duplicated STTS atom");
         sc.Stts = null;
         sc.SttsCount = 0;
-        if (entries >= int.MaxValue / 8) throw SharpFFException.InvalidData("invalid STTS entry count");
+        if (entries >= int.MaxValue / 8) throw new SharpFFException(ErrorCode.NoMemory, "invalid STTS entry count");
         var t = Table<SttsEntry>(pb, entries, 8);
         long duration = 0, totalSamples = 0, currentDts = 0, correctedDts = 0;
         int i = 0;

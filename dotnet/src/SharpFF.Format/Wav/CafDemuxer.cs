@@ -165,7 +165,7 @@ public sealed class CafDemuxer : Demuxer
         for (uint i = 0; i < n && !IO.Eof; i++)
         {
             string key = ReadString(32), value = ReadString(1024);
-            if (key.Length > 0) Metadata[key] = value;
+            if (key.Length > 0) Meta.Set(Metadata, key, value);
         }
     }
 

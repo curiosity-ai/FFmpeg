@@ -74,37 +74,16 @@ internal sealed partial class MpegTsMuxer : Muxer
     /// <summary>Timestamps below zero are moved up by the caller (AVFMT_TS_NEGATIVE is not set in C).</summary>
     public override bool TsNegative => false;
 
-    private bool Bool(string name, bool def) => Options.TryGetValue(name, out var s) ? s is "1" or "true" or "yes" or "on" or "enable" : def;
+    private bool Bool(string name, bool def) => OptionText.Bool(Options, name, def);
 
     private int Range(string name, int def, int min, int max) => Options.GetInt(name, def) is var v && v >= min && v <= max ? v
         : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
 
-    private long Period(string name, double def)
+    private long Period(string name, long def)
     {
-        double seconds = Options.TryGetValue(name, out var s) ? double.Parse(s, CultureInfo.InvariantCulture) : def;
-        return MathUtil.Rescale((long)Math.Round(seconds * 1e6), PcrTimeBase, 1_000_000);
+        long v = Options.Duration(name, def);
+        return v >= 0 ? MathUtil.Rescale(v, PcrTimeBase, 1_000_000) : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [0 - {long.MaxValue}]");
     }
-
-    private static TsFlags ParseFlags(string s)
-    {
-        if (int.TryParse(s, out int n)) return (TsFlags)n;
-        var flags = TsFlags.None;
-        foreach (var f in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
-            flags |= f switch
-            {
-                "resend_headers" => TsFlags.ResendHeaders, "latm" => TsFlags.Latm, "pat_pmt_at_frames" => TsFlags.PatPmtAtFrames, "system_b" => TsFlags.SystemB,
-                "initial_discontinuity" => TsFlags.Discontinuity, "nit" => TsFlags.Nit, "omit_rai" => TsFlags.OmitRai,
-                _ => throw SharpFFException.InvalidArgument($"unknown mpegts flag '{f}'"),
-            };
-        return flags;
-    }
-
-    private static int ParseServiceType(string s) => s switch
-    {
-        "digital_tv" => 1, "digital_radio" => 2, "teletext" => 3, "advanced_codec_digital_radio" => 0x0A, "mpeg2_digital_hdtv" => 0x11,
-        "advanced_codec_digital_sdtv" => 0x16, "advanced_codec_digital_hdtv" => 0x19, "hevc_digital_hdtv" => 0x1F,
-        _ => int.TryParse(s, out int n) && n is >= 1 and <= 0xFF ? n : throw SharpFFException.InvalidArgument($"unknown service type '{s}'"),
-    };
 
     /// <summary>mpegts_init.</summary>
     public override void WriteHeader()
@@ -114,7 +93,9 @@ internal sealed partial class MpegTsMuxer : Muxer
         _tsId = Range("mpegts_transport_stream_id", 1, 1, 0xFFFF);
         _networkId = Range("mpegts_original_network_id", 0xFF01, 1, 0xFFFF);
         int serviceId = Range("mpegts_service_id", 1, 1, 0xFFFF);
-        _serviceType = ParseServiceType(Options.GetValueOrDefault("mpegts_service_type", "1"));
+        _serviceType = Options.Enum("mpegts_service_type", 1, ("digital_tv", 1), ("digital_radio", 2), ("teletext", 3), ("advanced_codec_digital_radio", 0x0A),
+            ("mpeg2_digital_hdtv", 0x11), ("advanced_codec_digital_sdtv", 0x16), ("advanced_codec_digital_hdtv", 0x19), ("hevc_digital_hdtv", 0x1F));
+        if (_serviceType is < 1 or > 0xFF) throw SharpFFException.OutOfRange($"Value {_serviceType} for parameter 'mpegts_service_type' out of range [1 - 255]");
         int pmtPid = _m2ts ? 0x100 : Range("mpegts_pmt_start_pid", 0x1000, FirstPid, LastPid), startPid = Range("mpegts_start_pid", 0x100, FirstPid, LastPid);
         _tablesVersion = Range("tables_version", 0, 0, 31);
         _muxRate = Range("muxrate", 1, 0, int.MaxValue);
@@ -123,8 +104,10 @@ internal sealed partial class MpegTsMuxer : Muxer
         if (_pcrPid != -1 && _pcrPid < FirstPid) throw SharpFFException.InvalidArgument($"Invalid PCR PID {_pcrPid}");
         _copyTs = Options.TryGetValue("mpegts_copyts", out var c) && c != "-1" && Bool("mpegts_copyts", false);
         _omitVideoLength = Bool("omit_video_pes_length", true);
-        _flags = ParseFlags(Options.GetValueOrDefault("mpegts_flags", "0"));
-        (_patPeriod, _sdtPeriod, _nitPeriod) = (Period("pat_period", 0.1), Period("sdt_period", 0.5), Period("nit_period", 0.5));
+        _flags = (TsFlags)Options.Flags("mpegts_flags", 0, ("resend_headers", (int)TsFlags.ResendHeaders), ("latm", (int)TsFlags.Latm),
+            ("pat_pmt_at_frames", (int)TsFlags.PatPmtAtFrames), ("system_b", (int)TsFlags.SystemB), ("initial_discontinuity", (int)TsFlags.Discontinuity),
+            ("nit", (int)TsFlags.Nit), ("omit_rai", (int)TsFlags.OmitRai));
+        (_patPeriod, _sdtPeriod, _nitPeriod) = (Period("pat_period", 100_000), Period("sdt_period", 500_000), Period("nit_period", 500_000));
         int payload = (int)Math.Min((Range("pes_payload_size", 15 * 184 + 170, 0, int.MaxValue) + 14L + 183) / 184 * 184 - 14, Array.MaxLength);
         int maxDelay = Math.Max(Options.GetInt("max_delay", 0), 0);
         _delay = MathUtil.Rescale(maxDelay, 90000, 1_000_000);
@@ -132,15 +115,15 @@ internal sealed partial class MpegTsMuxer : Muxer
         bool discontinuity = (_flags & TsFlags.Discontinuity) != 0;
         (_pat, _nit, _sdt) = (new(0, discontinuity), new(0x10, discontinuity), new(0x11, discontinuity));
         if (_m2ts && Programs.Count > 1) throw SharpFFException.InvalidArgument("Only one program is allowed in m2ts mode!");
-        _networkName = EncodeString(Metadata.GetValueOrDefault("service_provider", "FFmpeg"));
+        _networkName = EncodeString((Meta.Get(Metadata, "service_provider") ?? "FFmpeg"));
         _services = new Service[Math.Max(Programs.Count, 1)];
         int left = SectionLength - 3;
         for (int i = 0; i < _services.Length; i++)
         {
             var program = Programs.Count > 0 ? Programs[i] : null;
             var meta = program?.Metadata ?? Metadata;
-            byte[] provider = EncodeString(meta.GetValueOrDefault("service_provider", "FFmpeg"));
-            byte[] name = EncodeString(meta.GetValueOrDefault("service_name") ?? meta.GetValueOrDefault("title") ?? $"Service{i + 1:00}");
+            byte[] provider = EncodeString((Meta.Get(meta, "service_provider") ?? "FFmpeg"));
+            byte[] name = EncodeString(Meta.Get(meta, "service_name") ?? Meta.Get(meta, "title") ?? $"Service{i + 1:00}");
             left -= 10 + provider[0] + name[0];
             if (left < 0) throw SharpFFException.InvalidArgument("Too long service or provider name");
             _services[i] = new(program?.Id ?? serviceId, program, new(pmtPid + i, discontinuity), provider, name, _tablesVersion);
