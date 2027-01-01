@@ -717,6 +717,7 @@ internal sealed class InputStream : IDisposable
         while (Receive())
         {
             File.Cancel.ThrowIfCancellationRequested();
+            if (File.ExitOnError && (_frame.HasDecodeErrors || (_frame.Flags & FrameFlags.Corrupt) != 0)) throw SharpFFException.InvalidData("corrupt decoded frame");
             _frame.TimeBase = St.TimeBase;
             if (_isVideo) ProcessVideo(_frame);
             else _audio.Process(_frame, St.TimeBase);

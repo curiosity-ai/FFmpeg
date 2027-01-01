@@ -42,6 +42,7 @@ internal sealed class ErrorConcealer : MpvDecoder
         // the decoder's own array: VC-1 can predict from the values that the concealment leaves behind
         (DcVal, ValOff, DcRows) = (s.DcVal.A!, s.DcVal.O, s.AllocMbHeight);
         s.MbskipTable.Span(MbSkipTable.Length - 2).CopyTo(MbSkipTable);
+        s.CurPic.Ptr.F.Frame.HasDecodeErrors = true;
         try { ConcealmentFrameEnd(); }
         finally
         {

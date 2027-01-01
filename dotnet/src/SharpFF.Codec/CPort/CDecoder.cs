@@ -227,6 +227,7 @@ internal sealed class CDecoder : Decoder
             f.ApplyCropping(AlignedCropping);
         }
         f.Flags = (FrameFlags)a.flags;
+        f.HasDecodeErrors = a.decode_error_flags != 0;
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
         if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
         (f.Pts, f.PktDts, f.Duration, f.PacketPosition, f.PacketSize) = (a.pts, a.pkt_dts, a.duration, a.PacketPosition, a.PacketSize);

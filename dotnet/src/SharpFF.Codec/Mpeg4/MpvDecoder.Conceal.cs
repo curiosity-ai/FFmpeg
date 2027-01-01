@@ -78,6 +78,7 @@ internal abstract partial class MpvDecoder
         int num = MbNum;
         int[] xyOf = _index2Xy;
 
+        cur.F.HasDecodeErrors = true;
         // overlapping slices
         for (int type = 1; type <= 3; type++)
         {
