@@ -184,4 +184,29 @@ public class TranslatorReviewTests
         Encoding.ASCII.GetBytes(rate, at);
         Same("a.mv", d, "-t 1 -c copy -f framecrc");
     }
+
+    // ---- printf, ID3 tags of DSDIFF ----
+
+    private static byte[] Chunk(string tag, params byte[][] parts)
+    {
+        byte[] d = [.. parts.SelectMany(static p => p)], h = new byte[12];
+        Encoding.ASCII.GetBytes(tag, h);
+        BinaryPrimitives.WriteInt64BigEndian(h.AsSpan(4), d.Length);
+        return [.. h, .. d, .. new byte[d.Length & 1]];
+    }
+
+    /// <summary>A start time whose last number is above 2^31, and an ID3 tag in the property chunk.</summary>
+    [Theory]
+    [InlineData("-map_metadata:g 0:s:0 -fflags +bitexact -f ffmetadata")]
+    [InlineData("-fflags +bitexact -f ffmetadata")]
+    [InlineData("-c copy -f framecrc")]
+    public void Dsdiff(string outArgs)
+    {
+        byte[] title = [.. "TIT2"u8, 0, 0, 0, 6, 0, 0, 0, .. "Title"u8], id3 = [.. "ID3"u8, 3, 0, 0, 0, 0, 0, (byte)title.Length, .. title];
+        byte[] data = Chunk("FRM8", [.. "DSD "u8], Chunk("FVER", [1, 5, 0, 0]),
+            Chunk("PROP", [.. "SND "u8], Chunk("FS  ", [0, 0x2b, 0x11, 0]), Chunk("CHNL", [0, 2, .. "SLFTSRGT"u8]), Chunk("CMPR", [.. "DSD \x0enot compressed\0"u8]),
+                Chunk("ABSS", [0, 1, 2, 3, 0x80, 0, 0, 5]), Chunk("ID3 ", id3)),
+            Chunk("DSD ", new byte[40000]));
+        Same("a.dff", data, outArgs);
+    }
 }
