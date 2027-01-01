@@ -203,6 +203,9 @@ for m in ('amr', 'aptxdec', 'sbcdec', 'mpc', 'mpc8', 'takdec', 'shortendec', 'ds
     MODULES[n] = dict(src=f(*m.split()), base='FmtBase', cls=n)
 MODULES['Fmt_takdec']['src'].insert(0, 'libavcodec/tak.c')
 patch('Fmt_takdec', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''})
+# A structure counts as 1 byte here: the limits of C, 16 bytes per frame.
+patch('Fmt_mpc', {'(int64_t)c->fcount * sizeof(MPCFrame) >= UINT_MAX': '(int64_t)c->fcount * 16 >= UINT_MAX',
+    'c->frames = av_malloc(c->fcount * sizeof(MPCFrame));': 'if (c->fcount * 16LL <= INT_MAX)\n            c->frames = av_malloc(c->fcount * sizeof(MPCFrame));'})
 patch('Fmt_dsf', {'    .query_codec      = dsf_query_codec,': ''})
 patch('Fmt_s337m', {'s337m_get_offset_and_codec(s, ': 's337m_get_offset_and_codec(NULL, '})
 # These write little-endian bitstreams (BITSTREAM_WRITER_LE).
