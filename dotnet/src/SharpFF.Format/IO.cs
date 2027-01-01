@@ -68,9 +68,6 @@ public sealed class IOReader : IDisposable
     /// <summary>Whether Seek can go there: forwards always, backwards in a stream that cannot seek only within the buffer.</summary>
     internal bool CanReach(long pos) => _s.CanSeek || pos >= _bufStart;
 
-    /// <summary>A seek tried to read beyond the end.</summary>
-    internal void HitEnd() => Eof = true;
-
     private bool _keep;
 
     /// <summary>
@@ -302,17 +299,28 @@ public sealed class IOReader : IDisposable
     public void Skip(long n) { if (n != 0) Seek(Position + n); }
 
     /// <summary>
+    /// avio_seek moves over short distances by reading on, and fails when the file ends before the target. C then stands at the start
+    /// of the last block that it has read, which is estimated here: buffers start at multiples of their size.
+    /// </summary>
+    internal bool ShortSeekFails(long target)
+    {
+        const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
+        if (!CanSeek || Remaining(target - Position) >= target - Position) return false;
+        long end = Math.Max((Position + Block - 1) / Block, 1) * Block, length = Length; // of the block
+        if (target > Math.Min(length, end) + Block) return false;
+        long last = (length - 1) / Block * Block;
+        if (last >= end) Seek(last);
+        Eof = true;
+        return true;
+    }
+
+    /// <summary>
     /// avio_skip whose result is checked. C does not notice a seek beyond the end of a file, except for a short step: that
     /// reads the rest, finds the end and fails with AVERROR_EOF, and so do streams that cannot seek.
     /// </summary>
     internal bool TrySkip(long n)
     {
-        long left = n > 0 ? Remaining(n) : 0;
-        if (left < n && n - Math.Max(left, 0) <= 32768 && left <= 32768)
-        {
-            Eof = true;
-            return false;
-        }
+        if (n > 0 ? ShortSeekFails(Position + n) : Position + n < 0) return false;
         Skip(n);
         return CanSeek || !Eof;
     }

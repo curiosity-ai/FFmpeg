@@ -60,14 +60,22 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
         if (Options.BitExact) s.flags |= 0x400;
         if (f.new_priv is not null) s.priv_data = f.new_priv();
         AVOption.Apply(f.p.options, s.priv_data, Options);
+        if (f.p.name is "acm" or "adx" or "amr" or "amrnb" or "amrwb" or "apac" or "bonk" or "dra" or "osq" or "sbc" or "shn" or "tak" or "wsd") s.RawPacketSize = Options.GetInt("raw_packet_size", 1024, 1, int.MaxValue);
         _open = true;
         int ret;
         try { ret = f.read_header(s); }
         catch (Exception e) when (IsDataError(e)) { Log.Verbose($"{f.p.name}: {e}"); ret = -1094995529; }
         if (ret < 0)
-            throw new SharpFFException(ret switch { -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, -541478725 => ErrorCode.EndOfFile, _ => ErrorCode.InvalidData }, $"{f.p.name}: reading the header failed ({ret})");
+            throw new SharpFFException(CodeOf(ret, ErrorCode.InvalidData), $"{f.p.name}: reading the header failed ({ret})");
         Sync();
     }
+
+    /// <summary>The code of an AVERROR; what has none of its own becomes <paramref name="other"/>.</summary>
+    internal static ErrorCode CodeOf(int error, ErrorCode other) => error switch
+    {
+        -1 => ErrorCode.Failed, -5 => ErrorCode.IO, -22 => ErrorCode.InvalidArgument, -27 => ErrorCode.FileTooLarge, -34 => ErrorCode.OutOfRange, -38 => ErrorCode.NotImplemented, -95 => ErrorCode.OperationNotSupported,
+        -1094995529 => ErrorCode.InvalidData, -1163346256 => ErrorCode.NotSupported, -541478725 => ErrorCode.EndOfFile, -558323010 => ErrorCode.Bug, _ => other,
+    };
 
     /// <summary>Passes the changes that the translated code made to its structures on to the port's objects.</summary>
     private void Sync()
@@ -118,9 +126,12 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
         return true;
     }
 
+    private protected override bool HasSeek => f.read_seek is not null;
+    private protected override void Repositioned() => _s.io_repositioned = 1;
+
     public override bool Seek(int streamIndex, long ts, SeekFlags flags)
     {
-        if (f.read_seek is null) { _s.io_repositioned = 1; return false; }
+        if (f.read_seek is null) return false;
         try
         {
             bool ok = f.read_seek(_s, streamIndex, ts, (int)flags) >= 0;
@@ -190,7 +201,7 @@ internal sealed class CMuxer(FFOutputFormat f) : Muxer
         int ret;
         try { ret = c(_s); }
         catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException) { Log.Verbose($"{f.p.name}: {e}"); ret = -22; }
-        if (ret < 0) throw new SharpFFException(ret == -1094995529 ? ErrorCode.InvalidData : ErrorCode.InvalidArgument, $"{f.p.name}: {what} failed ({ret})");
+        if (ret < 0) throw new SharpFFException(CDemuxer.CodeOf(ret, ErrorCode.InvalidArgument), $"{f.p.name}: {what} failed ({ret})");
     }
 
     private void LoadStream(AVStream st, MediaStream m)
@@ -220,14 +231,13 @@ internal sealed class CMuxer(FFOutputFormat f) : Muxer
             LoadStream(st, m);
             var par = st.codecpar;
             if (par.codec_type == 1 && par.block_align == 0) par.block_align = par.ch_layout.nb_channels * CLibFormat.av_get_bits_per_sample(par.codec_id) >> 3;
-            if (par.codec_type is >= 0 and < 16)
+            if ((f.flags_internal & 12) != 0) // FF_OFMT_FLAG_MAX_ONE_OF_EACH, FF_OFMT_FLAG_ONLY_DEFAULT_CODECS
             {
-                count[par.codec_type]++;
                 int def = par.codec_type switch { 0 => f.p.video_codec, 1 => f.p.audio_codec, 3 => f.p.subtitle_codec, _ => 0 };
-                if ((f.flags_internal & 8) != 0 && (def == 0 || def != par.codec_id)) throw SharpFFException.InvalidArgument($"{f.p.name} does not support codec {(CodecId)par.codec_id}"); // FF_OFMT_FLAG_ONLY_DEFAULT_CODECS
-                if ((f.flags_internal & 4) != 0 && count[par.codec_type] > 1) throw SharpFFException.InvalidArgument($"{f.p.name} supports only one stream of each type"); // FF_OFMT_FLAG_MAX_ONE_OF_EACH
+                if (def == 0 || (f.flags_internal & 8) != 0 && def != par.codec_id) throw SharpFFException.InvalidArgument($"{f.p.name} does not support codec {(CodecId)par.codec_id}");
+                if (++count[par.codec_type] > 1 && (f.flags_internal & 4) != 0) throw SharpFFException.InvalidArgument($"{f.p.name} supports only one stream of each type");
             }
-            if (!f.p.codec_tag.IsNull) SetTag(par);
+            if (par.codec_tag == 0 && TagTables is { } tables) par.codec_tag = Riff.RiffTags.FindTag(tables, m.Par.CodecId) ?? 0;
         }
         if (f.new_priv is not null) s.priv_data = f.new_priv();
         AVOption.Apply(f.p.options, s.priv_data, Options);
@@ -241,20 +251,21 @@ internal sealed class CMuxer(FFOutputFormat f) : Muxer
         }
     }
 
-    /// <summary>The codec tag part of init_muxer with validate_codec_tag.</summary>
-    private void SetTag(AVCodecParameters par)
+    private Riff.CodecTag[][]? _tags;
+    internal override Riff.CodecTag[][]? TagTables
     {
-        int id = 0;
-        uint tag = 0;
-        bool found = false;
-        for (int n = 0; !f.p.codec_tag[n].IsNull; n++)
-            for (var t = f.p.codec_tag[n]; t.V.id != 0; t++)
+        get
+        {
+            if (_tags is not null || f.p.codec_tag.IsNull) return _tags;
+            var tables = new List<Riff.CodecTag[]>();
+            for (int n = 0; !f.p.codec_tag[n].IsNull; n++)
             {
-                if (t.V.tag == par.codec_tag) { id = t.V.id; if (id == par.codec_id) return; }
-                if (t.V.id == par.codec_id && !found) (tag, found) = (t.V.tag, true);
+                var table = new List<Riff.CodecTag>();
+                for (var t = f.p.codec_tag[n]; t.V.id != 0; t++) table.Add(new((CodecId)t.V.id, t.V.tag));
+                tables.Add([.. table]);
             }
-        if (par.codec_tag == 0) { par.codec_tag = tag; return; }
-        if (id != 0 || found) throw SharpFFException.InvalidArgument($"tag 0x{par.codec_tag:x8} is incompatible with output codec id {par.codec_id}");
+            return _tags = [.. tables];
+        }
     }
 
     public override void WritePacket(Packet pkt)

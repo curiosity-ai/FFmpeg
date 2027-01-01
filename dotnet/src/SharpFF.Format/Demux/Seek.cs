@@ -8,6 +8,10 @@ public abstract partial class Demuxer
 {
     /// <summary>True when <see cref="Seek2"/> replaces <see cref="Seek"/>.</summary>
     protected virtual bool HasSeek2 => false;
+    /// <summary>False when the demuxer has no read_seek, so that a failed seek does not drop the packets read for the stream analysis.</summary>
+    private protected virtual bool HasSeek => true;
+    /// <summary>AVFormatContext.io_repositioned: the position changes without the demuxer.</summary>
+    private protected virtual void Repositioned() { }
     /// <summary>read_seek2: seeks to ts within [min, max], in the time base of the stream, or in AV_TIME_BASE units for stream -1.</summary>
     protected virtual bool Seek2(int streamIndex, long min, long ts, long max, SeekFlags flags) => false;
 
@@ -229,8 +233,12 @@ public abstract partial class Demuxer
             if (stream < 0) return false;
             ts = MathUtil.Rescale(ts, Streams[stream].TimeBase.Den, AvTimeBase * Streams[stream].TimeBase.Num);
         }
-        FlushReader();
-        if (Seek(stream, ts, flags)) return true;
+        if (HasSeek)
+        {
+            FlushReader();
+            if (Seek(stream, ts, flags)) return true;
+        }
+        Repositioned();
         if (HasReadTimestamp && (Flags & DemuxerFlags.NoBinSearch) == 0)
         {
             FlushReader();
