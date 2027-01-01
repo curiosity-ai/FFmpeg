@@ -263,8 +263,8 @@ internal sealed partial class Vp8Encoder
     private void RateSection(int count)
     {
         var s = new Vp8FirstPassStats { Duration = 1 };
-        // past the end C adds the last picture again
-        for (int i = 0; i < count; i++) s.Add(_stats[Math.Min(_nextStats + i, _stats.Length - 1)]);
+        // past the end C adds the last picture again, and nothing when the section begins at the end
+        for (int i = 0; i < count && _nextStats < _stats.Length; i++) s.Add(_stats[Math.Min(_nextStats + i, _stats.Length - 1)]);
         if (s.Count >= 1.0)
         {
             s.IntraError /= s.Count;
