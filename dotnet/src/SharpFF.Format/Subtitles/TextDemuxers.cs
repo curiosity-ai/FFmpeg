@@ -633,10 +633,11 @@ internal sealed class RcwtDemuxer : SubtitleDemuxer
             if (size == 0) continue;
             var data = new ByteBuilder(size);
             int n = IO.ReadExact(data.Take(size));
-            if (n == 0) throw SharpFFException.InvalidData("rcwt: truncated file");
+            if (n == 0) throw new SharpFFException(ErrorCode.EndOfFile, "rcwt: truncated file");
             data.Truncate(n);
             var e = Queue.Insert(data);
             (e.Position, e.Pts) = (pos, pts);
+            if (n < size) e.Flags |= PacketFlags.Corrupt;
         }
         Queue.Finish();
     }
