@@ -165,8 +165,8 @@ public abstract class RealDemuxer : Demuxer
         {
             long size = (long)ast.AudioFrameSize * h;
             if (par.BlockAlign <= 0 || size > int.MaxValue || size < par.BlockAlign) throw SharpFFException.InvalidData("invalid audio block size");
-            // a block that is larger than the file can never be completed, so it needs no buffer
-            ast.Buf = IO.Length >= 0 && size > IO.Length + (1 << 16) ? [] : new byte[size];
+            // a damaged header can ask for 2 GiB; a block that is much larger than the file is never completed
+            ast.Buf = IO.Length >= 0 && size > IO.Length + (1 << 26) ? [] : new byte[size];
         }
         if (readAll)
         {
