@@ -108,6 +108,8 @@ public class VideoReviewTests
         format=gray,setparams=color_primaries=bt2020:color_trc=smpte2084,format=yuv420p
         setparams=color_primaries=bt2020:color_trc=smpte2084,format=monow
         ! setparams=color_trc=log100,format=rgb24
+        format=yuv444p16,chromahold=color=blue:similarity=0.1:blend=0.5
+        format=yuva420p16,chromahold=color=0x00ffff:yuv=1:similarity=0.3:blend=0.5
         """);
 
     /// <summary>The brightness of each picture from HDR10+ metadata.</summary>
