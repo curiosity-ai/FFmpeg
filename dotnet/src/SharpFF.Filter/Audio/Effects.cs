@@ -26,15 +26,22 @@ public sealed class CrusherFilter : AudioFilter
         OnOptionsChanged();
     }
 
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        // the LFO writes to the option in C: other commands go on from its last value
+        Options.SetValue("samples", _samples);
+        return base.OnCommand(cmd, arg);
+    }
+
     protected override void OnOptionsChanged()
     {
+        _samples = Options.D("samples");
         _dc = Options.D("dc");
         _idc = 1.0 / _dc;
         _coeff = CMath.Exp2(Options.D("bits")) - 1;
         _sqr = Math.Sqrt(_coeff / 2);
         _aa = Options.D("aa");
         _aa1 = (1.0 - _aa) / 2.0;
-        _samples = Options.D("samples");
         _round = (int)Math.Round(_samples, MidpointRounding.AwayFromZero);
         double rad = Options.D("lforange") / 2.0;
         _min = CMath.FFMax(_samples - rad, 1.0);

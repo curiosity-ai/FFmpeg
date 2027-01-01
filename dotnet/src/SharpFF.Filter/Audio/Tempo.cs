@@ -114,15 +114,14 @@ public sealed class ATempoFilter : Filter
 
     public ATempoFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 
-    protected internal override void Init() => _tempo = Options.Double("tempo", 0.5, 100);
+    protected internal override void Init() => _tempo = Options.D("tempo");
 
     /// <summary>Positions where the tempo changed last.</summary>
     private long _originIn, _originOut;
 
     protected override bool OnCommand(string cmd, string arg)
     {
-        if (cmd != "tempo") return false;
-        Options.Set(Name, cmd, arg);
+        if (!Options.SetRuntime(Name, cmd, arg)) return false;
         Init();
         (_originIn, _originOut) = (Previous.In + _window / 2, Previous.Out + _window / 2);
         return true;

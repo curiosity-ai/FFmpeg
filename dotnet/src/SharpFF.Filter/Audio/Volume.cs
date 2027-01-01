@@ -11,10 +11,10 @@ public static partial class FilterRegistry
 {
     static partial void RegisterAudioMore()
     {
-        Add("volume", "volume=1.0 precision=float eval=once replaygain=drop replaygain_preamp=0 replaygain_noclip=1", static () => new VolumeFilter());
-        Add("afade", "type|t=in start_sample|ss=0 nb_samples|ns=44100 start_time|st duration|d curve|c=tri silence=0 unity=1", static () => new AFadeFilter());
-        Add("amix", "inputs=2 duration=longest dropout_transition=2 weights normalize=1", static () => new AMixFilter());
-        Add("pan", "args", static () => new PanFilter());
+        Add("volume", static () => new VolumeFilter());
+        Add("afade", static () => new AFadeFilter());
+        Add("amix", static () => new AMixFilter());
+        Add("pan", static () => new PanFilter());
     }
 }
 
@@ -36,11 +36,11 @@ public sealed class VolumeFilter : Filter
 
     protected internal override void Init()
     {
-        _precision = (Precision)Options.Int("precision", 0, 2, ("fixed", 0), ("float", 1), ("double", 2));
-        _perFrame = Options.Int("eval", 0, 1, ("once", 0), ("frame", 1)) == 1;
-        int gain = Options.Int("replaygain", 0, 3, ("drop", 0), ("ignore", 1), ("track", 2), ("album", 3));
+        _precision = (Precision)Options.I("precision");
+        _perFrame = Options.I("eval") == 1;
+        int gain = Options.I("replaygain");
         (_ignoreGain, _track, _apply) = (gain == 1, gain == 2, gain > 1);
-        (_preamp, _noClip) = (Options.Double("replaygain_preamp", -15, 15), Options.Bool("replaygain_noclip"));
+        (_preamp, _noClip) = (Options.D("replaygain_preamp"), Options.B("replaygain_noclip"));
         SetExpression(Options.Str("volume"));
     }
 
@@ -50,7 +50,8 @@ public sealed class VolumeFilter : Filter
     {
         if (cmd != "volume") return false;
         SetExpression(arg);
-        if (!_perFrame) SetVolume();
+        // as in C the error for NaN is ignored here, and the volume is NaN
+        if (!_perFrame) SetVolume(false);
         return true;
     }
 
@@ -68,12 +69,16 @@ public sealed class VolumeFilter : Filter
         SetVolume();
     }
 
-    private void SetVolume()
+    private void SetVolume(bool rejectNaN = true)
     {
         _volume = _expr.Eval(_v);
         if (double.IsNaN(_volume))
         {
-            if (!_perFrame) throw SharpFFException.InvalidArgument("Invalid value NaN for volume");
+            if (!_perFrame)
+            {
+                if (rejectNaN) throw SharpFFException.InvalidArgument("Invalid value NaN for volume");
+                return;
+            }
             _volume = 0;
         }
         _v[VVolume] = _volume;
@@ -94,7 +99,7 @@ public sealed class VolumeFilter : Filter
         }
         else if (peak == 0) peak = 100000;
         float g = gain / 100000f, p = peak / 100000f;
-        _volume = Math.Pow(2, 3.32192809488736234787 * ((g + _preamp) / 20));
+        _volume = CMath.Exp10((g + _preamp) / 20);
         if (_noClip) _volume = Math.Min(_volume, 1.0 / p);
         _fixed = CMath.ToInt(_volume * 256 + 0.5);
     }
@@ -160,7 +165,7 @@ public sealed class AFadeFilter : Filter
 
     private bool _out;
     private int _curve;
-    private long _start, _count;
+    private long _start, _count, _startTime, _duration;
     private double _silence, _unity;
 
     protected override bool GenericTimeline => true;
@@ -168,30 +173,35 @@ public sealed class AFadeFilter : Filter
 
     protected internal override void Init()
     {
-        _out = Options.Int("type", 0, 1, ("in", 0), ("out", 1)) == 1;
-        _start = Options.Long("start_sample", 0);
-        _count = Options.Long("nb_samples", 44100);
-        _curve = Options.Int("curve", -1, 22, Curves);
-        _silence = Options.Double("silence", 0, 1);
-        _unity = Options.Double("unity", 0, 1);
-        if (_start < 0 || _count < 1 || long.MaxValue - _count < _start || Options.Duration("start_time", 0) < 0 || Options.Duration("duration", 0) < 0) throw SharpFFException.InvalidArgument("afade: invalid range");
+        (_start, _count, _startTime, _duration) = (Options.L("start_sample"), Options.L("nb_samples"), Options.L("start_time"), Options.L("duration"));
+        if (long.MaxValue - _count < _start) throw SharpFFException.InvalidArgument("afade: invalid range");
+        OnOptionsChanged();
     }
 
     protected override bool OnCommand(string cmd, string arg)
     {
-        if (cmd == "enable" || !Options.IsKnown(cmd)) return false;
-        Options.Set(Name, cmd, arg);
-        Init();
+        if (!base.OnCommand(cmd, arg)) return false;
+        switch (cmd)
+        {
+            case "start_sample" or "ss": _start = Options.L("start_sample"); break;
+            case "nb_samples" or "ns": _count = Options.L("nb_samples"); break;
+            case "start_time" or "st": _startTime = Options.L("start_time"); break;
+            case "duration" or "d": _duration = Options.L("duration"); break;
+        }
         ConfigureOutput(Out);
         return true;
     }
+
+    protected override void OnOptionsChanged() => (_out, _curve, _silence, _unity) = (Options.I("type") == 1, Options.I("curve"), Options.D("silence"), Options.D("unity"));
 
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.S16, SampleFormat.S16P, SampleFormat.S32, SampleFormat.S32P, SampleFormat.Flt, SampleFormat.FltP, SampleFormat.Dbl, SampleFormat.DblP);
 
     protected internal override void ConfigureOutput(Link o)
     {
-        if (Options.Duration("duration", 0) is not 0 and var d) _count = MathUtil.Rescale(d, o.SampleRate, FFConst.TimeBase);
-        if (Options.Duration("start_time", 0) is not 0 and var s) _start = MathUtil.Rescale(s, o.SampleRate, FFConst.TimeBase);
+        // the times are used once: a later command may give samples
+        if (_duration != 0) _count = MathUtil.Rescale(_duration, o.SampleRate, FFConst.TimeBase);
+        if (_startTime != 0) _start = MathUtil.Rescale(_startTime, o.SampleRate, FFConst.TimeBase);
+        (_duration, _startTime) = (0, 0);
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -325,7 +335,10 @@ public sealed class AFadeFilter : Filter
             case 19: g = g * g * g * g; break;
             case 20: g = Math.Pow(g, 0.25); break;
             case 21: g = Math.Sin(g * Math.PI / 2.0) * Math.Sin(g * Math.PI / 2.0); break;
-            case 22: g = Math.Pow((1.0 - Math.Cos(g * Math.PI)) / 2.0, 2.0); break;
+            case 22: // compiled C squares here
+                g = (1.0 - Math.Cos(g * Math.PI)) / 2.0;
+                g *= g;
+                break;
             case -1: g = 1.0; break;
         }
         return silence + (unity - silence) * g;

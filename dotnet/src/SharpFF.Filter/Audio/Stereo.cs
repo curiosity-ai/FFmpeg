@@ -503,7 +503,7 @@ public sealed class SuperCutFilter(SuperCut type) : TypedFilter
         _count = order / 2;
         for (int b = 0; b < _count; b += 2)
         {
-            double D = 2.0 * Math.Sin((b + 1) * Math.PI / (2.0 * _count)), A = (1.0 + Math.Pow(dE / 2.0, 2)) / (D * dE / 2.0);
+            double D = 2.0 * Math.Sin((b + 1) * Math.PI / (2.0 * _count)), A = (1.0 + dE / 2.0 * (dE / 2.0)) / (D * dE / 2.0);
             double d = Math.Sqrt(dE * D / (A + Math.Sqrt(A * A - 1.0))), B = D * (dE / 2.0) / d, W = B + Math.Sqrt(B * B - 1.0);
             for (int j = 0; j < 2; j++)
             {
@@ -514,7 +514,7 @@ public sealed class SuperCutFilter(SuperCut type) : TypedFilter
                 c.A2 = -2.0 * beta;
                 if (type == SuperCut.SuperPass)
                 {
-                    alpha = 0.5 * (0.5 - beta) * Math.Sqrt(1.0 + Math.Pow((W - 1.0 / W) / d, 2.0));
+                    alpha = 0.5 * (0.5 - beta) * Math.Sqrt(1.0 + (W - 1.0 / W) / d * ((W - 1.0 / W) / d));
                     c.B1 = 0.0;
                     c.B2 = -2.0 * alpha;
                 }
@@ -584,7 +584,7 @@ public sealed class DeesserFilter : AudioFilter
         _s.Load(f);
         double rate = In.SampleRate, overall = rate < 44100 ? 44100.0 / rate : rate / 44100.0;
         double intensity = Math.Pow(Options.D("i"), 5) * (8192 / overall), max = 1.0 / Math.Pow(10.0, (Options.D("m") - 1.0) * 48.0 / 20);
-        double amount = Math.Pow(Options.D("f"), 2) / overall;
+        double amount = Options.D("f") * Options.D("f") / overall;
         int mode = Options.I("s");
         for (int c = 0; c < _s.Planes; c++)
         {
