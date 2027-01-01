@@ -31,6 +31,11 @@ internal sealed partial class MovDemuxer
             pb.Skip(atom.Size);
             return;
         }
+        if (_bestFit && HasMvex(pb, atom.Size))
+        {
+            Log.Verbose("Could not rule out fragments, disabling best_fit_ts.");
+            _bestFit = false;
+        }
         ReadDefault(pb, atom);
         _foundMoov = true;
     }
@@ -101,6 +106,15 @@ internal sealed partial class MovDemuxer
         st.Duration = d == (version == 1 ? -1 : uint.MaxValue) ? 0 : d;
         if (Isom.Language(pb.ReadU16BE()) is { Length: > 0 } lang) Meta.Set(st.Metadata, "language", lang);
         pb.ReadU16BE();
+    }
+
+    private void ReadVmhd(IOReader pb)
+    {
+        pb.ReadU32BE();
+        int mode = pb.ReadU16BE();
+        if (LastStream is not { Par.CodecType: MediaType.Video } st) return;
+        st.Par.AlphaMode = mode switch { 0x100 => 2, 0x102 => 1, _ => 0 };
+        if (mode is not (0 or 0x40 or 0x100 or 0x102)) Log.Warn($"Unhandled graphics mode: 0x{mode:x}");
     }
 
     private void ReadTkhd(IOReader pb)
@@ -238,12 +252,13 @@ internal sealed partial class MovDemuxer
             if (key == "iTunSMPB" && ParseSmpb(val, out long priming, out long remainder, out long samples) && st.Par.SampleRate > 0)
             {
                 var tb = new Rational(1, st.Par.SampleRate);
-                if (priming is > 0 and < 16384) st.Par.InitialPadding = (int)MathUtil.RescaleQ(priming, st.TimeBase, tb);
+                var stored = Track(st).StoredTimeScale is > 0 and var t ? new Rational(1, t) : st.TimeBase; // the counts are in the clock of the file
+                if (priming is > 0 and < 16384) st.Par.InitialPadding = (int)MathUtil.RescaleQ(priming, stored, tb);
                 if (remainder > 0)
                 {
                     long duration = MathUtil.RescaleQ(st.Duration, st.TimeBase, tb);
-                    remainder = MathUtil.RescaleQ(remainder, st.TimeBase, tb);
-                    samples = MathUtil.RescaleQ(samples, st.TimeBase, tb);
+                    remainder = MathUtil.RescaleQ(remainder, stored, tb);
+                    samples = MathUtil.RescaleQ(samples, stored, tb);
                     if (duration > remainder && duration > samples)
                     {
                         st.State.FirstDiscardSample = duration - remainder;
@@ -291,13 +306,16 @@ internal sealed partial class MovDemuxer
         if (sc.StscCount > 0 && (uint)sc.Stsc[sc.StscCount - 1].First > (uint)sc.ChunkCount)
             throw SharpFFException.InvalidData($"stream {st.Index}, contradictionary STSC and STCO");
         FixTimeScale(sc);
+        if (_bestFit) FitSampleTable(st, sc);
         st.SetTimeBase(1, sc.TimeScale);
         sc.MediaDuration = st.Duration;
         BuildIndex(st, sc);
         sc.StblIndexEntries = st.PacketIndex.Count;
         UpdateSampleDurations(st, sc);
         if (sc.Iamf is not null) UpdateIamfStreams(st, sc);
-        sc.Readable = true;
+        if (sc.DataPaths is { } paths && (uint)(sc.DrefId - 1) < (uint)paths.Count && paths[sc.DrefId - 1] is { } path)
+            Log.Warn($"Skipped opening external track: stream {st.Index}, alias: path='{path}'. External tracks are not supported.");
+        else sc.Readable = true;
 
         var par = st.Par;
         if (par.CodecType == MediaType.Video)

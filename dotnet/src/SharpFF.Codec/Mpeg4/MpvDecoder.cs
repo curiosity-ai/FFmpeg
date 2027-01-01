@@ -1,4 +1,5 @@
 // Port of libavcodec/h263dec.c and of the H.263 parts of libavcodec/mpegvideo.c, mpegvideo_dec.c and mpegpicture.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
 using SharpFF.Codec.Dsp;
 using SharpFF.Codec.MpegVideo;
 using SharpFF.Util;
@@ -86,7 +87,8 @@ internal abstract partial class MpvDecoder : Decoder
     protected int[] PFieldMvTable = [];           // two packed vectors per macroblock
     private int[] _index2Xy = [];
     protected readonly byte[] Permutation = new byte[64];
-    protected bool XvidTransform, Wmv2Transform;
+    protected IdctKind Idct;
+    protected bool Wmv2Transform;
     protected readonly byte[] IntraScan = new byte[64], IntraRasterEnd = new byte[64], InterScan = new byte[64], InterRasterEnd = new byte[64], IntraHScan = new byte[64], IntraVScan = new byte[64];
 
     // macroblock
@@ -109,6 +111,9 @@ internal abstract partial class MpvDecoder : Decoder
 
     protected static readonly byte[] ConstDcScale = Mpeg4Tables.ConstDcScale[..32].ToArray(), IdentityQScale = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];
 
+    protected override bool HandlesSkipFrame => true;
+    private readonly int _skipIdct, _skipTop, _skipBottom;
+
     protected MpvDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         CodecTag = UpperTag(par.CodecTag);
@@ -123,7 +128,10 @@ internal abstract partial class MpvDecoder : Decoder
         (ExportVectors, ExportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
         // the others learn it from the first frame, as in C, where it makes the stream analysis decode a frame
         if (par.CodecId is not (CodecId.H263 or CodecId.H263p or CodecId.Mpeg4)) Par.PixelFormat = PixelFormat.Yuv420p;
-        InitIdct(false);
+        // only the concealment looks at these two, like in C
+        (_skipTop, _skipBottom) = (options.GetInt("skip_top", 0), options.GetInt("skip_bottom", 0));
+        _skipIdct = options.Discard("skip_idct");
+        InitIdct(par.CodecId == CodecId.Wmv2 ? IdctKind.Simple : DecoderIdct.Select(options)); // WMV2 has its own IDCT
     }
 
     private static readonly (string, int)[] s_bugs =
@@ -298,11 +306,10 @@ internal abstract partial class MpvDecoder : Decoder
     }
 
     /// <summary>ff_mpv_idct_init and the scan tables that depend on it.</summary>
-    protected void InitIdct(bool xvid)
+    protected void InitIdct(IdctKind kind)
     {
-        XvidTransform = xvid;
-        if (xvid) XvidIdct.Permutation.CopyTo(Permutation);
-        else for (int i = 0; i < 64; i++) Permutation[i] = (byte)(i >> 3 | (i & 7) << 3);
+        Idct = kind;
+        for (int i = 0; i < 64; i++) Permutation[i] = DecoderIdct.Permute(kind, i);
         InitScan(InterScan, InterRasterEnd, Mpeg12Data.ZigZag);
         InitIntraScans();
     }
@@ -497,6 +504,7 @@ internal abstract partial class MpvDecoder : Decoder
             InitContext();
         }
         if (LastPic is null && (PictType == PictureType.B || Droppable)) return;
+        if (Skips(PictType)) return;
 
         FrameStart();
         int sliceRet = 0;

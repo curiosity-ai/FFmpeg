@@ -131,7 +131,7 @@ internal abstract partial class CLib
         return 0;
     }
 }
-internal sealed class AVFrameSideData { public PU8 data; public ulong size; public int type; }
+internal sealed class AVFrameSideData { public PU8 data; public ulong size; public int type; public string? Name; }
 
 internal partial class Dsp
 {

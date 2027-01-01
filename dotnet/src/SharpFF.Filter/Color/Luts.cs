@@ -378,11 +378,11 @@ public sealed class HistogramFilter : VideoFilter
         return l.TrueForAll(x => Key(x) == k) && k.Item2 is 8 or 9 or 10 or 12 ? k : null;
     }
 
+    protected internal override int[]? KnownInputFormats => List("histogram.levels_in_pix_fmts");
     protected internal override bool FormatsReady => Common() is not null;
 
     protected internal override void QueryFormats()
     {
-        In.In.Formats = ValueSet<int>.Of(List("histogram.levels_in_pix_fmts"));
         var (rgb, bits) = Common()!.Value;
         Out.Out.Formats = ValueSet<int>.Of(List($"histogram.levels_out_{(rgb ? "rgb" : "yuv")}{bits}_pix_fmts"));
     }

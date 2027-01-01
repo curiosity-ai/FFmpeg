@@ -51,7 +51,9 @@ internal sealed class TeeMuxer : Muxer
 
     private void Open(Slave s, string text)
     {
+        s.Ignore = true; // as in C, where the policy is not set before the options are read
         var options = OptionText.Slave(text, out string url);
+        s.Ignore = false;
         options.Remove("f", out var format);
         options.Remove("select", out var select);
         if (options.Remove("onfail", out var fail))
@@ -78,8 +80,9 @@ internal sealed class TeeMuxer : Muxer
             if (format is not null) fifo["fifo_format"] = format;
             (options, format) = (fifo, "fifo");
         }
+        var given = ChildMuxer.Copy(options);
         options.TryAdd("max_delay", "0"); // not handed on
-        var child = s.Child = new(this, ChildMuxer.Guess(format, url), url, options);
+        var child = s.Child = new(this, (format is null ? FormatRegistry.GuessMuxer(url) : FormatRegistry.FindMuxer(format)) ?? throw SharpFFException.InvalidArgument($"Unable to choose an output format for '{url}'"), url, options);
         s.Map = new int[Streams.Count];
         var specs = select?.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(static x => StreamSpecifier.Parse(x)).ToArray();
         foreach (var st in Streams)
@@ -88,6 +91,7 @@ internal sealed class TeeMuxer : Muxer
             s.Map[st.Index] = child.Mux.Streams.Count;
             child.Clone(st);
         }
+        child.ClonePrograms(this);
         child.OpenFile();
         child.WriteHeader();
         s.Filters = new BitstreamFilterChain?[child.Mux.Streams.Count];
@@ -102,6 +106,7 @@ internal sealed class TeeMuxer : Muxer
                 break;
             }
         }
+        child.CheckOptions(given, ErrorCode.OptionNotFound);
     }
 
     /// <summary>av_dict_get_string.</summary>
@@ -126,6 +131,14 @@ internal sealed class TeeMuxer : Muxer
             catch (Exception e) when (e is SharpFFException or IOException) { }
     }
 
+    /// <summary>The other outputs get the packet or the trailer as well before the first error is reported.</summary>
+    private Exception? Fail(int i, Exception e, Exception? first)
+    {
+        try { Fail(i, e); }
+        catch (Exception x) { return first ?? x; }
+        return first;
+    }
+
     private void Fail(int i, Exception e)
     {
         var s = _slaves[i];
@@ -144,6 +157,7 @@ internal sealed class TeeMuxer : Muxer
 
     public override void WritePacket(Packet pkt)
     {
+        Exception? error = null;
         for (int i = 0; i < _slaves.Length; i++)
         {
             var s = _slaves[i];
@@ -158,8 +172,9 @@ internal sealed class TeeMuxer : Muxer
                 f.Send(pkt);
                 Drain(child, f, target);
             }
-            catch (Exception e) when (e is SharpFFException or IOException) { Fail(i, e); }
+            catch (Exception e) when (e is SharpFFException or IOException) { error = Fail(i, e, error); }
         }
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
     }
 
     private void Drain(ChildMuxer child, BitstreamFilterChain f, int target)
@@ -179,11 +194,13 @@ internal sealed class TeeMuxer : Muxer
 
     public override void WriteTrailer()
     {
+        Exception? error = null;
         for (int i = 0; i < _slaves.Length; i++)
         {
             try { Close(_slaves[i]); }
-            catch (Exception e) when (e is SharpFFException or IOException) { Fail(i, e); }
+            catch (Exception e) when (e is SharpFFException or IOException) { error = Fail(i, e, error); }
         }
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
     }
 
     public override void Dispose()

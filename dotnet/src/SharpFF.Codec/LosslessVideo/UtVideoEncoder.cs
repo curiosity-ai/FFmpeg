@@ -26,14 +26,8 @@ public sealed class UtVideoEncoder : Encoder
         Par.CodecId = CodecId.Utvideo;
         if (Par.BitRate == 0) Par.BitRate = 200000;
         _desc = PixelFormats.Get(Par.PixelFormat);
-        _pred = o.GetValueOrDefault("pred") switch
-        {
-            null or "left" or "1" => 1,
-            "none" or "0" => 0,
-            "median" or "3" => 3,
-            "gradient" or "2" => throw SharpFFException.NotSupported("Gradient prediction is not supported."),
-            var s => throw SharpFFException.InvalidArgument($"Unable to parse option value \"{s}\" for pred"),
-        };
+        _pred = o.GetInt("pred", 1, 0, 3, ("none", 0), ("left", 1), ("median", 3));
+        if (_pred == 2) throw SharpFFException.NotSupported("Gradient prediction is not supported.");
         if (_desc.Log2ChromaW != 0 && (w & 1) != 0) throw SharpFFException.InvalidData("4:2:2 video requires even width.");
         if (_desc.Log2ChromaH != 0 && (h & 1) != 0) throw SharpFFException.InvalidData("4:2:0 video requires even width and height.");
         bool hd = Par.ColorSpace == 1;
@@ -46,8 +40,8 @@ public sealed class UtVideoEncoder : Encoder
             _ => (Bytes.Tag(hd ? "ULH4" : "ULY4"), Bytes.Tag("YV24")),
         };
         if (Par.PixelFormat == PixelFormat.Gbrap) Par.BitsPerCodedSample = 32;
-        int slices = o.GetInt("slices", 0), chromaHeight = h >> _desc.Log2ChromaH;
-        if (slices is > 256 or < 0) throw SharpFFException.InvalidArgument($"Slice count {slices} is not supported in Ut Video (theoretical range is 0-256).");
+        int slices = o.GetInt("slices", 0, 0, int.MaxValue), chromaHeight = h >> _desc.Log2ChromaH;
+        if (slices > 256) throw SharpFFException.InvalidArgument($"Slice count {slices} is not supported in Ut Video (theoretical range is 0-256).");
         if (slices > chromaHeight) throw SharpFFException.InvalidArgument($"Slice count {slices} is larger than the subsampling-applied height {chromaHeight}.");
         _slices = slices != 0 ? slices : Math.Clamp(chromaHeight / 120, 1, 256);
         var ex = new byte[16];

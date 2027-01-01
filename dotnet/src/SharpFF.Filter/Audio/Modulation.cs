@@ -395,6 +395,9 @@ public sealed class ChorusFilter : AudioFilter
             _max = Math.Max(_max, samples);
         }
         if (_max < 1) throw SharpFFException.InvalidArgument("chorus: no delay");
+        float sum = 1;
+        foreach (float d in _params[1]) sum += d;
+        if (Options.F("in_gain") * sum > 1.0 / Options.F("out_gain")) Warn("output gain can cause saturation or clipping of output");
         int ch = o.Layout.Channels;
         (_counter, _phase, _buf) = (new int[ch], new int[ch][], new float[ch][]);
         for (int c = 0; c < ch; c++) (_phase[c], _buf[c]) = (new int[n], new float[_max]);
@@ -563,6 +566,9 @@ public sealed class PhaserFilter : AudioFilter
 
     protected internal override void ConfigureOutput(Link o)
     {
+        double gain = Options.D("in_gain"), decay = Options.D("decay");
+        if (gain > 1 - decay * decay) Warn("in_gain may cause clipping");
+        if (gain / (1 - decay) > 1 / Options.D("out_gain")) Warn("out_gain may cause clipping");
         _length = (int)(Options.D("delay") * 0.001 * o.SampleRate + 0.5);
         if (_length <= 0) throw SharpFFException.InvalidArgument("delay is too small");
         _delay = new double[_length * o.Layout.Channels];

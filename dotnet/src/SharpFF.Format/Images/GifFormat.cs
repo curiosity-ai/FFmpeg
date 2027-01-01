@@ -25,14 +25,16 @@ internal sealed class GifDemuxer : Demuxer
         {
             byte b = IO.ReadByte();
             if (b != "GIF87a"u8[i] && b != "GIF89a"u8[i]) i = b != 'G' ? -1 : 0;
-            if (IO.Eof) throw SharpFFException.InvalidData("no GIF signature");
+            if (IO.Eof) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
         }
     }
 
     public override void ReadHeader()
     {
-        int defaultDelay = Options.GetInt("default_delay", 10);
-        _ignoreLoop = Options.GetInt("ignore_loop", 1) != 0;
+        int defaultDelay = Options.GetInt("default_delay", 10, 0, 6000);
+        Options.GetInt("min_delay", 2, 0, 6000); // these two have no effect in C either
+        Options.GetInt("max_gif_delay", 65535, 0, 65535);
+        _ignoreLoop = Options.GetBool("ignore_loop", 1) != 0;
         Resync();
         long start = IO.Position;
         int w = IO.ReadU16LE(), h = IO.ReadU16LE(), flags = IO.ReadByte();
@@ -63,10 +65,12 @@ internal sealed class GifDemuxer : Demuxer
                 int sub = IO.ReadByte();
                 if (sub == 0xfe)
                 {
-                    var sb = new StringBuilder();
+                    using var text = new MemoryStream();
                     int len;
-                    while ((len = IO.ReadByte()) != 0) sb.Append(Encoding.UTF8.GetString(data[..IO.ReadExact(data[..len])]));
-                    Metadata["comment"] = sb.ToString().TrimEnd('\0');
+                    while ((len = IO.ReadByte()) != 0) text.Write(data[..IO.ReadExact(data[..len])]);
+                    var all = text.GetBuffer().AsSpan(0, (int)text.Length);
+                    int end = all.IndexOf((byte)0);
+                    Meta.Set(Metadata, "comment", Encoding.UTF8.GetString(end < 0 ? all : all[..end]));
                 }
                 else if (sub == 0xf9)
                 {
@@ -127,15 +131,15 @@ internal sealed class GifMuxer : Muxer
     public override bool TsNegative => false;
 
     private readonly Packet _prev = new();
-    private bool _have, _haveEnd, _started;
+    private bool _have, _haveEnd;
     private int _loop, _lastDelay, _duration;
 
     public override void WriteHeader()
     {
         if (Streams.Count != 1 || Streams[0].Par.CodecId != CodecId.Gif) throw SharpFFException.InvalidArgument("GIF muxer supports only a single video GIF stream.");
         Streams[0].SetTimeBase(1, 100);
-        _loop = Options.GetInt("loop", 0);
-        _lastDelay = Options.GetInt("final_delay", -1);
+        _loop = Options.GetInt("loop", 0, -1, 65535);
+        _lastDelay = Options.GetInt("final_delay", -1, -1, 65535);
     }
 
     /// <summary>gif_parse_packet: position of the delay field, or 0.</summary>
@@ -182,7 +186,7 @@ internal sealed class GifMuxer : Muxer
     {
         ReadOnlySpan<byte> d = _prev.Data;
         if (d.Length > 0) _haveEnd = d[^1] == 0x3b;
-        if (!_started)
+        if (IO.Position == 0) // in a pipe of several files only the first one gets the loop extension
         {
             int off = 13;
             if (d.Length < 13) throw SharpFFException.InvalidArgument("GIF packet too small");
@@ -203,7 +207,6 @@ internal sealed class GifMuxer : Muxer
                 IO.WriteByte(0);
             }
             d = d[off..];
-            _started = true;
         }
         Body(d, next);
     }

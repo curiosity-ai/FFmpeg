@@ -153,14 +153,16 @@ public sealed class XFadeFilter : VideoFilter
 
     private static float Mix(float a, float b, float m) => a * m + b * (1f - m);
     private static float Fract(float a) => a - MathF.Floor(a);
+    /// <summary>av_clipf, which turns not a number into the lower limit (pictures of 1x1).</summary>
+    private static float Clip(float v) => float.IsNaN(v) ? 0f : Math.Clamp(v, 0f, 1f);
     private static float Smooth(float e0, float e1, float x)
     {
-        float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+        float t = Clip((x - e0) / (e1 - e0));
         return t * t * (3f - 2f * t);
     }
     private static float Smooth01(float x)
     {
-        float t = Math.Clamp(x, 0f, 1f);
+        float t = Clip(x);
         return t * t * (3f - 2f * t);
     }
     private static float Rand(int x, int y)

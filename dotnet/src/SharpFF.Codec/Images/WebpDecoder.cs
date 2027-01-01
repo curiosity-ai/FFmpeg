@@ -48,23 +48,22 @@ internal sealed class WebpPicture(CodecParameters par, CodecOptions options, Pic
         (Width, Height) = (w, h);
     }
 
-    /// <summary>Parses the header of an ALPH chunk; returns true when its data is to be used by the next lossy picture.</summary>
-    public bool SetAlpha(ReadOnlySpan<byte> chunk)
+    /// <summary>Parses the header of an ALPH chunk; its data replaces that of an earlier one even when the compression is unknown.</summary>
+    public void SetAlpha(ReadOnlySpan<byte> chunk)
     {
         if (chunk.Length == 0) throw SharpFFException.InvalidData("invalid ALPHA chunk size");
         int compression = chunk[0] & 3;
-        if (compression > 1) return false;
-        (_hasAlpha, _alphaCoded, _alphaFilter) = (true, compression == 1, chunk[0] >> 2 & 3);
-        return true;
+        if (compression <= 1) (_hasAlpha, _alphaCoded, _alphaFilter) = (true, compression == 1, chunk[0] >> 2 & 3);
     }
 
     public void DecodeLossless(ReadOnlySpan<byte> d, Frame f)
     {
         par.PixelFormat = PixelFormat.Argb;
-        var (w, h) = WebpLossless.ReadHeader(d);
+        var (w, h, alpha, version) = WebpLossless.ReadHeader(d);
         UpdateSize(w, h);
         ImageUtil.SetDimensions(par, w, h);
-        _hasAlpha = (d[4] & 0x10) != 0;
+        _hasAlpha = alpha;
+        if (version != 0) throw SharpFFException.InvalidData("Invalid WebP Lossless version");
         var pixels = _lossless.Decode(d[5..], w, h);
         ImageUtil.GetBuffer(f, par, pool);
         var swap = Vector256.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12, 19, 18, 17, 16, 23, 22, 21, 20, 27, 26, 25, 24, 31, 30, 29, 28);
@@ -190,9 +189,9 @@ internal sealed class WebpDecoder : ImageDecoder
         if (BinaryPrimitives.ReadUInt32LittleEndian(d[8..]) != 0x50424557) throw SharpFFException.InvalidData("missing WEBP tag");
         int pos = 12;
         bool got = false;
-        byte[]? icc = null;
         string? xmp = null;
-        bool exif = false;
+        // side data is attached to the finished picture, in the order of the file
+        (int At, int Size) icc = default, exif = default;
         _pic.Reset(0, 0);
         while (WebpPicture.NextChunk(d, ref pos, out uint type, out int start, out int size))
         {
@@ -215,9 +214,10 @@ internal sealed class WebpDecoder : ImageDecoder
                     if (!ImageUtil.SizeOk(_pic.Width, _pic.Height)) throw SharpFFException.InvalidData("webp: invalid canvas size");
                     break;
                 case WebpPicture.Alph:
-                    if (_pic.SetAlpha(chunk)) alpha = chunk[1..];
+                    _pic.SetAlpha(chunk);
+                    alpha = chunk[1..];
                     break;
-                case WebpPicture.Iccp: icc ??= chunk.ToArray(); break;
+                case WebpPicture.Iccp when icc.At == 0: icc = (start, size); break;
                 case WebpPicture.Xmp:
                     if (xmp is null)
                     {
@@ -225,14 +225,18 @@ internal sealed class WebpDecoder : ImageDecoder
                         xmp = Encoding.UTF8.GetString(end < 0 ? chunk : chunk[..end]);
                     }
                     break;
-                case WebpPicture.Exif:
-                    if (!exif) Exif.Attach(f, Exif.Parse(chunk), chunk.ToArray());
-                    exif = true;
-                    break;
+                case WebpPicture.Exif when exif.At == 0: exif = (start, size); break;
             }
         }
         if (!got) throw SharpFFException.InvalidData("image data not found");
-        if (icc is not null) (f.SideData ??= []).Add(new(15, icc)); // AV_FRAME_DATA_ICC_PROFILE
+        for (int i = 0; i < 2; i++)
+        {
+            if (i == 0 == icc.At < exif.At)
+            {
+                if (icc.At != 0) (f.SideData ??= []).Add(new(15, d.Slice(icc.At, icc.Size).ToArray())); // AV_FRAME_DATA_ICC_PROFILE
+            }
+            else if (exif.At != 0) Exif.Attach(f, Exif.Parse(d.Slice(exif.At, exif.Size)), d.Slice(exif.At, exif.Size).ToArray());
+        }
         if (xmp is not null) (f.Metadata ??= [])["xmp"] = xmp;
         return true;
     }
@@ -290,7 +294,8 @@ internal sealed class WebpAnimDecoder : Decoder
                 switch (type)
                 {
                     case WebpPicture.Alph:
-                        if (_pic.SetAlpha(chunk)) alpha = chunk[1..];
+                        _pic.SetAlpha(chunk);
+                        alpha = chunk[1..];
                         break;
                     case WebpPicture.Vp8 when !got:
                         _lossy = true;

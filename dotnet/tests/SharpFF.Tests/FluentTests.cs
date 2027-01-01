@@ -416,6 +416,11 @@ public sealed class FluentTests : IDisposable
         Assert.Throws<ArgumentException>(() => Media.From(Clip).GlobalOption("v", "debug"));
         Assert.Throws<InvalidOperationException>(() => new VideoNode("in").When("1"));
         Media.From(Clip).To(exists).Overwrite().Run();
+        // the input under another name, which C destroys
+        var before = File.ReadAllBytes(exists);
+        string other = Path.Combine(Path.GetDirectoryName(exists)!, ".", Path.GetFileName(exists));
+        Assert.Throws<MediaException>(() => Media.From(exists).To(other).Overwrite().Run());
+        Assert.Equal(before, File.ReadAllBytes(exists));
         Assert.NotNull(Media.Probe(exists).Video);
         // an error of the program's own code comes out as it is
         Assert.Throws<InvalidCastException>(() => Media.From(Clip).ToFrames(_ => throw new InvalidCastException()).Run());

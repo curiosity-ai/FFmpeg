@@ -36,13 +36,13 @@ public sealed class Yuv4MpegDemuxer : Demuxer
             if (c == '\n') return sb.ToString();
             sb.Append((char)c);
         }
-        throw SharpFFException.InvalidData("Header too large.");
+        throw SharpFFException.InvalidArgument("Header too large.");
     }
 
     public override void ReadHeader()
     {
         var tokens = ReadLine(127).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0 || tokens[0] != "YUV4MPEG2") throw SharpFFException.InvalidData("Invalid magic number for yuv4mpeg.");
+        if (tokens.Length == 0 || tokens[0] != "YUV4MPEG2") throw SharpFFException.InvalidArgument("Invalid magic number for yuv4mpeg.");
         var st = NewStream();
         var par = st.Par;
         var (rate, aspect) = (new Rational(0, 0), new Rational(0, 0));
@@ -59,11 +59,11 @@ public sealed class Yuv4MpegDemuxer : Demuxer
                     if (fmt == PixelFormat.None) throw SharpFFException.InvalidData("YUV4MPEG stream contains an unknown pixel format.");
                     break;
                 case 'I':
-                    par.FieldOrder = t.Length < 2 ? throw SharpFFException.InvalidData("YUV4MPEG has invalid header.") : t[1] switch
+                    par.FieldOrder = t.Length < 2 ? throw SharpFFException.InvalidArgument("YUV4MPEG has invalid header.") : t[1] switch
                     {
                         '?' => FieldOrder.Unknown, 'p' => FieldOrder.Progressive, 't' => FieldOrder.TT, 'b' => FieldOrder.BB,
                         'm' => throw SharpFFException.NotSupported("YUV4MPEG stream contains mixed interlaced and non-interlaced frames."),
-                        _ => throw SharpFFException.InvalidData("YUV4MPEG has invalid header."),
+                        _ => throw SharpFFException.InvalidArgument("YUV4MPEG has invalid header."),
                     };
                     break;
                 case 'F': rate = ParseRatio(v); break;

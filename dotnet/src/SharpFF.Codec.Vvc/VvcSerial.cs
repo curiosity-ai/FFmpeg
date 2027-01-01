@@ -18,8 +18,20 @@ internal sealed partial class VvcFrame
     /// output; pictures that refer to it wait for it, which decides how far they get if they are damaged too.
     /// </summary>
     public int CompleteAt;
-    /// <summary>FrameProgress: rows of samples with final motion vectors and samples.</summary>
-    public int MvProgress, PixelProgress;
+    /// <summary>
+    /// FrameProgress: when each row of CTUs got its final motion vectors and samples. A time is twice the number of a picture, plus one
+    /// if the samples of the picture that is output then count as well (<see cref="VvcDecoder"/>).
+    /// </summary>
+    public int[] MvTimes = [], PixelTimes = [];
+    public int MvRows, PixelRows;
+
+    /// <summary>From when on a picture can use the data at line <paramref name="y"/>.</summary>
+    public int ReadyAt(bool pixels, int y)
+    {
+        var (times, rows, height) = (pixels ? PixelTimes : MvTimes, pixels ? PixelRows : MvRows, Pps.CtbHeight);
+        int row = Math.Min(Math.Max(y, 0) >> Sps.CtbLog2SizeY, height - 1), complete = 2 * CompleteAt + (pixels ? 1 : 0);
+        return row < rows ? times[row] : complete;
+    }
 }
 
 /// <summary>
@@ -39,9 +51,7 @@ internal sealed partial class VvcDecoder
 
     private struct Listener
     {
-        public VvcFrame Ref;
-        public bool Pixels;
-        public int Y, Rs;
+        public int Time, Rs;
         public Stage Stage;
     }
 
@@ -52,9 +62,8 @@ internal sealed partial class VvcDecoder
     private int[] _mvColumns = [], _pixelColumns = [];
     private readonly int[] _maxY = new int[2 * VVC_MAX_REF_ENTRIES];
     private Exception? _serialError;
-    /// <summary>The picture whose number is the time in the sense of <see cref="VvcFrame.CompleteAt"/>, and whether samples count.</summary>
+    /// <summary>The time in the sense of <see cref="VvcFrame.MvTimes"/>.</summary>
     private int _time;
-    private bool _pixelsComplete;
     /// <summary>The number of the picture that cannot have unfinished references.</summary>
     private int _allComplete;
     /// <summary>Exchanged with the buffers of a picture while it is decoded, so that their old content is still there after an error.</summary>
@@ -132,8 +141,9 @@ internal sealed partial class VvcDecoder
         _listeners.Clear();
         _serialError = null;
         var frame = _fc.Ref;
-        (frame.MvProgress, frame.PixelProgress) = (0, 0);
-        (_time, _pixelsComplete) = (_frames, true);
+        (frame.MvRows, frame.PixelRows, frame.CompleteAt) = (0, 0, int.MaxValue / 2 - 1);
+        if (frame.MvTimes.Length < height) (frame.MvTimes, frame.PixelTimes) = (new int[height], new int[height]);
+        _time = 2 * _frames + 1;
         var lc = _locals[0];
 
         // frame_thread_init_score: the neighbours outside of the picture
@@ -154,39 +164,29 @@ internal sealed partial class VvcDecoder
         AddScore(0, 0, Stage.Init);
         RunQueues(lc);
 
-        // the references that were not finished yet: ff_vvc_report_frame_finished
+        // the references that were not finished yet: ff_vvc_report_progress and ff_vvc_report_frame_finished
         int completeAt = 0;
-        var (mvProgress, pixelProgress) = (frame.MvProgress, frame.PixelProgress);
         while (_listeners.Count > 0)
         {
             _time = int.MaxValue;
-            foreach (var l in _listeners) _time = Math.Min(_time, l.Ref.CompleteAt);
-            if (_serialError is null) completeAt = _time;
-            _pixelsComplete = false;
-            Notify(lc, false);
-            _pixelsComplete = true;
-            Notify(lc, true);
+            foreach (var l in _listeners) _time = Math.Min(_time, l.Time);
+            if (_serialError is null) completeAt = _time >> 1;
+            for (int i = 0; i < _listeners.Count;)
+            {
+                var l = _listeners[i];
+                if (l.Time > _time)
+                {
+                    i++;
+                    continue;
+                }
+                _listeners.RemoveAt(i);
+                AddScore(l.Rs, l.Stage);
+                RunQueues(lc);
+            }
         }
-        (frame.MvProgress, frame.PixelProgress) = (mvProgress, pixelProgress);
         frame.CompleteAt = _serialError is null ? completeAt : _frames + _delay;
         _allComplete = Math.Max(_allComplete, frame.CompleteAt);
         if (_serialError is not null) throw _serialError;
-    }
-
-    private void Notify(VvcLocal lc, bool pixels)
-    {
-        for (int i = 0; i < _listeners.Count;)
-        {
-            var l = _listeners[i];
-            if (l.Pixels != pixels || l.Ref.CompleteAt > _time)
-            {
-                i++;
-                continue;
-            }
-            _listeners.RemoveAt(i);
-            AddScore(l.Rs, l.Stage);
-            RunQueues(lc);
-        }
     }
 
     private void RunQueues(VvcLocal lc)
@@ -275,12 +275,11 @@ internal sealed partial class VvcDecoder
     private void Progress(int ry, bool pixels)
     {
         var columns = pixels ? _pixelColumns : _mvColumns;
-        int width = _fc.Ps.Pps.CtbWidth, height = _fc.Ps.Pps.CtbHeight, y = 0;
+        int width = _fc.Ps.Pps.CtbWidth, height = _fc.Ps.Pps.CtbHeight;
         if (++columns[ry] < width) return;
-        while (y < height && columns[y] == width) y++;
-        int rows = y == height ? int.MaxValue : y << _fc.Ps.Sps.CtbLog2SizeY;
-        if (pixels) _fc.Ref.PixelProgress = rows;
-        else _fc.Ref.MvProgress = rows;
+        var times = pixels ? _fc.Ref.PixelTimes : _fc.Ref.MvTimes;
+        ref int y = ref pixels ? ref _fc.Ref.PixelRows : ref _fc.Ref.MvRows;
+        while (y < height && columns[y] == width) times[y++] = _time;
     }
 
     // ------------------------------------------------------------------ scores
@@ -404,9 +403,9 @@ internal sealed partial class VvcDecoder
     /// <summary>ff_vvc_add_progress_listener.</summary>
     private void Listen(VvcFrame r, bool pixels, int y, int rs, Stage stage)
     {
-        bool done = r.CompleteAt < _time || (r.CompleteAt == _time && (!pixels || _pixelsComplete)) || (pixels ? r.PixelProgress : r.MvProgress) > y;
-        if (done) AddScore(rs, stage);
-        else _listeners.Add(new() { Ref = r, Pixels = pixels, Y = y, Rs = rs, Stage = stage });
+        int time = r.ReadyAt(pixels, y);
+        if (time <= _time) AddScore(rs, stage);
+        else _listeners.Add(new() { Time = time, Rs = rs, Stage = stage });
     }
 
     // ------------------------------------------------------------------ the rows that a CTU needs

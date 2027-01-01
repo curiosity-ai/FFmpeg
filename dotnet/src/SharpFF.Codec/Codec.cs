@@ -18,6 +18,49 @@ public sealed class CodecOptions : Dictionary<string, string>
         : Evaluate(name, s, def) is var d && Math.Abs(d) < 9.3e18 ? (long)Math.Round(d) : throw OutOfRange(name, s);
     public double GetDouble(string name, double def) =>
         !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : Evaluate(name, s, def);
+    /// <summary>An option with limits.</summary>
+    public int GetInt(string name, int def, int min, int max) => GetInt(name, def, min, max, default(ReadOnlySpan<string>));
+    /// <summary>An option with limits and named values; the names stand for 0, 1, 2...</summary>
+    public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<string> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        int v = names.IndexOf(s);
+        double d = v >= 0 ? v : Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+    }
+    /// <summary>An option with limits whose names stand for the given values.</summary>
+    public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<(string Name, int Value)> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        double d = double.NaN;
+        foreach (var (n, v) in names) if (n == s) d = v;
+        if (double.IsNaN(d)) d = Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+    }
+    /// <summary>The value of a numeric option as in set_string_number (libavutil/opt.c), without the names of its unit.</summary>
+    internal static double Number(string name, string s, double def, double min, double max)
+    {
+        if (double.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double v)) return v;
+        try { return Expr.Parse(s, ["default", "max", "min", "none", "all"]).Eval([def, max, min, 0, -1]); }
+        catch (SharpFFException) { throw Unparsable(name, s); }
+    }
+
+    /// <summary>-discard_damaged_percentage: pictures of which more is missing are not returned.</summary>
+    internal int DiscardDamaged => GetInt("discard_damaged_percentage", 95, 0, 100);
+
+    /// <summary>AV_OPT_TYPE_BOOL; -1 stands for "auto" and is an error unless <paramref name="auto"/> is set.</summary>
+    public int GetBool(string name, int def, bool auto = false)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        int v = s.ToLowerInvariant() switch
+        {
+            "auto" => -1,
+            "true" or "y" or "yes" or "enable" or "enabled" or "on" => 1,
+            "false" or "n" or "no" or "disable" or "disabled" or "off" or "" => 0,
+            _ => int.TryParse(s, CultureInfo.InvariantCulture, out int n) ? n : throw Unparsable(name, s),
+        };
+        return v is 0 or 1 || v == -1 && auto ? v : throw Unparsable(name, s);
+    }
     /// <summary>Like C, options take expressions and SI postfixes: 4M, 64*1024.</summary>
     private static double Evaluate(string name, string s, double def)
     {
@@ -34,7 +77,8 @@ public sealed class CodecOptions : Dictionary<string, string>
     public int GetFlags(string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
     {
         if (!TryGetValue(name, out var s)) return def;
-        int r = s.Length > 0 && s[0] is '+' or '-' ? def : 0;
+        if (s.Length == 0) throw Unparsable(name, s);
+        int r = s[0] is '+' or '-' ? def : 0;
         for (int i = 0; i < s.Length;)
         {
             bool remove = s[i] == '-';
@@ -44,7 +88,7 @@ public sealed class CodecOptions : Dictionary<string, string>
             int v = 0, k = 0;
             while (k < names.Length && names[k].Name != flag) k++;
             if (k < names.Length) v = names[k].Value;
-            else if (!int.TryParse(flag, CultureInfo.InvariantCulture, out v)) throw Unparsable(name, s);
+            else if (!int.TryParse(flag, CultureInfo.InvariantCulture, out v)) v = (int)(long)Evaluate(name, flag, def);
             r = remove ? r & ~v : r | v;
             i = end;
         }
@@ -52,6 +96,41 @@ public sealed class CodecOptions : Dictionary<string, string>
     }
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
+
+    /// <summary>-flags2 +chunks: packets may hold parts of a picture.</summary>
+    public bool Chunks => TryGetValue("flags2", out var f) && f.Contains("chunks") && !f.Contains("-chunks");
+
+    public bool LowDelay => HasFlag("flags", "low_delay") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 19) != 0);
+    /// <summary>AV_CODEC_FLAG_GRAY: only the decoders of which the C version looks at it without CONFIG_GRAY.</summary>
+    internal bool Gray => HasFlag("flags", "gray") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 13) != 0);
+
+    /// <summary>AVDISCARD_* of -skip_frame, -skip_idct and -skip_loop_filter.</summary>
+    internal const int DiscardNonRef = 8, DiscardNonIntra = 24, DiscardNonKey = 32, DiscardAll = 48;
+    internal int Discard(string name) => !TryGetValue(name, out var s) ? 0
+        : s switch { "none" => -16, "default" => 0, "noref" => DiscardNonRef, "bidir" => 16, "nointra" => DiscardNonIntra, "nokey" => DiscardNonKey, "all" => DiscardAll, _ => GetInt(name, 0) };
+
+    /// <summary>-export_side_data, the AV_CODEC_EXPORT_DATA_* flags.</summary>
+    internal int ExportSideData => GetFlags("export_side_data", 0, ("mvs", 1), ("prft", 2), ("venc_params", 4), ("film_grain", 8), ("enhancements", 16));
+    /// <summary>AV_CODEC_FLAG2_EXPORT_MVS.</summary>
+    internal bool ExportVectors => HasFlag("flags2", "export_mvs") || (Flags2 & 1 << 28) != 0 || (ExportSideData & 1) != 0;
+
+    private bool HasFlag(string name, string flag)
+    {
+        if (!TryGetValue(name, out var s)) return false;
+        // the other names are checked elsewhere
+        int i = s.LastIndexOf(flag, StringComparison.Ordinal);
+        return i >= 0 && (i == 0 || s[i - 1] != '-');
+    }
+    private int Flags2 => TryGetValue("flags2", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v : 0;
+    /// <summary>AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool ShowAll => HasFlag("flags2", "showall") || (Flags2 & 1 << 22) != 0;
+    /// <summary>AV_CODEC_FLAG_OUTPUT_CORRUPT or AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool OutputCorrupt => HasFlag("flags", "output_corrupt") || ShowAll || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 8) != 0);
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop => HasFlag("flags2", "ignorecrop") || (Flags2 & 1 << 16) != 0;
+
+    /// <summary>strict_std_compliance.</summary>
+    public int Strict => !TryGetValue("strict", out var s) ? 0 : s switch { "very" => 2, "strict" => 1, "normal" => 0, "unofficial" => -1, "experimental" => -2, _ => GetInt("strict", 0) };
 
     private static SharpFFException OutOfRange(string name, string s) => SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range");
     private static SharpFFException Unparsable(string name, string s) => SharpFFException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
@@ -87,6 +166,14 @@ public abstract partial class Decoder : IDisposable
     {
         (Par, Options) = (par.Clone(), options);
         Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
+        SkipFrame = options.Discard("skip_frame");
+        if (SkipFrame >= CodecOptions.DiscardNonRef && !HandlesSkipFrame && (par.CodecId is CodecId.H264 or CodecId.Hevc or CodecId.Av1
+            or CodecId.Svq3 or CodecId.Vp3 or CodecId.Theora or CodecId.Vp4 or CodecId.Vp8)) throw SharpFFException.NotSupported($"skip_frame for {par.CodecId}");
+        if (options.Discard("skip_loop_filter") >= CodecOptions.DiscardNonRef && par.CodecId is CodecId.H264 or CodecId.Hevc or CodecId.Mss2
+            or CodecId.Vp3 or CodecId.Theora or CodecId.Vp4 or CodecId.Vp8) throw SharpFFException.NotSupported($"skip_loop_filter for {par.CodecId}");
+        if (options.GetInt("lowres", 0) > 0 && par.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.H261 or CodecId.H263 or CodecId.H263p or CodecId.Flv1
+            or CodecId.Msmpeg4v1 or CodecId.Msmpeg4v2 or CodecId.Msmpeg4v3 or CodecId.Wmv1 or CodecId.Rv10 or CodecId.Rv20 or CodecId.Mjpeg or CodecId.Mjpegb
+            or CodecId.Mxpeg or CodecId.Sp5x or CodecId.Amv or CodecId.Thp or CodecId.Jpeg2000) throw SharpFFException.NotSupported($"lowres for {par.CodecId}");
         AllKeyFrames = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
@@ -96,10 +183,17 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     public CodecParameters Par { get; private set; }
     protected CodecOptions Options { get; }
+    /// <summary>skip_frame; decoders of which the C version looks at it override <see cref="HandlesSkipFrame"/>.</summary>
+    protected int SkipFrame { get; }
+    protected virtual bool HandlesSkipFrame => false;
+    /// <summary>The test of most decoders with B-frames.</summary>
+    protected bool Skips(PictureType type) => SkipFrame >= CodecOptions.DiscardNonRef
+        && (type == PictureType.B || SkipFrame >= CodecOptions.DiscardNonKey && type != PictureType.I || SkipFrame >= CodecOptions.DiscardAll);
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
     /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>
-    protected bool ExportFilmGrain => Options.TryGetValue("export_side_data", out var s) && s.Contains("film_grain");
+    protected bool ExportFilmGrain => _exportFilmGrain ??= (Options.ExportSideData & 8) != 0;
+    private bool? _exportFilmGrain;
     protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
@@ -126,6 +220,9 @@ public abstract partial class Decoder : IDisposable
     /// headers into <see cref="Par"/> and leaves the picture out. The others decode as usual.
     /// </summary>
     public virtual bool ParametersOnly { set { } }
+
+    /// <summary>A video frame without <see cref="Frame.BestEffortTimestamp"/> has none, as the frames that C delivers together with an error.</summary>
+    public virtual bool SetsBestEffortTimestamps => false;
 
     /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
     public virtual bool HasViews => false;
@@ -206,9 +303,21 @@ public abstract partial class Decoder : IDisposable
             Recycle(frame);
             return;
         }
+        if (frame.AlphaMode == 0) frame.AlphaMode = Par.AlphaMode;
         if (Par.CodecType == MediaType.Video && (frame.Flags & FrameFlags.Discard) != 0) Recycle(frame); // decoded only for its followers
         else if (_open is null) _ready.Enqueue(frame);
         else _open.Frames.Enqueue(frame);
+    }
+
+    /// <summary>fill_frame_props: what the picture was not given at its start, but the stream knows when it comes out.</summary>
+    protected void FillColorProperties(Frame f)
+    {
+        if (f.ColorPrimaries == 2) f.ColorPrimaries = Par.ColorPrimaries;
+        if (f.ColorTransfer == 2) f.ColorTransfer = Par.ColorTransfer;
+        if (f.ColorSpace == 2) f.ColorSpace = Par.ColorSpace;
+        if (f.ColorRange == ColorRange.Unspecified) f.ColorRange = Par.ColorRange;
+        if (f.ChromaLocation == 0) f.ChromaLocation = Par.ChromaLocation;
+        if (f.SampleAspectRatio.Num == 0) f.SampleAspectRatio = Par.SampleAspectRatio;
     }
 
     /// <summary>
@@ -223,6 +332,11 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     protected bool MoreInPacket { get; set; }
 
+    /// <summary>-flags2 skip_manual: the samples to skip become side data of the frames and stay in them.</summary>
+    protected bool SkipManual => _skipManual ??= Options.TryGetValue("flags2", out var s) && s.Contains("skip_manual");
+
+    private const int FrameSkipSamples = 9;
+    private bool? _skipManual;
     private byte[]? _skipData;
     private int _skipSamples;
     private bool _discard, _skipUsed;
@@ -253,6 +367,19 @@ public abstract partial class Decoder : IDisposable
             _skipUsed = true;
             _skipSamples = Math.Max(0, _skipSamples);
             if (!MoreInPacket) padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+        }
+        if (SkipManual)
+        {
+            if (_skipSamples > 0 || padding > 0 || _skipData is { Length: >= 10 })
+            {
+                var data = new byte[10];
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data, _skipSamples);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), padding);
+                _skipData?.AsSpan(8, 2).CopyTo(data.AsSpan(8));
+                (f.SideData ??= []).Add(new(FrameSkipSamples, data));
+                _skipSamples = 0;
+            }
+            return true;
         }
         if (_discard)
         {
@@ -319,10 +446,16 @@ public abstract partial class Decoder : IDisposable
         return -1;
     }
 
+    /// <summary>avctx->decoded_side_data: frame side data from the extradata, for all frames.</summary>
+    protected List<SideData>? DecodedSideData { get; set; }
+
     /// <summary>The side data of ff_decode_frame_props: what the stream and the packet say about the picture or the samples.</summary>
     protected void CopySideData(Frame f, Packet p)
     {
         if (Par.SideData.Count > 0) CopySideData(f, Par.SideData, SideDataMap[..(2 * GlobalTypes)]);
+        if (DecodedSideData is { } decoded)
+            foreach (var s in decoded)
+                if (f.SideData is null || !f.SideData.Exists(x => x.Type == s.Type)) (f.SideData ??= []).Add(s);
         if (p.SideData is not { Count: > 0 } list) return;
         CopySideData(f, list, SideDataMap);
         if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
@@ -384,6 +517,8 @@ public abstract class Encoder : IDisposable
 
     protected abstract void Encode(Frame frame);
     protected virtual void Drain() { }
+    /// <summary>AVCodecContext.sample_aspect_ratio changes after the encoder was opened.</summary>
+    internal virtual void SetSampleAspectRatio(Rational sar) => Par.SampleAspectRatio = sar;
 
     public void Send(Frame frame) => Encode(frame);
     public void SendEof() => Drain();
@@ -416,8 +551,22 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public Func<CodecParameters, CodecOptions, Decoder> Create { get; } = (par, options) =>
     {
         CodecPolicy.Demand(Id);
+        if (par.CodecType == MediaType.Audio && par.ChannelLayout.Channels == 0 && !s_channelsFromStream.Contains(Name))
+            throw SharpFFException.InvalidArgument("Decoder requires channel layout to be set");
         return Create(par, options);
     };
+
+    /// <summary>The decoders with AV_CODEC_CAP_CHANNEL_CONF, which find the number of channels in the data.</summary>
+    private static readonly HashSet<string> s_channelsFromStream =
+    [
+        "aac", "aac_fixed", "aac_latm", "ac3", "ac3_fixed", "adpcm_adx", "g722", "g726", "g726le", "adpcm_vima", "ahx", "alac", "amrnb", "amrwb",
+        "atrac9", "bmv_audio", "comfortnoise", "dolby_e", "ds2", "dsicinaudio", "dss_sp", "dca", "eac3", "evrc", "flac", "g728", "gsm", "gsm_ms",
+        "ilbc", "imc", "metasound", "misc4", "mlp", "mp1", "mp1float", "mp2", "mp2float", "mp3float", "mp3", "mp3adufloat", "mp3adu", "mp3on4float",
+        "mp3on4", "als", "msnsiren", "mpc8", "nellymoser", "opus", "osq", "pcm_bluray", "pcm_dvd", "pcm_dvda", "qcelp", "qdm2", "qdmc", "qoa",
+        "real_144", "real_288", "ralf", "rka", "s302m", "sbc", "shorten", "sipr", "siren", "speex", "tak", "truehd", "tta", "twinvq", "vorbis",
+        "wavpack", "ws_snd1",
+    ];
+    internal bool FindsChannels => s_channelsFromStream.Contains(Name);
 
     /// <summary>
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.
@@ -447,6 +596,8 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public ColorRange[]? ColorRanges { get; init; }
     /// <summary>Codec.get_supported_config: colour ranges that depend on the options; replaces <see cref="ColorRanges"/>.</summary>
     public Func<CodecOptions, ColorRange[]?>? ColorRangesFor { get; init; }
+    /// <summary>FFCodec.alpha_modes (1 premultiplied, 2 straight); null = any.</summary>
+    public int[]? AlphaModes { get; init; }
     /// <summary>AVCodec chroma_locations (AVCHROMA_LOC_*); null = any.</summary>
     public int[]? ChromaLocations { get; init; }
     /// <summary>Chroma locations for the pixel format that was asked for (None if there was none); replaces <see cref="ChromaLocations"/>.</summary>

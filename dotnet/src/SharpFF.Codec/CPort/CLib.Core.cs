@@ -3,6 +3,8 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using SharpFF.Util;
 
 namespace SharpFF.Codec.CPort;
@@ -56,7 +58,7 @@ internal struct SPtr<T>
     }
     /// <summary>An array of pointers: the elements are null.</summary>
     public static SPtr<T> NewRefs(int n) => new(new Cell<T>[n]);
-    public static SPtr<T> AllocRefs(long n) => NewRefs(n is >= 0 and < 1 << 28 ? (int)n : throw SharpFFException.InvalidData("allocation is too large"));
+    public static SPtr<T> AllocRefs(long n) => NewRefs(n is >= 0 and < 1 << 28 ? (int)n : throw new SharpFFException(ErrorCode.NoMemory, "allocation is too large"));
     public static SPtr<T> ReallocRefs(SPtr<T> old, long n)
     {
         var p = AllocRefs(n);
@@ -67,7 +69,7 @@ internal struct SPtr<T>
     public void ClearRefs(int n) => A.AsSpan(O, n).Clear();
     public static SPtr<T> Alloc(long n)
     {
-        if (n is < 0 or >= 1 << 28) throw SharpFFException.InvalidData("allocation is too large");
+        if (n is < 0 or >= 1 << 28) throw new SharpFFException(ErrorCode.NoMemory, "allocation is too large");
         if (!s_struct) return New((int)n);
         n = CHeap.StructCount((int)n);
         if (CHeap.RentStructs<T>((int)n) is { } a) return new(a);
@@ -88,7 +90,7 @@ internal struct SPtr<T>
             Free(old);
             return r;
         }
-        var a = new Cell<T>[n is >= 0 and < 1 << 28 ? (int)n : throw SharpFFException.InvalidData("allocation is too large")];
+        var a = new Cell<T>[n is >= 0 and < 1 << 28 ? (int)n : throw new SharpFFException(ErrorCode.NoMemory, "allocation is too large")];
         int k = old.A is null ? 0 : Math.Min(old.A.Length - old.O, a.Length);
         if (k > 0) Array.Copy(old.A, old.O, a, 0, k);
         if (s_struct)
@@ -188,7 +190,8 @@ internal interface IFirst { object First { get; } }
 /// <summary>Base class of all translated modules: the C, libavutil and libavcodec functions they call, under their C names.</summary>
 internal abstract partial class CLib
 {
-    internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw SharpFFException.InvalidData("allocation is too large");
+    /// <summary>C fails above INT_MAX; the sizes below it that are refused here are larger than the file, which C finds out when it reads.</summary>
+    internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw new SharpFFException(bytes is > 0 and <= int.MaxValue ? ErrorCode.InvalidData : ErrorCode.NoMemory, "allocation is too large");
 
     /// <summary>(T *)o for an untyped pointer to a structure</summary>
     public static T As<T>(object? o) where T : class
@@ -313,17 +316,21 @@ internal abstract partial class CLib
     public static float expf(float x) => MathF.Exp(x);
     public static float exp2f(float x) => MathF.Pow(2, x);
     public static float fabsf(float x) => MathF.Abs(x);
-    public static int lrintf(float x) => (int)MathF.Round(x, MidpointRounding.ToEven);
-    public static long lrint(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
-    public static long llrint(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
+    // A conversion in C# saturates; here NaN and values that do not fit give the smallest number, like the instruction that C uses.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long lrintf(float x) => Sse.X64.IsSupported ? Sse.X64.ConvertToInt64(Vector128.CreateScalar(x)) : lrint(x);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long lrint(double x) => Sse2.X64.IsSupported ? Sse2.X64.ConvertToInt64(Vector128.CreateScalar(x)) : x is >= -9223372036854775808d and < 9223372036854775808d ? (long)Math.Round(x, MidpointRounding.ToEven) : long.MinValue;
+    public static long llrint(double x) => lrint(x);
 
     // libavutil/common.h
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int av_clip(int a, int lo, int hi) => a < lo ? lo : a > hi ? hi : a;
     public static int av_clip_c(int a, int lo, int hi) => av_clip(a, lo, hi);
     public static long av_clip64_c(long a, long lo, long hi) => a < lo ? lo : a > hi ? hi : a;
-    public static float av_clipf_c(float a, float lo, float hi) => a < lo ? lo : a > hi ? hi : a;
-    public static double av_clipd_c(double a, double lo, double hi) => a < lo ? lo : a > hi ? hi : a;
+    /// <summary>NaN gives lo.</summary>
+    public static float av_clipf_c(float a, float lo, float hi) => !(a > lo) ? lo : a > hi ? hi : a;
+    public static double av_clipd_c(double a, double lo, double hi) => !(a > lo) ? lo : a > hi ? hi : a;
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte av_clip_uint8_c(int a) => (a & ~0xFF) != 0 ? (byte)(~a >> 31) : (byte)a;
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -386,9 +393,10 @@ internal abstract partial class CLib
     }
 
     // libavutil/mem.h
-    public static PU8 av_malloc(ulong n) => PU8.Alloc((long)n);
-    public static PU8 av_mallocz(ulong n) => PU8.Alloc((long)n);
-    public static PU8 av_malloc_array(ulong n, ulong size) => PU8.Alloc((long)(n * size));
+    /// <summary>Like C, null above INT_MAX: the callers handle that.</summary>
+    public static PU8 av_malloc(ulong n) => n > int.MaxValue ? default : PU8.Alloc((long)n);
+    public static PU8 av_mallocz(ulong n) => av_malloc(n);
+    public static PU8 av_malloc_array(ulong n, ulong size) => size != 0 && n > int.MaxValue / size ? default : av_malloc(n * size);
     public static void av_free<T>(T p) { }
     public static void av_freep<T>(ref T p) => p = default;
     /// <summary>av_freep as an expression: p = av_freed(p)</summary>

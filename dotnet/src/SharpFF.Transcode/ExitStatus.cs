@@ -12,7 +12,7 @@ internal static class ExitStatus
         SharpFFException f => f.Code switch
         {
             ErrorCode.InvalidData => 183, ErrorCode.NotSupported => 176, ErrorCode.InvalidArgument => 234, ErrorCode.IO => 251, ErrorCode.Bug => 190, ErrorCode.EndOfFile => 187,
-            ErrorCode.NotImplemented => 218, ErrorCode.OperationNotSupported => 161, ErrorCode.OutOfRange => 222, ErrorCode.Failed => 255, ErrorCode.IsDirectory => 235,
+            ErrorCode.NotImplemented => 218, ErrorCode.OperationNotSupported => 161, ErrorCode.OutOfRange => 222, ErrorCode.Failed => 255, ErrorCode.IsDirectory => 235, ErrorCode.NoDevice => 237, ErrorCode.NoMemory => 244, ErrorCode.Unknown => 171, ErrorCode.Experimental => 88, ErrorCode.FileTooLarge => 229, ErrorCode.BadDescriptor => 247,
             _ => 8, // the *_NOT_FOUND codes end with the same byte
         },
         FileExistsException => 239,

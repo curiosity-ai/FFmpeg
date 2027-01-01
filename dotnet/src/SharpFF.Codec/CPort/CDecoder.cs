@@ -33,9 +33,19 @@ internal sealed class CDecoder : Decoder
         (c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt) = (par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat);
         (c.sample_aspect_ratio, c.framerate, c.field_order) = (par.SampleAspectRatio, par.FrameRate, (int)par.FieldOrder);
         (c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location) = ((int)par.ColorRange, par.ColorPrimaries, par.ColorTransfer, par.ColorSpace, par.ChromaLocation);
+        c.alpha_mode = par.AlphaMode;
         (c.sample_rate, c.block_align, c.frame_size, c.sample_fmt) = (par.SampleRate, par.BlockAlign, par.FrameSize, (int)par.SampleFormat);
         c.ch_layout.Set(par.ChannelLayout);
+        c.flags = o.GetFlags("flags", 0, GenericOptions.Flags);
+        c.flags2 = o.GetFlags("flags2", 0, GenericOptions.Flags2);
         if (o.BitExact) c.flags |= 1 << 23;
+        (c.skip_frame, c.skip_loop_filter, c.skip_idct) = (SkipFrame, o.Discard("skip_loop_filter"), o.Discard("skip_idct"));
+        (c.err_recognition, c.strict_std_compliance) = ((int)Detect, o.Strict);
+        if (!_audio)
+        {
+            c.idct_algo = GenericOptions.Idct(o);
+            c.discard_damaged_percentage = o.DiscardDamaged;
+        }
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
         if (_audio && o.TryGetValue("request_sample_fmt", out var rf)) c.request_sample_fmt = (int)SampleFormats.FromName(rf);
@@ -50,13 +60,17 @@ internal sealed class CDecoder : Decoder
         Sync();
     }
 
+    protected override bool HandlesSkipFrame => true;
+
     public override bool ParametersOnly
     {
         set
         {
-            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : 0;
+            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : SkipFrame;
         }
     }
+
+    public override bool SetsBestEffortTimestamps => true;
 
     private const int CapSkipFrameFillParam = 1 << 3, DiscardAll = 48;
 
@@ -69,7 +83,8 @@ internal sealed class CDecoder : Decoder
     internal static void Check(int ret, string what)
     {
         if (ret >= 0) return;
-        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
+        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, -1 => ErrorCode.Failed,
+            -1128613112 => ErrorCode.DecoderNotFound, -558323010 => ErrorCode.Bug, -34 => ErrorCode.OutOfRange, -38 => ErrorCode.NotImplemented, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
     }
 
     /// <summary>avcodec_parameters_from_context for what a decoder may change.</summary>
@@ -84,7 +99,7 @@ internal sealed class CDecoder : Decoder
             return;
         }
         (Par.PixelFormat, Par.Width, Par.Height, Par.SampleAspectRatio, Par.FieldOrder) = ((PixelFormat)c.pix_fmt, c.width, c.height, c.sample_aspect_ratio, (FieldOrder)c.field_order);
-        Par.FrameRate = c.framerate;
+        (Par.FrameRate, Par.AlphaMode) = (c.framerate, c.alpha_mode);
         (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation, Par.VideoDelay) = ((ColorRange)c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location, c.has_b_frames);
     }
 
@@ -105,7 +120,7 @@ internal sealed class CDecoder : Decoder
         }
         _c.pkt_timebase = PacketTimeBase;
         var last = _c.@internal.last_pkt_props;
-        (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
+        (last.pts, last.dts, last.duration, last.flags, last.size, last.pos) = (p.pts, p.dts, p.duration, p.flags, p.size, p.pos);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
         if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
         if (!DecodeStep()) p.Owner = null;
@@ -211,6 +226,7 @@ internal sealed class CDecoder : Decoder
         else
         {
             (f.PixelFormat, f.Width, f.Height, f.PictureType, f.SampleAspectRatio, f.RepeatPict) = ((PixelFormat)a.format, a.width, a.height, (PictureType)a.pict_type, a.sample_aspect_ratio, a.repeat_pict);
+            f.AlphaMode = a.alpha_mode;
             (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = ((ColorRange)a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location);
             for (int i = 0; i < 4 && !a.data[i].IsNull; i++)
             {
@@ -222,9 +238,10 @@ internal sealed class CDecoder : Decoder
             f.ApplyCropping(AlignedCropping);
         }
         f.Flags = (FrameFlags)a.flags;
+        f.HasDecodeErrors = a.decode_error_flags != 0;
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
         if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
-        (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
+        (f.Pts, f.PktDts, f.Duration, f.PacketPosition, f.PacketSize) = (a.pts, a.pkt_dts, a.duration, a.PacketPosition, a.PacketSize);
         f.BestEffortTimestamp = failed ? FFConst.NoPts : GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
         var (trim, discard) = (a.Trim, (a.flags & 4) != 0);
@@ -304,6 +321,28 @@ internal sealed class CDecoder : Decoder
     }
 }
 
+/// <summary>The names of options_table.h that translated codecs need.</summary>
+internal static class GenericOptions
+{
+    public static readonly (string, int)[] Flags =
+    [
+        ("unaligned", 1), ("qscale", 1 << 1), ("mv4", 1 << 2), ("output_corrupt", 1 << 3), ("qpel", 1 << 4), ("recon_frame", 1 << 6), ("copy_opaque", 1 << 7),
+        ("frame_duration", 1 << 8), ("pass1", 1 << 9), ("pass2", 1 << 10), ("loop", 1 << 11), ("gray", 1 << 13), ("psnr", 1 << 15), ("ildct", 1 << 18),
+        ("low_delay", 1 << 19), ("global_header", 1 << 22), ("bitexact", 1 << 23), ("aic", 1 << 24), ("ilme", 1 << 29), ("cgop", 1 << 31),
+    ];
+
+    public static readonly (string, int)[] Flags2 =
+    [
+        ("fast", 1), ("noout", 1 << 2), ("local_header", 1 << 3), ("chunks", 1 << 15), ("ignorecrop", 1 << 16), ("showall", 1 << 22), ("export_mvs", 1 << 28),
+        ("skip_manual", 1 << 29), ("ass_ro_flush_noop", 1 << 30), ("icc_profiles", 1 << 31), ("fixed_frame_size", 1 << 17),
+    ];
+
+    public static int Idct(CodecOptions o) => o.GetInt("idct", 0, 0, int.MaxValue, ("auto", 0), ("int", 1), ("simple", 2), ("simplemmx", 3), ("arm", 7), ("altivec", 8),
+        ("simplearm", 10), ("simplearmv5te", 16), ("simplearmv6", 17), ("simpleneon", 22), ("xvid", 14), ("xvidmmx", 14), ("faani", 20), ("simpleauto", 128));
+
+    public static int Dct(CodecOptions o) => o.GetInt("dct", 0, 0, int.MaxValue, ("auto", 0), ("fastint", 1), ("int", 2), ("mmx", 3), ("altivec", 5), ("faan", 6), ("neon", 7));
+}
+
 /// <summary>Runs a translated encoder behind the Encoder API.</summary>
 internal sealed class CEncoder : Encoder
 {
@@ -351,6 +390,7 @@ internal sealed class CEncoder : Encoder
         (Par.CodecTag, Par.BitRate, Par.BitsPerCodedSample, Par.BitsPerRawSample, Par.FrameSize, Par.BlockAlign, Par.InitialPadding, Par.VideoDelay) =
             (c.codec_tag, c.bit_rate, c.bits_per_coded_sample, c.bits_per_raw_sample, c.frame_size, c.block_align, c.initial_padding, c.has_b_frames);
         (Par.Profile, Par.Level, Par.FieldOrder) = (c.profile, c.level, (FieldOrder)c.field_order);
+        (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation) = ((ColorRange)c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location);
         if (c.extradata_size > 0) Par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
     }
 
@@ -360,9 +400,14 @@ internal sealed class CEncoder : Encoder
         var c = _c;
         switch (k)
         {
-            case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Bits(v); break;
+            case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Options.ContainsKey(k) ? Options.GetLong(k, 0) : Bits(v); break;
             case "g": c.gop_size = Options.GetInt(k, 0); break;
-            case "qscale" or "q" or "global_quality" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
+            case "qscale" or "q" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
+            case "global_quality": c.global_quality = Options.GetInt(k, 0); break;
+            case "flags":
+                c.flags |= Options.GetFlags(k, 0, GenericOptions.Flags);
+                break;
+            case "cutoff": c.cutoff = Options.GetInt(k, 0); break;
             case "qmin": c.qmin = Options.GetInt(k, 0); break;
             case "qmax": c.qmax = Options.GetInt(k, 0); break;
             case "keyint_min": c.keyint_min = Options.GetInt(k, 0); break;
@@ -370,10 +415,20 @@ internal sealed class CEncoder : Encoder
             case "compression_level": c.compression_level = Options.GetInt(k, 0); break;
             case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
             case "bf": c.max_b_frames = Options.GetInt(k, 0); break;
-            case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
+            case "strict": c.strict_std_compliance = Options.Strict; break;
+            case "slices" when !_audio: c.slices = Options.GetInt(k, 0, 0, int.MaxValue); break;
+            case "profile" or "level":
+                int value = v == "unknown" ? -99 : Array.Find(c.codec.options ?? [], x => x.Set is null && x.Unit == "avctx." + k && x.Name == v) is { } named ? Convert.ToInt32(named.Default) : Options.GetInt(k, -99);
+                if (k == "level") c.level = value;
+                else c.profile = value;
+                break;
+            case "me_range" when !_audio: c.me_range = Options.GetInt(k, 0); break;
+            case "dct" when !_audio: c.dct_algo = GenericOptions.Dct(Options); break;
         }
         static long Bits(string v) => v.EndsWith('k') ? (long)(double.Parse(v[..^1]) * 1000) : v.EndsWith('M') ? (long)(double.Parse(v[..^1]) * 1000000) : (long)double.Parse(v);
     }
+
+    internal override void SetSampleAspectRatio(Rational sar) => _c.sample_aspect_ratio = Par.SampleAspectRatio = sar;
 
     protected override void Encode(Frame f)
     {
@@ -383,7 +438,7 @@ internal sealed class CEncoder : Encoder
         (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, FrameQuality ?? _c.global_quality);
         if (_audio) { a.sample_rate = f.SampleRate; a.ch_layout.CopyFrom(_c.ch_layout); }
         a.Source = f;
-        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length });
+        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length, Name = s.Name });
         (a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location) = ((int)f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
         a.Planes(f.PlaneCount);
         for (int i = 0; i < f.PlaneCount; i++)
@@ -495,7 +550,11 @@ internal sealed class CEncoder : Encoder
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
             c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Select(static l => l.Value).Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
-            { FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0 });
+            {
+                FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0,
+                ColorRanges = c.color_ranges switch { 1 => [ColorRange.Mpeg], 2 => [ColorRange.Jpeg], 3 => [ColorRange.Mpeg, ColorRange.Jpeg], _ => null }, // both still exclude an unknown one
+                AlphaModes = c.alpha_modes is 1 or 2 ? [(int)c.alpha_modes] : null,
+            });
     }
 
     private static List<int> List(PS32 p, int end)

@@ -16,11 +16,9 @@ public sealed class FilterGraph : IDisposable
     private int _autoCount;
     internal IReadOnlyList<Filter> Filters => _filters;
 
-    /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
-    public string ScaleOptions { get; set; } = "flags=bicubic";
+    /// <summary>Options for scale filters that do not set them (e.g. "sws_flags=bilinear").</summary>
+    public string ScaleOptions { get; set; } = "";
     public string ResampleOptions { get; set; } = "";
-    /// <summary>The stereo downmix matrix in the side data of the input, for the conversions of its layout.</summary>
-    public double[]? DownmixMatrix { get; set; }
     /// <summary>avfilter_graph_set_auto_convert.</summary>
     public bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;
@@ -323,28 +321,40 @@ public sealed class FilterGraph : IDisposable
         var pending = new List<Filter>(_filters);
         while (pending.Count > 0)
         {
-            var ready = pending.FindAll(static f => f.FormatsReady);
-            if (ready.Count == 0) throw SharpFFException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
-            foreach (var f in ready) Query(f);
+            // in graph order: a filter that looks at what its input offers sees what the filters before it offered in the same round
+            var ready = new List<Filter>();
+            foreach (var f in pending)
+            {
+                if (f.KnownInputFormats is { } known && f.Inputs[0]!.Out.Formats is not null) f.Inputs[0]!.In.Formats ??= ValueSet<int>.Of(known);
+                if (!f.FormatsReady) continue;
+                Query(f);
+                ready.Add(f);
+            }
             pending.RemoveAll(ready.Contains);
-            MergeLinks(pending);
+            if (!MergeLinks(pending) && ready.Count == 0) throw SharpFFException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
         }
     }
 
-    /// <summary>Merges link by link in filter order, inserting converters where the lists have nothing in common.</summary>
-    private void MergeLinks(List<Filter> pending)
+    /// <summary>Merges link by link in filter order, inserting converters where the lists have nothing in common. True if a list of a pending filter was merged.</summary>
+    private bool MergeLinks(List<Filter> pending)
     {
-        while (MergeUntilConversion(pending)) { }
+        bool early = false;
+        while (MergeUntilConversion(pending, ref early)) { }
+        return early;
     }
 
     /// <summary>As in C, everything starts again after an insertion: what the converters do not convert is merged then.</summary>
-    private bool MergeUntilConversion(List<Filter> pending)
+    private bool MergeUntilConversion(List<Filter> pending, ref bool early)
     {
         foreach (var f in _filters)
             foreach (var input in f.Inputs)
             {
                 var l = input!;
-                if (pending.Count > 0 && (pending.Contains(l.Src) || pending.Contains(l.Dst))) continue;
+                if (pending.Count > 0 && (pending.Contains(l.Src) || pending.Contains(l.Dst)))
+                {
+                    if (l.Out.Formats is { } offered && l.In.Formats is { } taken && offered.Root != taken.Root && FormatLists.CanMergePixelFormats(offered, taken)) early |= ValueSet<int>.Merge(offered, taken);
+                    continue;
+                }
                 bool formats = TryMergeFormats(l, false), alpha = TryMergeAlpha(l, false);
                 if (formats && alpha)
                 {
@@ -361,11 +371,7 @@ public sealed class FilterGraph : IDisposable
     /// <summary>avfilter_insert_filter with the merging of the lists that the converter is for.</summary>
     private Filter Insert(Link l, string name, string options)
     {
-        if (l.Type == MediaType.Audio)
-        {
-            ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
-            ValueSet<int>.MergeOpen(l.Out.SampleRates!, l.In.SampleRates!);
-        }
+        if (l.Type == MediaType.Audio) ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
         if (!AutoConvert) throw Impossible(l);
         var conv = Create(name, options, $"auto_{name}_{_autoCount++}");
         var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
@@ -538,7 +544,7 @@ public sealed class FilterGraph : IDisposable
             ConfigureLinks(l.Src);
             if (l.Src.Inputs.Length > 0 && l.Src.Inputs[0] is { } i)
             {
-                (l.TimeBase, l.FrameRate) = (i.TimeBase, i.FrameRate);
+                (l.TimeBase, l.FrameRate, l.SideData) = (i.TimeBase, i.FrameRate, i.SideData);
                 if (l.Type == MediaType.Video && i.Type == MediaType.Video) (l.Width, l.Height, l.Sar) = (i.Width, i.Height, i.Sar);
             }
             if (l.Type == MediaType.Audio && l.Src.Inputs.Length > 0) l.TimeBase = l.Src.Inputs[0]!.TimeBase;

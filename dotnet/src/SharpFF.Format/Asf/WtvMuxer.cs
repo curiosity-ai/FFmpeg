@@ -111,7 +111,7 @@ public sealed class WtvMuxer : Muxer
     {
         var par = st.Par;
         bool video = par.CodecType == MediaType.Video;
-        if (!video && par.CodecType != MediaType.Audio) throw SharpFFException.InvalidArgument($"unknown codec_type ({par.CodecType})");
+        if (!video && par.CodecType != MediaType.Audio) throw new SharpFFException(ErrorCode.Failed, $"unknown codec_type ({par.CodecType})");
         Guid? subtype = null;
         if (video) subtype = par.CodecId == CodecId.Mpeg2video ? Wtv.Mpeg2Video : null;
         else foreach (var (id, g) in RiffTags.AudioGuids) if (id == par.CodecId) { subtype = new(g); break; }
@@ -133,7 +133,7 @@ public sealed class WtvMuxer : Muxer
         else
         {
             uint tag = RiffTags.GetTag(video ? RiffTags.Video : RiffTags.Audio, par.CodecId);
-            if (tag == 0) throw SharpFFException.InvalidArgument($"unsupported codec_id ({CodecDescriptors.GetName(par.CodecId)})");
+            if (tag == 0) throw new SharpFFException(ErrorCode.Failed, $"unsupported codec_id ({CodecDescriptors.GetName(par.CodecId)})");
             IO.WriteU32LE(tag);
             IO.Write(Wtv.SubtypeBase);
         }
@@ -289,7 +289,7 @@ public sealed class WtvMuxer : Muxer
         long length = IO.Position - start;
         var (depth, bits) = length <= small ? (0, Wtv.SectorBits) : length <= perSector * small ? (1, Wtv.SectorBits) : length <= perSector * big ? (1, Wtv.BigSectorBits)
             : length <= perSector * perSector * small ? (2, Wtv.SectorBits) : length <= perSector * perSector * big ? (2, Wtv.BigSectorBits)
-            : throw SharpFFException.InvalidArgument($"unsupported file allocation table depth ({length} bytes)");
+            : throw new SharpFFException(ErrorCode.Failed, $"unsupported file allocation table depth ({length} bytes)");
         int sectors = (int)(length >> bits) + 1;
         IO.Fill(0, (1 << bits) - length % (1 << bits));
         uint first = (uint)(start >> Wtv.SectorBits);
@@ -323,7 +323,7 @@ public sealed class WtvMuxer : Muxer
 
     private void WriteAttributes()
     {
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         FormatUtil.Convert(Metadata, AsfCommon.MetadataConv, true);
         foreach (var (k, v) in Metadata)
         {
@@ -383,13 +383,14 @@ public sealed class WtvMuxer : Muxer
         long sector = IO.Position;
         int root = WriteRoot(sector);
         long end = IO.Position;
-        IO.Seek(0x30);
+        // as in C, the values land at the end when the output cannot seek
+        IO.TrySeek(0x30);
         IO.WriteU32LE((uint)root);
-        IO.Seek(0x38);
+        IO.TrySeek(IO.Position + 4);
         IO.WriteU32LE((uint)(sector >> Wtv.SectorBits));
-        IO.Seek(0x5c);
+        IO.TrySeek(0x5c);
         IO.WriteU32LE((uint)(end >> Wtv.SectorBits));
-        IO.Seek(end);
+        if (IO.CanSeek) IO.Seek(end);
     }
 
     public override void Dispose()

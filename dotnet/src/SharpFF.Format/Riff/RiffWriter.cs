@@ -27,13 +27,12 @@ public static class RiffWriter
         return io.Position;
     }
 
-    /// <summary>ff_end_tag: pads to even size and patches the chunk size (when seekable).</summary>
+    /// <summary>ff_end_tag: pads to even size and patches the chunk size (if it can still be reached).</summary>
     public static void EndTag(IOWriter io, long start)
     {
         long pos = io.Position;
         if ((pos & 1) != 0) io.WriteByte(0);
-        if (!io.CanSeek) return;
-        io.Seek(start - 4);
+        if (!io.TrySeek(start - 4)) return;
         io.WriteU32LE((uint)(pos - start));
         io.Seek(pos + (pos & 1));
     }
@@ -43,7 +42,7 @@ public static class RiffWriter
     {
         var id = par.CodecId;
         int ch = par.ChannelLayout.Channels;
-        if (par.CodecTag is 0 or > 0xFFFF) throw SharpFFException.NotSupported($"Codec {CodecDescriptors.GetName(id)} not supported in WAVE format");
+        if (par.CodecTag is 0 or > 0xFFFF) throw new SharpFFException(ErrorCode.Failed, $"Codec {CodecDescriptors.GetName(id)} not supported in WAVE format");
         if (id == CodecId.Adpcm_swf && par.BlockAlign == 0)
             throw SharpFFException.InvalidArgument($"{CodecDescriptors.GetName(id)} can only be written to WAVE with a constant frame size");
         long start = io.Position;

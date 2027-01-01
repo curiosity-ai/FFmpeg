@@ -759,7 +759,7 @@ public sealed class SelectiveColorFilter : VideoFilter
     {
         byte[] d;
         try { d = File.ReadAllBytes(file); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SharpFFException(ErrorCode.IO, e.Message); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(file, e, file, ErrorCode.NoDevice); }
         int p = 0;
         short Next()
         {
@@ -855,13 +855,17 @@ public sealed class ColorMapFilter : SyncFilter
 
     protected override void OnEvent()
     {
-        var f = Sync.Take(0)!;
+        var f = Sync.Take(0)!; // may be shared with a later event
         _weighted = Options.I("kernel") == 1;
         Import(Sync.Peek(1)!, _source, false);
         Import(Sync.Peek(2)!, _given, true);
         if (_changed) Build();
         _changed = false;
-        if (Enabled) Apply(f);
+        if (Enabled)
+        {
+            MakeWritable(f);
+            Apply(f);
+        }
         f.Pts = SyncPts;
         Send(0, f);
     }

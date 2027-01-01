@@ -133,10 +133,11 @@ internal sealed class Vp8Codec : VpxCodec
         return null;
     }
 
-    public override void SetTemporalLayer(int layer)
+    public override string? SetTemporalLayer(int layer)
     {
-        if (layer < 0 || layer >= _config.TsNumberLayers) throw SharpFFException.InvalidArgument($"Failed to set VP8E_SET_TEMPORAL_LAYER_ID codec control: no temporal layer {layer}");
+        if (layer < 0 || layer >= _config.TsNumberLayers) return $"no temporal layer {layer}";
         _encoder.TemporalLayerId = layer;
+        return null;
     }
 
     public override bool SetRoiMap(ReadOnlySpan<byte> map, int rows, int cols, ReadOnlySpan<int> deltaQ) => _encoder.SetRoiMap(map, rows, cols, deltaQ);

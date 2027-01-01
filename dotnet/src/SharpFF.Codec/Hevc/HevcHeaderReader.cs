@@ -13,7 +13,7 @@ internal static class HevcStreamInfo
         (par.Width, par.Height) = (sps.DisplayWidth, sps.DisplayHeight);
         par.VideoDelay = sps.TemporalLayer[sps.MaxSubLayers - 1].NumReorderPics;
         (par.Profile, par.Level) = (sps.ProfileIdc, sps.LevelIdc);
-        par.SampleAspectRatio = sps.Sar;
+        par.SampleAspectRatio = LosslessVideo.Ffv1Decoder.CheckSar(par.Width, par.Height, sps.Sar) ? sps.Sar : new(0, 1);
         par.ColorRange = sps.VideoSignalTypePresent && sps.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg;
         (par.ColorPrimaries, par.ColorTransfer, par.ColorSpace) =
             sps.ColourDescriptionPresent ? (sps.ColourPrimaries, sps.Transfer, sps.Matrix) : (2, 2, 2);
@@ -74,6 +74,7 @@ internal sealed class HevcHeaderReader : HeaderReader
     public HevcHeaderReader(CodecParameters par, CodecOptions options) : base(par, options)
     {
         Par.PixelFormat = PixelFormat.None;
+        _ps.IgnoreCrop = options.IgnoreCrop;
         if (Par.ExtraData.Length == 0) return;
         if (!HevcParseUtil.DecodeExtradata(Par.ExtraData, _ps, _sei, ref _isNalff, ref _nalLengthSize, false)) throw SharpFFException.InvalidData("Invalid extradata");
         if (Array.Find(_ps.Sps, static s => s is not null) is { } sps) HevcStreamInfo.Export(Par, sps);

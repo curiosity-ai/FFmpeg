@@ -87,7 +87,7 @@ internal sealed class GxfMuxer : Muxer
                         (t.Type, _flags, info) = (6, _flags | 0x2000, 'E');
                         break;
                     case CodecId.Dvvideo: (t.Type, _flags, info) = (5, _flags | 0x1000, 'D'); break;
-                    default: throw Arg("video codec not supported");
+                    default: throw new SharpFFException(ErrorCode.Failed, "video codec not supported");
                 }
             }
             t.MediaInfo = info << 8 | '0' + count[info]++;
@@ -366,7 +366,8 @@ internal sealed class GxfMuxer : Muxer
     public override void WriteTrailer()
     {
         End(Begin(GxfPacket.Eos));
-        long end = _size = IO.Position;
+        long end = IO.Position;
+        _size = end < 262144 ? 0 : end; // avio_size() does not see a file that is still in the output buffer
         IO.Seek(0);
         WriteMap();
         WriteFlt();

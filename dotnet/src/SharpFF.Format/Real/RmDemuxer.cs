@@ -39,7 +39,7 @@ public abstract class RealDemuxer : Demuxer
 
     private void ReadExtraData(CodecParameters par, uint size)
     {
-        if (size >= 1 << 24) throw SharpFFException.InvalidData($"extradata size {size} too large");
+        if (size >= 1 << 24) throw new SharpFFException(ErrorCode.Failed, $"extradata size {size} too large");
         IO.ReadExtraData(par, (int)size);
     }
 
@@ -128,13 +128,13 @@ public abstract class RealDemuxer : Demuxer
                 ast.AudioFrameSize = par.BlockAlign;
                 if (par.CodecId == CodecId.Sipr)
                 {
-                    if (flavor > 3) throw SharpFFException.InvalidData($"bad SIPR file flavor {flavor}");
+                    if (flavor > 3) throw new SharpFFException(ErrorCode.Failed, $"bad SIPR file flavor {flavor}");
                     par.BlockAlign = Rm.SiprSubPacketSize[flavor];
                     st.NeedParsing = ParseMode.FullRaw;
                 }
                 else
                 {
-                    if (ast.SubPacketSize <= 0) throw SharpFFException.InvalidData("sub_packet_size is invalid");
+                    if (ast.SubPacketSize <= 0) throw new SharpFFException(ErrorCode.Failed, "sub_packet_size is invalid");
                     par.BlockAlign = ast.SubPacketSize;
                 }
                 ReadExtraData(par, length);
@@ -165,8 +165,8 @@ public abstract class RealDemuxer : Demuxer
         {
             long size = (long)ast.AudioFrameSize * h;
             if (par.BlockAlign <= 0 || size > int.MaxValue || size < par.BlockAlign) throw SharpFFException.InvalidData("invalid audio block size");
-            // a block that is larger than the file can never be completed, so it needs no buffer
-            ast.Buf = IO.Length >= 0 && size > IO.Length + (1 << 16) ? [] : new byte[size];
+            // a damaged header can ask for 2 GiB; a block that is much larger than the file is never completed
+            ast.Buf = IO.Length >= 0 && size > IO.Length + (1 << 26) ? [] : new byte[size];
         }
         if (readAll)
         {
@@ -200,7 +200,11 @@ public abstract class RealDemuxer : Demuxer
         st.SetTimeBase(1, 1000);
         long pos = IO.Position;
         uint v = IO.ReadU32BE();
-        if (v == 0x2E7261FD) ReadAudioInfo(st, false);
+        if (v == 0x2E7261FD)
+        {
+            try { ReadAudioInfo(st, false); }
+            catch (SharpFFException e) when (e.Code != ErrorCode.Failed) { throw new SharpFFException(ErrorCode.Failed, e.Message, e); } // C: return -1
+        }
         else if (v == 0x4C53443A) // LSD:
         {
             IO.Skip(-4);
@@ -259,7 +263,6 @@ public abstract class RealDemuxer : Demuxer
         int count = IO.ReadU16BE();
         for (int i = 0; i < count; i++)
         {
-            if (IO.Eof) throw SharpFFException.InvalidData("truncated stream header");
             var st2 = st;
             if (i > 0)
             {
@@ -518,7 +521,7 @@ public sealed class RmDemuxer : RealDemuxer
         IO.ReadU32BE();
         int head = ver == 0 ? 18 : 30;
         if (dataOffset == 0) dataOffset = (uint)(IO.Position - head);
-        if (index == 0 || !IO.CanSeek || (long)index < 0) return;
+        if (index == 0 || !IO.CanSeek || (FormatFlags & FormatFlags.IgnoreIndex) != 0 || (long)index < 0) return;
         IO.Seek((long)index);
         ReadIndex();
         IO.Seek((long)dataOffset + head);
@@ -628,7 +631,7 @@ public sealed class RmDemuxer : RealDemuxer
                 if ((flags & 2) != 0 && (seq & 0x7F) == 1) AddIndexEntry(st, pos, timestamp, 0, 0, IndexFlags.Keyframe);
                 if (res != Parsed.Packet) continue;
             }
-            if (!st.Discard) return true;
+            if (!st.Discard && (st.DiscardLevel < 32 || (flags & 2) != 0)) return true;
             pkt.Unref();
         }
     }

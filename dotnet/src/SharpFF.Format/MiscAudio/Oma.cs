@@ -33,11 +33,11 @@ internal sealed class OmaDemuxer : PcmDemuxerBase
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata, "ea3"u8, true);
+        var extra = Id3.ReadV2(IO, Metadata, "ea3"u8, true, LegacyId3);
         Id3.Apply(new Id3.Extra { }, this, NewStream);
         foreach (var c in extra.Chapters) Id3.Apply(new Id3.Extra { Chapters = { c } }, this, NewStream);
         var h = new byte[HeaderSize];
-        if (IO.ReadExact(h) < HeaderSize) throw SharpFFException.InvalidData("truncated EA3 header");
+        if (IO.ReadExact(h) < HeaderSize) throw new SharpFFException(ErrorCode.Failed, "truncated EA3 header");
         if (!h.AsSpan().StartsWith("EA3"u8) || h[4] != 0 || h[5] != HeaderSize) throw SharpFFException.InvalidData("Couldn't find the EA3 header !");
         DataOffset = IO.Position;
         short eid = BinaryPrimitives.ReadInt16BigEndian(h.AsSpan(6));
@@ -158,20 +158,20 @@ internal sealed class OmaDemuxer : PcmDemuxerBase
                 found = data;
                 break;
             }
-        if (found is null) throw SharpFFException.InvalidData("No encryption header found");
+        if (found is null) throw new SharpFFException(ErrorCode.Failed, "No encryption header found");
         ReadOnlySpan<byte> g = found;
-        if (g.Length < 64) throw SharpFFException.InvalidData($"Invalid GEOB data size: {g.Length}");
+        if (g.Length < 64) throw new SharpFFException(ErrorCode.Failed, $"Invalid GEOB data size: {g.Length}");
         _kSize = BinaryPrimitives.ReadUInt16BigEndian(g[2..]);
         _eSize = BinaryPrimitives.ReadUInt16BigEndian(g[4..]);
         _iSize = BinaryPrimitives.ReadUInt16BigEndian(g[6..]);
-        if (!g[EncHeaderSize..].StartsWith("KEYRING     "u8)) throw SharpFFException.InvalidData("Invalid encryption header");
-        if (EncHeaderSize + _kSize + _eSize + _iSize + 8 > g.Length) throw SharpFFException.InvalidData("Too little GEOB data");
+        if (!g[EncHeaderSize..].StartsWith("KEYRING     "u8)) throw new SharpFFException(ErrorCode.Failed, "Invalid encryption header");
+        if (EncHeaderSize + _kSize + _eSize + _iSize + 8 > g.Length) throw new SharpFFException(ErrorCode.Failed, "Too little GEOB data");
         header.AsSpan(0x58, 8).CopyTo(_iv);
         if (Options.TryGetValue("cryptokey", out var hex))
         {
             byte[] key;
             try { key = Convert.FromHexString(hex); }
-            catch (FormatException) { throw SharpFFException.InvalidArgument("invalid cryptokey"); }
+            catch (FormatException) { throw new SharpFFException(ErrorCode.Failed, "invalid cryptokey"); }
             SetKey(_r, key);
             SetKey(_n, key);
         }
@@ -188,7 +188,7 @@ internal sealed class OmaDemuxer : PcmDemuxerBase
                 SetKey(_n, b);
                 if (ProbeR(g) || ProbeN(g)) break;
             }
-            if (i >= leaf.Length) throw SharpFFException.InvalidData("Invalid key");
+            if (i >= leaf.Length) throw new SharpFFException(ErrorCode.Failed, "Invalid key");
         }
         new Des(_m).Crypt(_e, g.Slice(EncHeaderSize + 40, 8), 1, null, false);
         _des = new Des(_e);
@@ -249,6 +249,9 @@ internal sealed class OmaDemuxer : PcmDemuxerBase
 
 internal sealed class OmaMuxer : Muxer
 {
+    private static readonly Riff.CodecTag[] s_tags = [new(CodecId.Atrac3, 0), new(CodecId.Atrac3p, 1), new(CodecId.Aac, 2), new(CodecId.Mp3, 3), new(CodecId.Pcm_s16be, 4), new(CodecId.Atrac3pal, 33), new(CodecId.Atrac3al, 34)];
+    internal override Riff.CodecTag[][] TagTables => [s_tags];
+
     public override void WriteHeader()
     {
         var par = Streams[0].Par;
@@ -262,6 +265,7 @@ internal sealed class OmaMuxer : Muxer
         "EA3"u8.CopyTo(h);
         h[5] = OmaDemuxer.HeaderSize;
         h[6] = h[7] = 0xFF;
+        IO.Write(h[..32]);
         uint p;
         if (par.CodecId == CodecId.Atrac3)
         {
@@ -273,7 +277,7 @@ internal sealed class OmaMuxer : Muxer
         else if (par.CodecId == CodecId.Atrac3p) p = 1u << 24 | (uint)index << 13 | (uint)par.ChannelLayout.Channels << 10 | (uint)(par.BlockAlign / 8 - 1);
         else throw SharpFFException.InvalidArgument("unsupported codec for write");
         BinaryPrimitives.WriteUInt32BigEndian(h[32..], p);
-        IO.Write(h);
+        IO.Write(h[32..]);
     }
 
     public override void WritePacket(Packet pkt) => IO.Write(pkt.Data);

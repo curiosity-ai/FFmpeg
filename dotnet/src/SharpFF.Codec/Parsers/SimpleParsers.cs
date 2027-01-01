@@ -78,6 +78,7 @@ namespace SharpFF.Codec.Parsers
             frame = _combiner.Combine(input, end, out int consumed);
             if (frame.IsEmpty) return consumed;
             Describe();
+            if (input.IsEmpty) return consumed; // the cut off frame at the end does not count
             _total += frame.Length;
             Par!.BitRate = _total / ++_blocks * 8 * 50;
             return consumed;
@@ -93,7 +94,7 @@ namespace SharpFF.Codec.Parsers
     internal sealed class CavsParser : Parser
     {
         private readonly FrameCombiner _combiner = new();
-        private uint _state = uint.MaxValue;
+        private uint _state;
         private bool _found;
 
         public CavsParser() => PictureType = PictureType.None;

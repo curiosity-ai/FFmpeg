@@ -14,6 +14,14 @@ internal struct Vp9ColorConfig
 
     public static Vp9ColorConfig Read(ref BitReader b, int profile)
     {
+        var h = Read(ref b, profile, out string? error);
+        return error is null ? h : throw SharpFFException.InvalidData(error);
+    }
+
+    /// <summary>Also gives the values of formats that are not supported.</summary>
+    public static Vp9ColorConfig Read(ref BitReader b, int profile, out string? error)
+    {
+        error = null;
         Vp9ColorConfig h = default;
         int bits = profile <= 1 ? 0 : 1 + (int)b.Read(1);
         h.Bpp = 8 + 2 * bits;
@@ -23,8 +31,8 @@ internal struct Vp9ColorConfig
             h.SsH = h.SsV = 0;
             h.ColorRange = 2;
             h.Format = bits == 0 ? PixelFormat.Gbrp : bits == 1 ? PixelFormat.Gbrp10le : PixelFormat.Gbrp12le;
-            if ((profile & 1) == 0) throw SharpFFException.InvalidData($"RGB not supported in profile {profile}");
-            if (b.ReadBit()) throw SharpFFException.InvalidData("Reserved bit set in RGB");
+            if ((profile & 1) == 0) error = $"RGB not supported in profile {profile}";
+            else if (b.ReadBit()) error = "Reserved bit set in RGB";
             return h;
         }
         h.ColorRange = b.ReadBit() ? 2 : 1;
@@ -32,8 +40,8 @@ internal struct Vp9ColorConfig
         {
             h.SsH = (int)b.Read(1);
             h.SsV = (int)b.Read(1);
-            if ((h.SsH & h.SsV) != 0) throw SharpFFException.InvalidData($"YUV 4:2:0 not supported in profile {profile}");
-            if (b.ReadBit()) throw SharpFFException.InvalidData($"Profile {profile} color details reserved bit set");
+            if ((h.SsH & h.SsV) != 0) error = $"YUV 4:2:0 not supported in profile {profile}";
+            else if (b.ReadBit()) error = $"Profile {profile} color details reserved bit set";
         }
         else h.SsH = h.SsV = 1;
         h.Format = (bits, h.SsH, h.SsV) switch

@@ -40,6 +40,26 @@ public static class CScan
 
     /// <summary>strtoll with saturation; used is 0 when there is no number.</summary>
     public static long Strtol(ReadOnlySpan<byte> s, int radix, out int used) => (long)Integer(s, radix, int.MaxValue, false, out used);
+    /// <summary>strtol with base 0: decimal, 0x hexadecimal or 0 octal.</summary>
+    public static long Strtol(ReadOnlySpan<char> s, out int used)
+    {
+        int p = 0;
+        used = 0;
+        while (p < s.Length && s[p] is ' ' or (>= '\t' and <= '\r')) p++;
+        bool negative = p < s.Length && s[p] == '-';
+        if (p < s.Length && s[p] is '+' or '-') p++;
+        uint radix = 10;
+        if (p < s.Length && s[p] == '0')
+        {
+            radix = 8;
+            if (p + 2 < s.Length && s[p + 1] is 'x' or 'X' && char.IsAsciiHexDigit(s[p + 2])) (radix, p) = (16, p + 2);
+        }
+        ulong v = 0, limit = negative ? 1UL << 63 : long.MaxValue;
+        for (; p < s.Length && char.IsAsciiHexDigit(s[p]) && (uint)(s[p] <= '9' ? s[p] - '0' : (s[p] | 0x20) - 'a' + 10) is var d && d < radix; used = ++p)
+            v = v > (limit - d) / radix ? limit : v * radix + d;
+        return negative ? -(long)v : (long)v;
+    }
+
     public static long Strtol(ReadOnlySpan<byte> s, int radix = 10) => Strtol(s, radix, out _);
 
     private static ulong Integer(ReadOnlySpan<byte> s, int radix, int width, bool unsigned, out int used)

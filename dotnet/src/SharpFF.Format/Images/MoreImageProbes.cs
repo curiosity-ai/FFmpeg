@@ -101,15 +101,14 @@ internal static class MoreImageProbes
     }
 
     /// <summary>img2_alias_pix.c.</summary>
-    private static int AliasPix(ReadOnlySpan<byte> d)
+    internal static int AliasPix(ReadOnlySpan<byte> d)
     {
         int width = BE16(d, 0), height = BE16(d, 2), bpp = BE16(d, 8);
         if (width == 0 || height == 0 || bpp is not (8 or 24)) return 0;
         for (int y = 0, p = 10; y < 2 && y < height; y++)
             for (int x = 0; x < width;)
             {
-                if (p >= d.Length) return Max / 8;
-                int count = d[p++];
+                int count = p < d.Length ? d[p++] : 0; // C checks for the end only after this, which finds the zeros of the padding there
                 if (count == 0 || x + count > width) return 0;
                 p += bpp / 8;
                 x += count;
@@ -118,6 +117,6 @@ internal static class MoreImageProbes
     }
 
     /// <summary>img2_brender_pix.c.</summary>
-    private static int BrenderPix(ReadOnlySpan<byte> d) =>
+    internal static int BrenderPix(ReadOnlySpan<byte> d) =>
         d.StartsWith("\0\0\0\u0012\0\0\0\u0008\0\0\0\u0002\0\0\0\u0002"u8) && BE(d, 16) is (3 or 0x3d) ? Max - 10 : 0;
 }

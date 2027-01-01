@@ -71,7 +71,7 @@ internal abstract partial class CLib
         if ((c.FF.caps_internal & 256) == 0) // FF_CODEC_CAP_SETS_FRAME_PROPS
         {
             var p = c.@internal.last_pkt_props;
-            (f.pts, f.duration) = (p.pts, p.duration);
+            (f.pts, f.duration, f.PacketPosition, f.PacketSize) = (p.pts, p.duration, p.pos, p.size);
             if ((p.flags & 4) != 0) f.flags |= 4;
         }
         f.Trim ??= c.@internal.Trim;
@@ -84,6 +84,7 @@ internal abstract partial class CLib
         if (f.color_trc == 2) f.color_trc = c.color_trc;
         if (f.colorspace == 2) f.colorspace = c.colorspace;
         if (f.color_range == 0) f.color_range = c.color_range;
+        if (f.alpha_mode == 0) f.alpha_mode = c.alpha_mode;
         if (f.chroma_location == 0) f.chroma_location = c.chroma_sample_location;
         if (c.codec_type == 0)
         {
@@ -394,8 +395,8 @@ internal abstract partial class CLib
     public static PU8 av_packet_new_side_data(AVPacket p, int type, ulong size)
     {
         var d = new byte[size];
-        (p.Side ??= []).RemoveAll(s => s.Type == type);
-        p.Side.Add(new(type, d));
+        int i = (p.Side ??= []).FindIndex(s => s.Type == type);
+        if (i >= 0) p.Side[i] = new(type, d); else p.Side.Add(new(type, d));
         return new(d);
     }
     public static int av_packet_add_side_data(AVPacket p, int type, PU8 d, ulong size)

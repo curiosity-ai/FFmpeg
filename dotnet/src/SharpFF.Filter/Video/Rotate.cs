@@ -23,6 +23,7 @@ public sealed class RotateFilter : Filter
     private readonly double[] _v = new double[12];
     private uint? _fill;
     private bool _bilinear;
+    private int _planes;
     private Expr _angle = null!;
     private DrawContext _draw = null!;
     private DrawContext.Color? _color;
@@ -57,14 +58,21 @@ public sealed class RotateFilter : Filter
         _v[0] = _v[1] = In.Width;
         _v[2] = _v[3] = In.Height;
         (_v[8], _v[9]) = (1 << In.Desc.Log2ChromaW, 1 << In.Desc.Log2ChromaH);
+        _planes = 0;
         _angle = Parse("angle");
         var width = Parse("out_w");
-        _v[4] = _v[5] = width.Eval(_v);
-        _v[6] = _v[7] = Size(Parse("out_h").Eval(_v));
-        _v[4] = _v[5] = Size(width.Eval(_v));
+        _v[4] = _v[5] = width.EvalAfresh(_v);
+        double h = Parse("out_h").Eval(_v);
+        if (!Valid(h)) return;
+        _v[6] = _v[7] = h;
+        double w = width.EvalAfresh(_v);
+        if (!Valid(w)) return;
+        _v[4] = _v[5] = w;
         (o.Width, o.Height) = (CMath.ToInt(_v[4] + 0.5), CMath.ToInt(_v[6] + 0.5));
+        _planes = _draw.Planes;
 
-        static double Size(double v) => double.IsFinite(v) && v > 0 ? v : throw SharpFFException.InvalidArgument($"rotate: non-positive or indefinite output size {v}");
+        // after its error message for a size that is infinite or not positive the C code goes on with the input size and draws only the background
+        static bool Valid(double v) => double.IsNaN(v) ? throw SharpFFException.InvalidArgument("rotate: the output size is not a number") : double.IsFinite(v) && v > 0;
     }
 
     /// <summary>Sine of a / 2^20, scaled by 2^16.</summary>
@@ -94,7 +102,7 @@ public sealed class RotateFilter : Filter
         int a = CMath.ToInt(angle * 65536 * 16), s = IntSin(a), c = IntSin((long)unchecked(a + IntPi / 2));
         if (_color is not null) _draw.Fill(d, _color, 0, 0, Out.Width, Out.Height);
         bool wide = In.Desc.Comp[0].Depth > 8;
-        for (int p = 0; p < _draw.Planes; p++)
+        for (int p = 0; p < _planes; p++)
         {
             int hs = _draw.HSub[p], vs = _draw.VSub[p], step = _draw.PixelStep[p];
             int ow = MathUtil.CeilRShift(Out.Width, hs), oh = MathUtil.CeilRShift(Out.Height, vs), iw = MathUtil.CeilRShift(In.Width, hs), ih = MathUtil.CeilRShift(In.Height, vs);

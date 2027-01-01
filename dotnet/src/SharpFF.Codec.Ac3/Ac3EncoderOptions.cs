@@ -22,7 +22,8 @@ internal sealed class Ac3EncoderOptions
     {
         bool hasCenter = (channelMode & 1) != 0 && channelMode != 1, hasSurround = (channelMode & 4) != 0;
         BitRate = o.TryGetValue("b", out var b) || o.TryGetValue("ab", out b) ? ParseSize(b) : 0;
-        Cutoff = Int("cutoff", 0, 0, int.MaxValue);
+        Cutoff = Int("cutoff", 0, int.MinValue, int.MaxValue);
+        if (Cutoff < 0) throw SharpFFException.InvalidArgument("invalid cutoff frequency");
         AudioServiceType = Int("audio_service_type", 0, 0, 8, "ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka");
         MixingLevel = Int("mixing_level", None, -1, 111);
         RoomType = Int("room_type", None, -1, 2, "notindicated", "large", "small");
@@ -36,7 +37,7 @@ internal sealed class Ac3EncoderOptions
         DolbySurroundExMode = Int("dsurex_mode", None, -1, 3, "notindicated", "off", "on", "dpliiz");
         DolbyHeadphoneMode = Int("dheadphone_mode", None, -1, 2, "notindicated", "off", "on");
         AdConverterType = Int("ad_conv_type", None, -1, 1, "standard", "hdcd");
-        StereoRematrixing = Int("stereo_rematrixing", 1, 0, 1, "false", "true") != 0;
+        StereoRematrixing = o.GetBool("stereo_rematrixing", 1) != 0;
         ChannelCoupling = o.TryGetValue("channel_coupling", out var cc) && cc == "auto" ? Auto : Int("channel_coupling", Auto, -1, 1);
         CplStart = o.TryGetValue("cpl_start_band", out var cs) && cs == "auto" ? Auto : Int("cpl_start_band", Auto, -1, 15);
 
@@ -92,17 +93,12 @@ internal sealed class Ac3EncoderOptions
             if (RoomType == None) RoomType = 0;
         }
 
-        int Int(string name, int def, int min, int max, params ReadOnlySpan<string> names)
-        {
-            if (!o.TryGetValue(name, out var s)) return def;
-            int v = names.IndexOf(s);
-            if (v < 0 && !int.TryParse(s, CultureInfo.InvariantCulture, out v) || v < min || v > max) throw SharpFFException.InvalidArgument($"invalid value '{s}' for {name}");
-            return v;
-        }
+        int Int(string name, int def, int min, int max, params ReadOnlySpan<string> names) => o.GetInt(name, def, min, max, names);
         double Level(string name, double def, double min, double max)
         {
             if (!o.TryGetValue(name, out var s)) return def;
-            if (!double.TryParse(s, CultureInfo.InvariantCulture, out double v) || !(v >= min && v <= max)) throw SharpFFException.InvalidArgument($"invalid value '{s}' for {name}");
+            double v = o.GetDouble(name, def);
+            if (!(v >= min && v <= max)) throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
             return v;
         }
     }

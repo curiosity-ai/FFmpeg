@@ -33,10 +33,11 @@ namespace SharpFF.Codec.Dca
         public DcaDecoder(CodecParameters par, CodecOptions options) : base(par, options)
         {
             (Core, _xll, _lbr) = (new(this), new(this), new(this));
-            CoreOnly = options.GetInt("core_only", 0) != 0;
-            CodedOrder = options.TryGetValue("channel_order", out var o) && o is "coded" or "1";
-            if (options.TryGetValue("downmix", out var s) && ChannelLayout.TryParse(s, out var l))
+            CoreOnly = options.GetBool("core_only", 0) != 0;
+            CodedOrder = options.GetInt("channel_order", 0, 0, 1, "default", "coded") != 0;
+            if (options.TryGetValue("downmix", out var s))
             {
+                if (!ChannelLayout.TryParse(s, out var l)) throw SharpFFException.InvalidArgument($"Unable to parse \"downmix\" option value \"{s}\"");
                 ulong mask = l.Mask;
                 RequestLayout = mask switch { 3 or 0x60000000 => LayoutStereo, 0x607 => Layout5Point0, 0x60f => Layout5Point1, _ => 0 };
                 BedOnly = mask == 0x63f;

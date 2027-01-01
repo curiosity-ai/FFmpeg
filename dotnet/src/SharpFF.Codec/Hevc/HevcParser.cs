@@ -14,7 +14,7 @@ internal sealed class HevcParser : Parser
     private byte[] _extradata = [];
     private bool _parsedExtradata, _isNalff, _frameStartFound;
     private int _nalLengthSize, _pocTid0;
-    private ulong _state = ulong.MaxValue;
+    private ulong _state;
 
     public HevcParser() => Par = new() { CodecType = MediaType.Video };
 
@@ -50,7 +50,7 @@ internal sealed class HevcParser : Parser
     public override void Reset()
     {
         _combiner.Reset();
-        _state = ulong.MaxValue;
+        _state = 0;
         _frameStartFound = false;
     }
 

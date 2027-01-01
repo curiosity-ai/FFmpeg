@@ -97,7 +97,7 @@ internal sealed class GxfDemuxer : Demuxer
         if (len < 8) return;
         uint perMap = IO.ReadU32LE(), count = Math.Min(IO.ReadU32LE(), 1000);
         len -= 8;
-        if (Streams.Count == 0 || len < 4 * count)
+        if ((FormatFlags & FormatFlags.IgnoreIndex) != 0 || Streams.Count == 0 || len < 4 * count)
         {
             IO.Skip(len);
             return;

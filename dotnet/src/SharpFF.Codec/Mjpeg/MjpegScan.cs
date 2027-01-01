@@ -1,4 +1,5 @@
 // Port of the scan decoding of libavcodec/mjpegdec.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using SharpFF.Codec.Dsp;
@@ -85,7 +86,7 @@ internal sealed partial class MjpegDecoder
         }
         if (_lossless)
         {
-            if (_ls) LsScan(); else if (_rgb) LosslessRgbScan(); else LosslessYuvScan();
+            if (_ls) LsScan(); else if (_rgb || Bayer) LosslessRgbScan(); else LosslessYuvScan();
         }
         else if (_progressive)
         {
@@ -239,6 +240,7 @@ internal sealed partial class MjpegDecoder
                     bool ok = bits.BitsLeft >= 0;
                     int mb = mbY * _mbWidth + mbX;
                     if (ok && _mxUseMask && (_mxMask[mb >> 3] << (mb & 7) & 0x80) == 0) { CopyMacroblock(mbX, mbY, cw, ch); continue; }
+                    int done = 0; // blocks of this macroblock
                     for (int i = 0; ok && i < _scanComponents; i++)
                     {
                         int c = _compIndex[i], plane = _plane[c], h = _hScan[i], v = _vScan[i], stride = _stride[plane];
@@ -256,19 +258,20 @@ internal sealed partial class MjpegDecoder
                                 {
                                     var dst = data[(stride * y * 8 + (x * 8 << shift) + (_interlaced && _bottomField ? stride >> 1 : 0))..];
                                     if (shift != 0) JpegIdct.Put(block, dst, stride, _bits);
-                                    else if (kind == 1 && _bits == 8) FillBlock(dst, stride, block[0]);
+                                    else if (kind == 1 && _bits == 8 && _idct == IdctKind.Simple) FillBlock(dst, stride, block[0]);
                                     else
                                     {
-                                        SimpleIdct.PutTransposed(block, dst, stride);
+                                        PutIdct(block, dst, stride);
                                         if (_bits < 8) ShiftBlock(dst, stride);
                                     }
                                 }
-                                if (kind == 1 && _bits == 8) block[0] = 0; else block.Clear(); // the IDCT works in place
+                                if (kind == 1 && _bits == 8 && _idct == IdctKind.Simple) block[0] = 0; else block.Clear(); // the IDCT works in place
+                                done++;
                             }
                     }
                     if (!ok)
                     {
-                        ClearRest(mbX, mbY, shift);
+                        ClearRest(mbX, mbY, done, shift);
                         throw SharpFFException.InvalidData($"error y={mbY} x={mbX}");
                     }
                 }
@@ -321,15 +324,18 @@ internal sealed partial class MjpegDecoder
     }
 
     /// <summary>Blanks what a damaged scan did not reach (C leaves what the buffer held before).</summary>
-    private void ClearRest(int mbX, int mbY, int shift)
+    private void ClearRest(int mbX, int mbY, int done, int shift)
     {
         for (int i = 0; i < _scanComponents; i++)
         {
-            int plane = _plane[_compIndex[i]], stride = _stride[plane], bh = 8 * _vScan[i], x0 = 8 * _hScan[i] * mbX << shift, n = _pic!.Stride(plane);
+            int plane = _plane[_compIndex[i]], stride = _stride[plane], h = _hScan[i], bh = 8 * _vScan[i], n = _pic!.Stride(plane);
+            int good = Math.Clamp(done, 0, h * _vScan[i]);
+            done -= good;
             var data = _pic.Data(plane);
             for (int y = mbY * bh; y < _mbHeight * bh; y++)
             {
-                int from = y < (mbY + 1) * bh ? Math.Min(x0, n) : 0, at = y * stride + from + (_interlaced && _bottomField ? stride >> 1 : 0);
+                int row = y - mbY * bh, blocks = row < bh ? h * mbX + Math.Clamp(good - (row >> 3) * h, 0, h) : 0;
+                int from = Math.Min(8 * blocks << shift, n), at = y * stride + from + (_interlaced && _bottomField ? stride >> 1 : 0);
                 if (at + n - from > data.Length) break;
                 data.Slice(at, n - from).Clear();
             }
@@ -542,7 +548,7 @@ internal sealed partial class MjpegDecoder
                     if (shift != 0) JpegIdct.Put(block, dst, stride, _bits);
                     else
                     {
-                        SimpleIdct.PutTransposed(block, dst, stride);
+                        PutIdct(block, dst, stride);
                         if (_bits < 8) ShiftBlock(dst, stride);
                     }
                 }

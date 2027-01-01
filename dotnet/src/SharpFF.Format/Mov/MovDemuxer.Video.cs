@@ -313,6 +313,8 @@ internal sealed partial class MovDemuxer
         if (Streams.Count < 1) return;
         var uuid = ReadSize(pb, 16);
         ReadOnlySpan<byte> isml = [0xa5, 0xd4, 0x0b, 0x30, 0xe8, 0x14, 0x11, 0xdd, 0xba, 0x2f, 0x08, 0x00, 0x20, 0x0c, 0x9a, 0x66];
+        ReadOnlySpan<byte> xmp = [0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac];
+        if (_exportXmp && uuid.AsSpan().SequenceEqual(xmp)) Meta.Set(Metadata, "xmp", Riff.RiffReader.CString(ReadSize(pb, atom.Size - 16)));
         if (!uuid.AsSpan().SequenceEqual(isml)) return;
         long len = atom.Size - 16;
         if (len < 4) throw SharpFFException.InvalidData("invalid manifest");

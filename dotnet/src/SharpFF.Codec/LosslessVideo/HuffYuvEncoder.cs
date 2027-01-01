@@ -42,13 +42,10 @@ public sealed class HuffYuvEncoder : Encoder
         (_hShift, _vShift) = (d.Log2ChromaW, d.Log2ChromaH);
         _mask = (1 << _bps) - 1;
         _vlcN = Math.Min(1 << _bps, MaxVlc);
-        _predictor = o.GetValueOrDefault("pred") switch
-        {
-            null or "left" or "0" => 0, "plane" or "1" => PredPlane, "median" or "2" => PredMedian,
-            var s => throw SharpFFException.InvalidArgument($"Unable to parse option value \"{s}\" for pred"),
-        };
-        _context = id != CodecId.Huffyuv && o.GetInt("context", 0) != 0;
-        _interlaced = o.GetValueOrDefault("flags")?.Contains("ilme") ?? false;
+        _predictor = o.GetInt("pred", 0, 0, 2, "left", "plane", "median");
+        o.GetBool("non_deterministic", 0); // the port always gives the output of one thread
+        _context = id != CodecId.Huffyuv && o.GetInt("context", 0, 0, 1) != 0;
+        _interlaced = (o.GetFlags("flags", 0, CPort.GenericOptions.Flags) & 1 << 29) != 0;
         switch (Par.PixelFormat)
         {
             case PixelFormat.Yuv420p or PixelFormat.Yuv422p:
@@ -279,6 +276,8 @@ public sealed class HuffYuvEncoder : Encoder
         {
             bool c = _chroma && p is 1 or 2;
             int w = c ? Par.Width >> _hShift : Par.Width, h = c ? Par.Height >> _vShift : Par.Height;
+            if (w == 0) continue;
+            if (h == 0) h = 1; // C writes the first row without looking at the height
             long need = (w / 2) * _bps / 2;
             if (_bps <= 8)
             {

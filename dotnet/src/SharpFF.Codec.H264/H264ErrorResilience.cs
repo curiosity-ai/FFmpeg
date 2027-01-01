@@ -21,6 +21,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     // the picture being concealed
     private H264Picture _cur = null!;
     private H264Picture? _last, _next;
+    private bool _errorOccurred;
     private int[] _mbType = [], _mv = [];
     private sbyte[] _ref = [];
     private int _w, _h, _stride, _bias, _mvStride;
@@ -34,6 +35,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
         if (_status.Length == 0) _status = new byte[h.MbStride * h.MbHeight + 1];
         Array.Fill(_status, (byte)(MbError | VpStart | MbEnd));
         _errorCount = 3 * MbNum;
+        _errorOccurred = false;
     }
 
     /// <summary>ff_er_add_slice.</summary>
@@ -50,7 +52,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
             mask &= ~(part | part << 3);
             _errorCount += start - end - 1;
         }
-        if ((status & MbError) != 0) _errorCount = int.MaxValue;
+        if ((status & MbError) != 0) (_errorCount, _errorOccurred) = (int.MaxValue, true);
         for (int i = startXy; i < endXy; i++) _status[i] &= (byte)mask;
         if (end == num) _errorCount = int.MaxValue;
         else _status[endXy] = (byte)(_status[endXy] & mask | status);
@@ -61,11 +63,13 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     public void FrameEnd(H264Slice sl, H264Picture cur, int structure, in H264Ref lastRef)
     {
         ClearMissing(cur, structure);
+        if (_errorOccurred) cur.F.HasDecodeErrors = true;
         if (cur.FieldPicture) return;
-        if (_errorCount == 0) return;
+        if (_errorCount == 0 || h.Concealment == 0) return;
         bool useLast = lastRef.Parent is not null && sl.RefCount[0] == 0;
         if (useLast) sl.RefList[0] = lastRef;
         _cur = cur;
+        cur.F.HasDecodeErrors = true;
         _last = Usable(sl.RefCount[0] != 0 || useLast ? sl.RefList[0].Parent : null);
         _next = Usable(sl.RefCount[1] != 0 ? sl.RefList[48].Parent : null);
         if (sl.WaitForReferences) sl.AwaitReferences(cur);
@@ -136,6 +140,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
         else GuessMv(sl);
 
         ConcealIntra();
+        if ((h.Concealment & 2) == 0) return;
         var p = _cur.F.Planes;
         Deblock(p[0].Buffer!.Array, p[0].Offset, _w * 2, _h * 2, p[0].Stride, 1);
         if (p.Length < 3) return;
@@ -207,6 +212,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     private bool IntraMoreLikely(int undamaged)
     {
         if (_last is null) return true;
+        if ((h.Concealment & 256) != 0) return false;
         if (undamaged < 5) return false;
         int skip = Math.Max(undamaged / 50, 1), likely = 0, j = 0;
         var cp = _cur.F.Planes[0];
@@ -276,7 +282,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
                     _ref[r] = _last.Tables.RefIndex[0][r];
                 }
             }
-        if (available <= Math.Max(_w, _h) / 2)
+        if ((h.Concealment & 1) == 0 || available <= Math.Max(_w, _h) / 2)
         {
             for (int y = 0; y < _h; y++)
                 for (int x = 0; x < _w; x++)

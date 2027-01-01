@@ -67,16 +67,21 @@ internal sealed class NsvDemuxer : Demuxer
         if (_nsvf) return;
         _nsvf = true;
         uint size = IO.ReadU32LE();
-        if (size < 28) throw Bad();
+        if (size < 28) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         IO.ReadU32LE();
         _duration = IO.ReadU32LE();
         int strings = (int)IO.ReadU32LE(), entries = (int)IO.ReadU32LE(), used = (int)IO.ReadU32LE();
-        if (IO.Eof) throw Bad();
-        if (strings > 0) ParseStrings(IO.ReadBytes((int)Math.Min(strings, IO.Remaining(strings))));
-        if (IO.Eof) throw Bad();
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
+        if (strings > 0)
+        {
+            var info = IO.ReadBytes((int)Math.Min(strings, IO.Remaining(strings)));
+            if (info.Length < strings) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
+            ParseStrings(info);
+        }
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         if (used > 0)
         {
-            if (IO.Remaining(4L * used) < 4L * used) throw Bad();
+            if (IO.Remaining(4L * used) / 4 < used - 1) throw Bad();
             _offsets = new uint[used];
             foreach (ref uint o in _offsets.AsSpan()) o = IO.ReadU32LE() + size;
             if (entries > used && IO.ReadU32LE() == Bytes.Tag("TOC2"))
@@ -86,7 +91,7 @@ internal sealed class NsvDemuxer : Demuxer
             }
         }
         IO.Seek(size);
-        if (IO.Eof) throw Bad();
+        if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         _state = State.HasReadNsvf;
     }
 
@@ -169,14 +174,18 @@ internal sealed class NsvDemuxer : Demuxer
     {
         for (int i = 0; i < MaxResyncTries; i++)
         {
-            if (!Resync()) throw Bad();
+            if (!Resync()) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
             if (_state == State.FoundNsvf) ParseFileHeader();
             if (_state != State.FoundNsvs) continue;
             ParseStreamHeader();
             break;
         }
-        if (Streams.Count < 1 || !ReadChunk(true)) throw Bad();
+        if (Streams.Count < 1) throw Bad();
+        if (!ReadChunk(true)) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
     }
+
+    /// <summary>av_get_packet fails: ReadHeader returns its error, and -1 for the other ends of the file.</summary>
+    private static bool Cut(bool first) => first ? throw new SharpFFException(ErrorCode.EndOfFile, "End of file") : false;
 
     private bool ReadChunk(bool first)
     {
@@ -205,7 +214,7 @@ internal sealed class NsvDemuxer : Demuxer
             if (video != 0 && _st[0] is { } v)
             {
                 var pkt = _ahead[0];
-                if (!IO.ReadPacket(pkt, video)) return false;
+                if (!IO.ReadPacket(pkt, video)) return Cut(first);
                 (pkt.StreamIndex, pkt.Dts) = (v.Index, _frameOffset[0]);
                 pkt.Flags |= key;
             }
@@ -225,7 +234,7 @@ internal sealed class NsvDemuxer : Demuxer
                     }
                 }
                 var pkt = _ahead[1];
-                if (audio != 0 && !IO.ReadPacket(pkt, audio)) return false;
+                if (audio != 0 && !IO.ReadPacket(pkt, audio)) return Cut(first);
                 pkt.StreamIndex = a.Index;
                 pkt.Flags |= key;
                 if (_state == State.HasReadNsvs && _st[0] is not null) pkt.Dts = (_frameOffset[0] - 1) * 1000L * _rate.Den + (long)_avsync * _rate.Num;

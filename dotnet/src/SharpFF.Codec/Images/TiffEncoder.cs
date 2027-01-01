@@ -17,7 +17,7 @@ internal sealed class TiffEncoder : Encoder
         PixelFormat.Gray, PixelFormat.Ya8, PixelFormat.Gray16le, PixelFormat.Ya16le, PixelFormat.Monob, PixelFormat.Monow, PixelFormat.Yuv420p,
         PixelFormat.Yuv422p, PixelFormat.Yuv440p, PixelFormat.Yuv444p, PixelFormat.Yuv410p, PixelFormat.Yuv411p];
 
-    private const int Raw = 1, LzwCompression = 5, Deflate = 32946, PackBits = 32773;
+    private const int Raw = 1, LzwCompression = 5, Deflate = 32946, AdobeDeflate = 8, PackBits = 32773;
     private const int WhiteIsZero = 0, BlackIsZero = 1, Rgb = 2, Palette = 3, YCbCr = 6;
     private const ushort TypeString = 2, TypeShort = 3, TypeLong = 4, TypeRational = 5, TypeUndefined = 7;
     private const int EntrySize = 12, HeaderReserve = 16384;
@@ -34,13 +34,9 @@ internal sealed class TiffEncoder : Encoder
     public TiffEncoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         Par.CodecId = CodecId.Tiff;
-        _dpi = o.GetInt("dpi", 72);
-        _compression = o.GetValueOrDefault("compression_algo") switch
-        {
-            null or "packbits" => PackBits, "raw" => Raw, "lzw" => LzwCompression, "deflate" => Deflate,
-            var s => int.TryParse(s, out int v) && v is PackBits or Raw or LzwCompression or Deflate ? v
-                : throw SharpFFException.InvalidArgument($"Unable to parse option value \"{s}\" for compression_algo"),
-        };
+        _dpi = o.GetInt("dpi", 72, 1, 65536);
+        _compression = o.GetInt("compression_algo", PackBits, Raw, Deflate, ("packbits", PackBits), ("raw", Raw), ("lzw", LzwCompression), ("deflate", Deflate));
+        if (_compression is not (PackBits or Raw or LzwCompression or Deflate or AdobeDeflate)) throw SharpFFException.InvalidArgument($"Unsupported compression method: {_compression}");
         _desc = PixelFormats.Get(par.PixelFormat);
         (_photometric, _alpha) = par.PixelFormat switch
         {
@@ -57,7 +53,7 @@ internal sealed class TiffEncoder : Encoder
         long bpp = _desc.BitsPerPixel;
         int w = par.Width, h = par.Height;
         // one strip for the dictionary methods, else about 8 KB each
-        long rows = _compression is Deflate or LzwCompression ? h : Math.Max(8192 / ((w * bpp >> 3) + 1), 1);
+        long rows = _compression is Deflate or AdobeDeflate or LzwCompression ? h : Math.Max(8192 / ((w * bpp >> 3) + 1), 1);
         _rowsPerStrip = (int)((rows - 1) / _subY + 1) * _subY;
         _rowBytes = checked((int)((((w - 1L) / _subX + 1) * bpp * _subX * _subY + 7) >> 3));
         if (h > (int.MaxValue - HeaderReserve) / (2L * _rowBytes + 4)) throw SharpFFException.InvalidArgument("TIFF picture too large");
@@ -67,7 +63,7 @@ internal sealed class TiffEncoder : Encoder
         if (_yuv) _line = new byte[_rowBytes];
         if (_compression == PackBits) _equal = new byte[ByteRuns.BitmapSize(_rowBytes)];
         else if (_compression == LzwCompression) _lzw = new(true);
-        else if (_compression == Deflate) _picture = new byte[checked(_rowBytes * _rowsPerStrip)];
+        else if (_compression is Deflate or AdobeDeflate) _picture = new byte[checked(_rowBytes * _rowsPerStrip)];
     }
 
     protected override void Encode(Frame f)
@@ -137,7 +133,7 @@ internal sealed class TiffEncoder : Encoder
     private void EncodeStrips(Frame f, Span<byte> dst)
     {
         int h = Par.Height;
-        if (_compression == Deflate)
+        if (_compression is Deflate or AdobeDeflate)
         {
             for (int y = 0, n = 0; y < h; y += _subY, n += _rowBytes) Row(f, y).CopyTo(_picture.AsSpan(n));
             int size = _rowBytes * ((h - 1) / _subY + 1);

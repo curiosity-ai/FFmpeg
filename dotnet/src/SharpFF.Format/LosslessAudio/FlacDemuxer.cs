@@ -18,33 +18,27 @@ public sealed class FlacDemuxer : Demuxer
     /// <summary>flac_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
     {
-        int id3 = Id3v2Size(b);
-        if (id3 > 0)
-        {
-            if (id3 + 21 > b.Length) return 0;
-            b = b[id3..];
-        }
-        if (b.Length < 21) return 0;
+        if (b.Length < 4) return 0;
         if ((b[0] << 8 | b[1] & 0xFE) == 0xFFF8)
         {
             if ((b[2] & 0xF0) == 0 || (b[2] & 0x0F) == 0x0F || (b[3] & 0xF0) >= 11 << 4 || (b[3] & 6) == 6 || (b[3] & 1) == 1) return 0;
             return 50 / 4 + 1;
         }
-        if (!b.StartsWith("fLaC"u8)) return 0;
+        if (b.Length < 21 || !b.StartsWith("fLaC"u8)) return 0;
         int minBlock = b[8] << 8 | b[9], maxBlock = b[10] << 8 | b[11], rate = (b[18] << 16 | b[19] << 8 | b[20]) >> 4;
         return (b[4] & 0x7F) == 0 && (b[5] << 16 | b[6] << 8 | b[7]) == Flac.StreamInfoSize && minBlock >= 16 && maxBlock >= minBlock && rate is > 0 and <= 655350 ? 100 : 50;
     }
 
-    /// <summary>Total size of an ID3v2 tag at the start of b, or 0.</summary>
-    internal static int Id3v2Size(ReadOnlySpan<byte> b)
-    {
-        if (b.Length < 10 || !b.StartsWith("ID3"u8) || b[3] == 0xFF || b[4] == 0xFF || ((b[6] | b[7] | b[8] | b[9]) & 0x80) != 0) return 0;
-        return (b[6] << 21 | b[7] << 14 | b[8] << 7 | b[9]) + ((b[5] & 0x10) != 0 ? 20 : 10);
-    }
-
     public override void ReadHeader()
     {
-        for (int n; (n = Id3v2Size(IO.Peek(10))) > 0;) IO.Skip(n);
+        var leading = new Dictionary<string, string>();
+        var extra = Id3.ReadV2(IO, leading);
+        ReadBlocks();
+        Id3.ApplyLeading(extra, leading, this, NewStream);
+    }
+
+    private void ReadBlocks()
+    {
         var st = NewStream();
         (st.Par.CodecType, st.Par.CodecId, st.NeedParsing) = (MediaType.Audio, CodecId.Flac, ParseMode.FullRaw);
 
@@ -64,7 +58,11 @@ public sealed class FlacDemuxer : Demuxer
             if (IO.ReadExact(h) != 4) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
             last = (h[0] & 0x80) != 0;
             int type = h[0] & 0x7F, size = h[1] << 16 | h[2] << 8 | h[3];
-            if (type is not (0 or 3 or 4 or 5 or 6)) { IO.Skip(size); continue; }
+            if (type is not (0 or 3 or 4 or 5 or 6)) 
+            {
+                if (!IO.TrySkip(size)) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
+                continue;
+            }
             var b = IO.ReadBytes(size);
             if (b.Length != size) throw SharpFFException.InvalidData("truncated metadata block");
             switch (type)
@@ -99,7 +97,7 @@ public sealed class FlacDemuxer : Demuxer
                     break;
             }
         }
-        ExportReplayGain(st);
+        Ogg.ReplayGain.Export(st, Metadata);
         long start = IO.Position;
         foreach (ref var e in st.PacketIndex.Span)
         {
@@ -109,14 +107,14 @@ public sealed class FlacDemuxer : Demuxer
     }
 
     /// <summary>AVFMT_FLAG_FAST_SEEK.</summary>
-    private bool FastSeek => Options.TryGetValue("fflags", out var f) && f.Contains("fastseek", StringComparison.Ordinal);
+    private bool FastSeek => (FormatFlags & FormatFlags.FastSeek) != 0;
 
     private bool ReadChapter(string key, string val)
     {
         if (!VorbisComment.ParseChapter(key, val, out int id, out long start, out var title)) return false;
         if (title is null) return NewChapter(id, new(1, 1000), start, FFConst.NoPts, null) is not null;
         if (Chapters.Find(c => c.Id == id) is not { } ch) return false;
-        ch.Metadata["title"] = title;
+        Meta.Set(ch.Metadata, "title", title);
         return true;
     }
 
@@ -147,40 +145,13 @@ public sealed class FlacDemuxer : Demuxer
         else ulong.TryParse(t, out mask);
         if (mask == 0 || (mask & ~0x3FFFFUL) != 0) { Log.Warn("Invalid value of WAVEFORMATEXTENSIBLE_CHANNEL_MASK"); return; }
         st.Par.ChannelLayout = ChannelLayout.FromMask(mask);
-        Metadata.Remove(Metadata.Keys.First(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)));
-    }
-
-    /// <summary>ff_replaygain_export: AV_PKT_DATA_REPLAYGAIN stream side data.</summary>
-    private void ExportReplayGain(MediaStream st)
-    {
-        int tg = Gain("REPLAYGAIN_TRACK_GAIN", int.MinValue), ag = Gain("REPLAYGAIN_ALBUM_GAIN", int.MinValue);
-        if (tg == int.MinValue && ag == int.MinValue) return;
-        var d = new byte[16];
-        BinaryPrimitives.WriteInt32LittleEndian(d, tg);
-        BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(4), Gain("REPLAYGAIN_TRACK_PEAK", 0));
-        BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(8), ag);
-        BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(12), Gain("REPLAYGAIN_ALBUM_PEAK", 0));
-        st.Par.SideData.Add(new(4, d));
-
-        int Gain(string key, int min)
-        {
-            if (VorbisComment.Get(Metadata, key) is not { } v) return min;
-            int p = 0;
-            while (p < v.Length && char.IsWhiteSpace(v[p])) p++;
-            int sign = p < v.Length && v[p] == '-' ? -1 : 1;
-            if (p < v.Length && v[p] is '-' or '+') p++;
-            long db = 0;
-            for (; p < v.Length && char.IsAsciiDigit(v[p]) && db < int.MaxValue; p++) db = db * 10 + v[p] - '0';
-            int mb = 0, scale = 10000;
-            if (p < v.Length && v[p] == '.')
-                for (p++; p < v.Length && char.IsAsciiDigit(v[p]) && scale > 0; p++, scale /= 10) mb += scale * (v[p] - '0');
-            return db > (int.MaxValue - mb) / 100000 ? min : sign * ((int)db * 100000 + mb);
-        }
+        Meta.Remove(Metadata, key);
     }
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, ChunkSize)) return false;
+        if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", ChunkSize, 1, int.MaxValue))) return false;
+        pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not mark short reads
         pkt.StreamIndex = 0;
         return true;
     }

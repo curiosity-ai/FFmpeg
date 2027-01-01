@@ -39,8 +39,8 @@ internal sealed class WebpAnimDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        (_minDelay, _maxDelay, _defaultDelay) = (Options.GetInt("min_delay", 10), Options.GetInt("max_webp_delay", 0xffffff), Options.GetInt("default_delay", 100));
-        _ignoreLoop = Options.GetInt("ignore_loop", 1) != 0;
+        (_minDelay, _maxDelay, _defaultDelay) = (Options.GetInt("min_delay", 10, 0, 60000), Options.GetInt("max_webp_delay", 0xffffff, 0, 0xffffff), Options.GetInt("default_delay", 100, 0, 60000));
+        _ignoreLoop = Options.GetBool("ignore_loop", 1) != 0;
         if (IO.ReadU32LE() != Riff) throw SharpFFException.InvalidData("missing RIFF tag");
         IO.Skip(4);
         if (IO.ReadU32LE() != Webp || IO.ReadU32LE() != Vp8X || IO.ReadU32LE() != 10 || (IO.ReadByte() & 2) == 0) throw SharpFFException.InvalidData("not an animated WebP file");
@@ -65,7 +65,7 @@ internal sealed class WebpAnimDemuxer : Demuxer
                     if (size != 6) throw SharpFFException.InvalidData("webp: invalid ANIM chunk");
                     uint color = IO.ReadU32BE();
                     _loops = IO.ReadU16LE();
-                    if (Options.GetInt("usebgcolor", 0) != 0) BinaryPrimitives.WriteUInt32BigEndian(st.Par.ExtraData = new byte[4], color);
+                    if (Options.GetBool("usebgcolor", 0) != 0) BinaryPrimitives.WriteUInt32BigEndian(st.Par.ExtraData = new byte[4], color);
                     anim = true;
                     break;
                 case Anmf:
@@ -108,7 +108,7 @@ internal sealed class WebpAnimDemuxer : Demuxer
                 case Xmp when _xmp == 0:
                     var x = ReadAll(size);
                     int end = Array.IndexOf(x, (byte)0);
-                    Metadata["xmp"] = Encoding.UTF8.GetString(x, 0, end < 0 ? x.Length : end);
+                    Meta.Set(Metadata, "xmp", Encoding.UTF8.GetString(x, 0, end < 0 ? x.Length : end));
                     _xmp = pos;
                     break;
                 default: IO.Skip(size); break;

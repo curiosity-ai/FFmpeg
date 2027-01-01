@@ -283,7 +283,7 @@ public static class Exif
     }
 
     /// <summary>"%.15g".</summary>
-    private static string ShortReal(double v)
+    internal static string ShortReal(double v)
     {
         if (!double.IsFinite(v)) return double.IsNaN(v) ? double.IsNegative(v) ? "-nan" : "nan" : v > 0 ? "inf" : "-inf";
         if (v == 0) return double.IsNegative(v) ? "-0" : "0";

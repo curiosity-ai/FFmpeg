@@ -25,10 +25,10 @@ internal sealed partial class AacDecoder : Decoder
     public AacDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         if (par.SampleRate > 96000) throw SharpFFException.InvalidData("unsupported sample rate");
-        _codedOrder = options.GetValueOrDefault("channel_order") is "coded" or "1";
+        _codedOrder = options.GetInt("channel_order", 0, 0, 1, "default", "coded") != 0;
         _strict = options.GetValueOrDefault("strict") is "strict" or "very" or "1" or "2";
-        _targetLevel = options.GetInt("target_level", 0);
-        _forceDmono = options.GetValueOrDefault("dual_mono_mode") switch { "main" => 1, "sub" => 2, "both" => 0, null or "auto" => -1, var s => int.Parse(s) };
+        _targetLevel = options.GetInt("target_level", 0, -70, 0);
+        _forceDmono = options.GetValueOrDefault("dual_mono_mode") is "auto" ? -1 : options.GetInt("dual_mono_mode", -1, -1, 2, "both", "main", "sub");
         Par.SampleFormat = par.SampleFormat = SampleFormat.FltP; // C keeps the format when opening fails
         _oc.M4.SampleRate = par.SampleRate;
         if (par.ExtraData.Length > 0)
@@ -265,12 +265,13 @@ internal sealed partial class AacDecoder : Decoder
     /// <summary>Returns the samples before the first access unit as their own frame.</summary>
     private void OutputStart(Frame held)
     {
-        if (_heldFillSkip != 0) return;
+        bool skip = _heldFillSkip != 0;
         if (_heldTrim.Skip is { Length: >= 10 } trim)
         {
             uint padding = BinaryPrimitives.ReadUInt32LittleEndian(trim.AsSpan(4));
-            if (BinaryPrimitives.ReadUInt32LittleEndian(trim) != 0 || padding != 0 && padding <= held.SampleCount) return;
+            skip |= BinaryPrimitives.ReadUInt32LittleEndian(trim) != 0 || padding != 0 && padding <= held.SampleCount;
         }
+        if (skip && !SkipManual) return;
         var f = NewFrame();
         f.AllocAudio(SampleFormat.FltP, held.ChannelLayout, _heldDelay, held.SampleRate);
         (f.PacketPosition, f.PacketSize) = (held.PacketPosition, held.PacketSize);
@@ -284,7 +285,14 @@ internal sealed partial class AacDecoder : Decoder
         }
         f.BestEffortTimestamp = f.Pts;
         var current = PacketTrim;
-        PacketTrim = (null, current.Discard);
+        byte[]? side = null;
+        if (skip)
+        {
+            side = new byte[10];
+            BinaryPrimitives.WriteInt32LittleEndian(side, f.SampleCount);
+            side[8] = 1; // convergence
+        }
+        PacketTrim = (side, current.Discard);
         Output(f);
         PacketTrim = current;
     }

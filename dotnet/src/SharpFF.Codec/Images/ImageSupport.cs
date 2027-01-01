@@ -82,8 +82,9 @@ internal static class ImageUtil
     /// <summary>ff_set_dimensions.</summary>
     public static void SetDimensions(CodecParameters par, long w, long h)
     {
-        if (!SizeOk(w, h)) throw SharpFFException.InvalidData($"Picture size {w}x{h} is invalid");
-        (par.Width, par.Height) = ((int)w, (int)h);
+        bool ok = SizeOk(w, h);
+        (par.Width, par.Height) = ok ? ((int)w, (int)h) : (0, 0);
+        if (!ok) throw SharpFFException.InvalidData($"Picture size {w}x{h} is invalid");
     }
 
     /// <summary>ff_get_buffer: allocates the frame described by the decoder parameters and copies the picture properties.</summary>

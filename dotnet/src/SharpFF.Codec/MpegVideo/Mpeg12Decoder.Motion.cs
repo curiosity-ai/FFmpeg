@@ -70,11 +70,11 @@ internal sealed partial class Mpeg12Decoder
         byte[] y = _dst.Y, u = _dst.U, v = _dst.V;
         if (_mbIntra)
         {
-            for (int i = 0; i < 4; i++) SimpleIdct.PutTransposed(blocks.Slice(i * 64, 64), y.AsSpan(blockOffsets[i]), dctLine);
+            for (int i = 0; i < 4; i++) PutIdct(blocks.Slice(i * 64, 64), y.AsSpan(blockOffsets[i]), dctLine);
             if (_chromaYShift != 0)
             {
-                SimpleIdct.PutTransposed(blocks.Slice(4 * 64, 64), u.AsSpan(_dst.UOff + oc), uv);
-                SimpleIdct.PutTransposed(blocks.Slice(5 * 64, 64), v.AsSpan(_dst.VOff + oc), uv);
+                PutIdct(blocks.Slice(4 * 64, 64), u.AsSpan(_dst.UOff + oc), uv);
+                PutIdct(blocks.Slice(5 * 64, 64), v.AsSpan(_dst.VOff + oc), uv);
             }
             else ReconstructChroma422(true);
             return;
@@ -87,14 +87,16 @@ internal sealed partial class Mpeg12Decoder
         }
         else if ((_mvDir & MbType.Backward) != 0) Predict(in _nextRef, 8, false);
 
+        if (_skipIdct >= CodecOptions.DiscardNonRef && (_pictType == Util.PictureType.B || _skipIdct >= CodecOptions.DiscardNonKey && _pictType != Util.PictureType.I
+            || _skipIdct >= CodecOptions.DiscardAll)) return;
         int coded = _codedBlocks;
         if (coded == 0) return;
         for (int i = 0; i < 4; i++)
-            if ((coded & 0x800 >> i) != 0) SimpleIdct.AddTransposed(blocks.Slice(i * 64, 64), y.AsSpan(blockOffsets[i]), dctLine);
+            if ((coded & 0x800 >> i) != 0) AddIdct(blocks.Slice(i * 64, 64), y.AsSpan(blockOffsets[i]), dctLine);
         if (_chromaYShift != 0)
         {
-            if ((coded & 0x80) != 0) SimpleIdct.AddTransposed(blocks.Slice(4 * 64, 64), u.AsSpan(_dst.UOff + oc), uv);
-            if ((coded & 0x40) != 0) SimpleIdct.AddTransposed(blocks.Slice(5 * 64, 64), v.AsSpan(_dst.VOff + oc), uv);
+            if ((coded & 0x80) != 0) AddIdct(blocks.Slice(4 * 64, 64), u.AsSpan(_dst.UOff + oc), uv);
+            if ((coded & 0x40) != 0) AddIdct(blocks.Slice(5 * 64, 64), v.AsSpan(_dst.VOff + oc), uv);
         }
         else ReconstructChroma422(false);
     }
@@ -111,8 +113,8 @@ internal sealed partial class Mpeg12Decoder
             int pos = _dest1 + ((i & 2) != 0 ? offset : 0) + (i >= 8 ? 8 : 0);
             var dst = (i & 1) == 0 ? _dst.U.AsSpan(_dst.UOff + pos) : _dst.V.AsSpan(_dst.VOff + pos);
             var block = _blocks.AsSpan(i * 64, 64);
-            if (intra) SimpleIdct.PutTransposed(block, dst, line);
-            else SimpleIdct.AddTransposed(block, dst, line);
+            if (intra) PutIdct(block, dst, line);
+            else AddIdct(block, dst, line);
         }
     }
 

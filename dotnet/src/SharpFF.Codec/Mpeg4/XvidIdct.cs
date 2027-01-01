@@ -46,6 +46,20 @@ internal static class XvidIdct
         Add2(dst[(6 * stride)..], stride, o6, o7);
     }
 
+    public static void Transform(Span<short> block)
+    {
+        if (!Avx2.IsSupported) { Scalar(block); return; }
+        Transform(block, out var o0, out var o1, out var o2, out var o3, out var o4, out var o5, out var o6, out var o7);
+        o0.CopyTo(block);
+        o1.CopyTo(block[8..]);
+        o2.CopyTo(block[16..]);
+        o3.CopyTo(block[24..]);
+        o4.CopyTo(block[32..]);
+        o5.CopyTo(block[40..]);
+        o6.CopyTo(block[48..]);
+        o7.CopyTo(block[56..]);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store2(Span<byte> dst, int stride, Vector128<byte> v)
     {

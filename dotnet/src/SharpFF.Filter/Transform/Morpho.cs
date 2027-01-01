@@ -67,6 +67,7 @@ public sealed class MorphoFilter : SyncFilter
     {
         (o.Width, o.Height, o.TimeBase, o.Sar, o.FrameRate) = (In.Width, In.Height, In.TimeBase, In.Sar, In.FrameRate);
         Sync.ConfigureDual(In, Inputs[1]!, Options);
+        o.TimeBase = Sync.TimeBase;
         _temp = new byte[In.Width * In.Height * 2];
     }
 

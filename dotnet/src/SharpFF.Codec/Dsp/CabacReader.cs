@@ -44,6 +44,9 @@ internal struct CabacReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Update(in CabacReader copy) => (_diff, _range, _pos) = (copy._diff, copy._range, copy._pos);
 
+    /// <summary>True if the next 64 bins may reach <paramref name="end"/>.</summary>
+    public readonly bool IsNear(int end) => _pos + 16 > end;
+
     /// <summary>Offset of the first byte not consumed yet: where PCM samples start after a terminating bin.</summary>
     public readonly int Position => _pos - ((Empty - BitOperations.TrailingZeroCount(_diff)) >> 3);
 

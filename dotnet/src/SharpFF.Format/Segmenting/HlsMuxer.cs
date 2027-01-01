@@ -7,6 +7,7 @@ using SharpFF.Format.Images;
 using SharpFF.Format.Mov;
 using SharpFF.Format.Mpeg;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -42,6 +43,7 @@ internal sealed partial class HlsMuxer : Muxer
         public readonly List<Segment> Old = [];
         public string Name = "", List = "", FinalFormat = "", Attributes = "", KeyFile = "", KeyUri = "", Key = "", Iv = "";
         public string? VttName, VttList, Init, InitPath, Language, AudioGroup, SubtitleGroup, CaptionGroup, VarName, SubtitleName;
+        public byte[]? InitData;
         public List<MediaStream> Streams = [];
         // fMP4 with a single audio track
         public bool AudioOnly;
@@ -58,7 +60,7 @@ internal sealed partial class HlsMuxer : Muxer
     private long _startSequence, _time, _initTime, _recordingTime, _maxSegmentSize;
     private int _maxSegments, _deleteThreshold, _allowCache, _version, _playlistType, _masterRate;
     private HlsFlags _flags;
-    private bool _fmp4, _localTime, _mkdir, _encrypt, _keyReady, _masterCreated, _hasDefault, _hasVideoList;
+    private bool _fmp4, _localTime, _mkdir, _encrypt, _keyReady, _masterCreated, _hasDefault, _hasVideoList, _ignoreIo, _resendInit;
     private string? _segmentName, _baseUrl, _keyText, _keyUrl, _ivText, _keyInfo, _subtitlePath, _masterName, _masterUrl;
     private string _initName = "init.mp4", _keyFile = "", _keyUri = "", _key = "", _iv = "";
     private CodecOptions _formatOptions = [];
@@ -85,6 +87,7 @@ internal sealed partial class HlsMuxer : Muxer
         _fmp4 = o.Enum("hls_segment_type", 0, ("mpegts", 0), ("fmp4", 1)) == 1;
         _playlistType = o.Enum("hls_playlist_type", 0, ("event", 1), ("vod", 2));
         _formatOptions = OptionText.Dictionary(o.Text("hls_segment_options"));
+        (_ignoreIo, _resendInit) = (o.Bool("ignore_io_errors"), o.Bool("hls_fmp4_init_resend"));
         _flags = (HlsFlags)o.Flags("hls_flags", 0, ("single_file", 1), ("delete_segments", 2), ("round_durations", 4), ("discont_start", 8), ("omit_endlist", 16), ("split_by_time", 32), ("append_list", 64),
             ("program_date_time", 128), ("second_level_segment_index", 256), ("second_level_segment_duration", 512), ("second_level_segment_size", 1024), ("temp_file", 2048), ("periodic_rekey", 4096),
             ("independent_segments", 8192), ("iframes_only", 16384));
@@ -305,7 +308,7 @@ internal sealed partial class HlsMuxer : Muxer
         v.InitPath = v.List[..(v.List.LastIndexOf('/') + 1)] + v.Init;
     }
 
-    private static Stream Create(string path) => new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+    private static Stream Create(string path) => UrlProtocols.Open(path, true);
 
     /// <summary>hls_mux_init.</summary>
     private void CreateMuxers(Variant v)
@@ -326,6 +329,7 @@ internal sealed partial class HlsMuxer : Muxer
             (st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.StartTime, st.Duration) = (default, default, 0, NoPts, NoPts);
         }
         v.Mux.DropForeignTags();
+        v.Mux.ClonePrograms(this);
         if (v.Mux.Mux is MovMuxer mov) mov.Segmented = true;
         (v.StartPos, v.NewStart, v.Buffer) = (0, true, new());
         v.Mux.SetOutput(v.Buffer.IO);
@@ -339,6 +343,7 @@ internal sealed partial class HlsMuxer : Muxer
         {
             var oc = v.Mux!;
             oc.WriteHeader();
+            oc.CheckOptions(_formatOptions);
             (oc.Mux as MpegTsMuxer)?.OnlyResendHeaders();
             v.AudioOnly = _fmp4 && oc.Mux.Streams.Count == 1 && oc.Mux.Streams[0].Par.CodecType == MediaType.Audio;
             if (v.AudioOnly) v.Bounds = ((MovMuxer)oc.Mux).TrackAudioBounds(0);
@@ -459,7 +464,7 @@ internal sealed partial class HlsMuxer : Muxer
             if (_maxSegmentSize > 0 || !_localTime) oc.Mux.Url = Replace(v.Name, 'd', v.Sequence);
             else
             {
-                string url = Image2Muxer.Strftime(v.Name, DateTime.Now, keepUnknown: true);
+                string url = Image2Muxer.Strftime(v.Name, DateTime.Now);
                 if (Has(HlsFlags.LevelIndex)) url = Replace(url, 'd', v.Sequence);
                 if (Has(HlsFlags.LevelSize | HlsFlags.LevelDuration))
                 {
@@ -485,7 +490,9 @@ internal sealed partial class HlsMuxer : Muxer
 
     private void RenameSegment(Variant v, string old)
     {
-        if (Has(HlsFlags.LevelSize | HlsFlags.LevelDuration) && v.FinalFormat.Length > 0) File.Move(old, v.Mux!.Mux.Url, true);
+        if (!Has(HlsFlags.LevelSize | HlsFlags.LevelDuration) || v.FinalFormat.Length == 0) return;
+        try { File.Move(old, v.Mux!.Mux.Url, true); }
+        catch (Exception e) when (IsIo(e)) { Log.Error($"failed to rename file {old}: {e.Message}"); }
     }
 
     /// <summary>hls_append_segment.</summary>
@@ -552,7 +559,7 @@ internal sealed partial class HlsMuxer : Muxer
         static void Delete(string path)
         {
             try { File.Delete(path); }
-            catch (IOException e) { Log.Error($"failed to delete old segment {path}: {e.Message}"); }
+            catch (Exception e) when (IsIo(e)) { Log.Error($"failed to delete old segment {path}: {e.Message}"); }
         }
     }
 
@@ -631,9 +638,7 @@ internal sealed partial class HlsMuxer : Muxer
 
     private static void WriteText(string path, StringBuilder s, bool viaTemp)
     {
-        string p = path.StartsWith("file:") ? path[5..] : path, temp = viaTemp ? p + ".tmp" : p;
-        File.WriteAllBytes(temp, Utf8Text.Encode(s.ToString()));
-        if (viaTemp) File.Move(temp, p, true);
+        UrlProtocols.WriteAll(path, Utf8Text.Encode(s.ToString()), viaTemp);
     }
 
     private static string? Relative(string master, string media)
@@ -731,8 +736,7 @@ internal sealed partial class HlsMuxer : Muxer
         }
         bool end = last && !Has(HlsFlags.OmitEndlist);
         if (end) s.Append("#EXT-X-ENDLIST\n");
-        WriteText(v.List, s, temp);
-        if (v.VttList is not null)
+        if (Try(v.List) && v.VttList is not null)
         {
             s.Clear();
             s.Header(_version, _allowCache, target, sequence, 0, false);
@@ -741,20 +745,37 @@ internal sealed partial class HlsMuxer : Muxer
             double none = double.NaN;
             foreach (var e in v.Segments) s.Entry(e.Discontinuity, ByteRanges, e.Duration, false, e.Size, e.Pos, _baseUrl, e.SubFile, ref none);
             if (end) s.Append("#EXT-X-ENDLIST\n");
-            WriteText(v.VttList, s, temp);
+            Try(v.VttList);
         }
-        if (_masterName is not null) WriteMaster(v, last);
+        if (_masterName is null) return;
+        try { WriteMaster(v, last); }
+        catch (Exception e) when (IsIo(e)) { Log.Warn($"Master playlist creation failed: {e.Message}"); }
+
+        // as in C a playlist that cannot be written is no reason to stop
+        bool Try(string path)
+        {
+            try { WriteText(path, s, temp); }
+            catch (Exception e) when (IsIo(e))
+            {
+                Log.Error($"failed to write {path}: {e.Message}");
+                return false;
+            }
+            return true;
+        }
     }
+
+    private static bool IsIo(Exception e) => e is IOException or UnauthorizedAccessException;
 
     // ----- packets -----
 
     /// <summary>hls_write_init_file.</summary>
-    private static void WriteInit(Variant v)
+    private void WriteInit(Variant v)
     {
         long size = ((MovMuxer)v.Mux!.Mux).MoovEnd;
         var data = v.Buffer!.Data;
         if (size <= 0 || size > data.Length) throw SharpFFException.InvalidData("no initialization section");
         v.Out!.Write(data[..(int)size]);
+        if (_resendInit) v.InitData = data[..(int)size].ToArray();
         var rest = data[(int)size..].ToArray();
         v.Buffer.Reset();
         v.Buffer.IO.Write(rest);
@@ -820,13 +841,15 @@ internal sealed partial class HlsMuxer : Muxer
         }
         if (!(_fmp4 && st.Par.CodecType == MediaType.Audio && pkt.Size == 0))
         {
-            Advance(v, st, pkt, index, subtitle, video);
+            if (!Advance(v, st, pkt, index, subtitle, video)) return;
             v.PacketsWritten++;
         }
-        oc.Writer.WriteChained(index, pkt, st.TimeBase, false);
+        try { oc.Writer.WriteChained(index, pkt, st.TimeBase, false); }
+        catch (SharpFFException) when (_ignoreIo) { }
     }
 
-    private void Advance(Variant v, MediaStream st, Packet pkt, int index, bool subtitle, bool video)
+    /// <summary>False if the segment cannot be opened and ignore_io_errors is set: as in C the packet is lost then.</summary>
+    private bool Advance(Variant v, MediaStream st, Packet pkt, int index, bool subtitle, bool video)
     {
         var tb = st.TimeBase;
         long endPts = _recordingTime * v.Number;
@@ -863,11 +886,11 @@ internal sealed partial class HlsMuxer : Muxer
         }
         split = split && pkt.Pts - v.EndPts > 0;
         if (v.AudioOnly) split = split && ((MovMuxer)v.Mux!.Mux).SamplesOf(0) != v.FmpSamples;
-        if (v.PacketsWritten == 0 || !split || us - v.StartPts < endPts) return;
-        Cut(v, st, pkt, index, reference, Seconds(pkt.Pts - v.EndPts));
+        if (v.PacketsWritten == 0 || !split || us - v.StartPts < endPts) return true;
+        return Cut(v, st, pkt, index, reference, Seconds(pkt.Pts - v.EndPts));
     }
 
-    private void Cut(Variant v, MediaStream st, Packet pkt, int index, bool reference, double duration)
+    private bool Cut(Variant v, MediaStream st, Packet pkt, int index, bool reference, double duration)
     {
         var oc = v.Mux!;
         long cut = NoPts;
@@ -885,13 +908,24 @@ internal sealed partial class HlsMuxer : Muxer
             }
         }
         if (!ByteRanges) v.Vtt?.Close();
-        if (Has(HlsFlags.SingleFile) || !ByteRanges || v.Size + v.StartPos >= _maxSegmentSize) Emit(v, false);
+        if (Has(HlsFlags.SingleFile) || !ByteRanges || v.Size + v.StartPos >= _maxSegmentSize)
+            try { Emit(v, false); }
+            catch (Exception e) when (_ignoreIo && !Has(HlsFlags.SingleFile) && IsIo(e))
+            {
+                Log.Warn($"Failed to open file '{oc.Mux.Url}'");
+                return false;
+            }
         string old = oc.Mux.Url;
         duration = AudioDuration(v, duration, cut, false);
         if (v.AudioOnly) v.FmpSamples = ((MovMuxer)oc.Mux).SamplesOf(0);
         AppendSegment(v, duration, v.StartPos, v.Size);
         (v.EndPts, v.Duration) = (pkt.Pts, 0);
         if (_playlistType != 2) WritePlaylist(v, false);
+        if (v.InitData is not null && v.InitPath is not null)
+        {
+            using var init = Create(v.InitPath);
+            init.Write(v.InitData);
+        }
         if (Has(HlsFlags.SingleFile))
         {
             v.StartPos += v.Size;
@@ -916,6 +950,7 @@ internal sealed partial class HlsMuxer : Muxer
             Start(v);
         }
         v.Number++;
+        return true;
     }
 
     public override void WriteTrailer()
@@ -939,7 +974,8 @@ internal sealed partial class HlsMuxer : Muxer
                     }
                 }
                 v.Duration = AudioDuration(v, v.Duration + v.Dpp, NoPts, true);
-                Emit(v, true);
+                try { Emit(v, true); }
+                catch (Exception e) when (!Has(HlsFlags.SingleFile) && IsIo(e)) { Log.Error($"Failed to open file '{old}': {e.Message}"); }
                 AppendSegment(v, v.Duration, v.StartPos, v.Size);
                 RenameSegment(v, old);
             }

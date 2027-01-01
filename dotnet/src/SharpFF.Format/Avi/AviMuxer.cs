@@ -187,8 +187,8 @@ public sealed class AviMuxer : Muxer
                     throw SharpFFException.InvalidArgument($"PAL8 with {par.BitsPerCodedSample} bps is not allowed");
             }
             RiffWriter.EndTag(pb, strf);
-            if (st.Metadata.TryGetValue("title", out var title)) RiffWriter.WriteInfoTag(pb, "strn", title);
-            if (xsub && st.Metadata.TryGetValue("language", out var language) && TwoLetterLanguages.Convert(language) is { } code)
+            if (Meta.Get(st.Metadata, "title") is { } title) RiffWriter.WriteInfoTag(pb, "strn", title);
+            if (xsub && Meta.Get(st.Metadata, "language") is { } language && TwoLetterLanguages.Convert(language) is { } code)
                 RiffWriter.WriteInfoTag(pb, "strn", $"Subtitle - {code}-xx;02");
         }
         if (pb.CanSeek) WriteOdmlMaster(i);
@@ -463,7 +463,8 @@ public sealed class AviMuxer : Muxer
     public override void WriteTrailer()
     {
         var pb = IO;
-        for (int i = 0; i < _tracks.Count; i++) WriteSkipFrames(i, _tracks[i].LastDts);
+        for (int i = 0; i < _tracks.Count; i++)
+            if (_tracks[i].LastDts - _tracks[i].Packets <= 60000) WriteSkipFrames(i, _tracks[i].LastDts); // C ignores the error here
         if (pb.CanSeek)
         {
             if (_riffId == 1)

@@ -78,6 +78,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
     private Queue2? _queue;
 
     private bool IsD10 => kind == MxfKind.D10;
+    private Rational _audioEditRate = new(25, 1);
     private bool IsOpAtom => kind == MxfKind.OpAtom;
     public override bool TsNonStrict => true;
     public override PacketInterleaver? Interleaver => _queue;
@@ -89,6 +90,8 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         FormatRegistry.Add(new MuxerInfo("mxf_opatom", "mxf", CodecId.Dnxhd, CodecId.Pcm_s16le, static () => new MxfMuxer(MxfKind.OpAtom)));
     }
 
+    /// <summary>"return -1".</summary>
+    private static SharpFFException Fail(string s) => new(ErrorCode.Failed, s);
     private static SharpFFException Arg(string s) => SharpFFException.InvalidArgument(s);
 
     private static EssenceIndex DefaultIndex(CodecId id) => id switch
@@ -123,14 +126,16 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
     {
         _signalStandard = Options.GetValueOrDefault("signal_standard") switch
         {
-            null => -1, "bt601" => 1, "bt1358" => 2, "smpte347m" => 3, "smpte274m" => 4, "smpte296m" => 5, "smpte349m" => 6, "smpte428" => 7,
-            var s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v is >= -1 and <= 7 ? v : throw Arg("invalid signal_standard"),
+            "bt601" => 1, "bt1358" => 2, "smpte347m" => 3, "smpte274m" => 4, "smpte296m" => 5, "smpte349m" => 6, "smpte428" => 7,
+            _ => Options.GetInt("signal_standard", -1, -1, 7),
         };
-        _channelCount = IsD10 ? Options.GetInt("d10_channelcount", -1) : 0;
-        _comments = Options.GetInt("store_user_comments", IsD10 ? 0 : 1) != 0 && Metadata.Keys.Any(static k => k.StartsWith("comment_", StringComparison.OrdinalIgnoreCase));
+        _channelCount = IsD10 ? Options.GetInt("d10_channelcount", -1, -1, 8) : 0;
+        _comments = Options.GetBool("store_user_comments", IsD10 ? 0 : 1) != 0 && Metadata.Keys.Any(static k => k.StartsWith("comment_", StringComparison.OrdinalIgnoreCase));
         if (IsOpAtom)
         {
-            if (Streams.Count != 1) throw Arg("there must be exactly one stream for mxf opatom");
+            if (Options.TryGetValue("mxf_audio_edit_rate", out var v)) _audioEditRate = ParseUtils.Ratio(v, int.MaxValue);
+            if (_audioEditRate.ToDouble() < 0) throw SharpFFException.OutOfRange($"Value {v} for parameter 'mxf_audio_edit_rate' out of range");
+            if (Streams.Count != 1) throw Fail("there must be exactly one stream for mxf opatom");
             var par = Streams[0].Par;
             if (par.CodecId == CodecId.Prores || par.CodecType is not (MediaType.Video or MediaType.Audio)) throw SharpFFException.NotSupported($"mxf opatom with {par.CodecId}");
         }
@@ -140,18 +145,18 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         {
             var (st, t) = (Streams[i], _t[i] = new Track());
             var par = st.Par;
-            if ((i == 0) != (par.CodecType == MediaType.Video) && !IsOpAtom) throw Arg("there must be exactly one video stream and it must be the first one");
+            if ((i == 0) != (par.CodecType == MediaType.Video) && !IsOpAtom) throw Fail("there must be exactly one video stream and it must be the first one");
             if (par.CodecType == MediaType.Video) InitVideo(st, t);
             else if (par.CodecType == MediaType.Audio) InitAudio(st, t);
             else if (par.CodecType == MediaType.Data || par.CodecId == CodecId.Eia_608)
             {
-                if (Meta.Get(st.Metadata, "data_type") != "vbi_vanc_smpte_436M" && par.CodecId is not (CodecId.Smpte_436m_anc or CodecId.Eia_608)) throw Arg("track: unsupported data type");
+                if (Meta.Get(st.Metadata, "data_type") != "vbi_vanc_smpte_436M" && par.CodecId is not (CodecId.Smpte_436m_anc or CodecId.Eia_608)) throw Fail("track: unsupported data type");
                 t.Index = EssenceIndex.S436m;
-                if (i != _t.Length - 1) throw Arg("data track must be placed last");
+                if (i != _t.Length - 1) throw Fail("data track must be placed last");
                 if (par.CodecId == CodecId.Eia_608) t.Filter = new Eia608ToSmpte436mFilter(st.TimeBase, _tb.Num != 0 && _tb.Den != 0 ? _tb.Invert() : null, true);
             }
             if (t.Index == EssenceIndex.None && (t.Index = DefaultIndex(par.CodecId)) == EssenceIndex.None)
-                throw Arg($"track {i}: could not find essence container ul, codec not currently supported in container");
+                throw Fail($"track {i}: could not find essence container ul, codec not currently supported in container");
             var (container, element, codec) = MxfTables.Essence[(int)t.Index];
             if (t.Codec == 0) t.Codec = codec;
             if (t.Container == 0) t.Container = container;
@@ -190,7 +195,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
     private void InitVideo(MediaStream st, Track t)
     {
         var par = st.Par;
-        if (PixelFormats.Get(par.PixelFormat) is null) throw Arg("video stream with unknown pixel format");
+        if (PixelFormats.Get(par.PixelFormat) is null) throw Fail("video stream with unknown pixel format");
         Rational tbc = new(0, 0);
         if (st.AvgFrameRate is { Num: > 0, Den: > 0 }) tbc = st.AvgFrameRate.Invert();
         else if (st.RealFrameRate is { Num: > 0, Den: > 0 }) tbc = st.RealFrameRate.Invert();
@@ -213,7 +218,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
                 49999840 or 50000000 when ntsc == 1 => 1,
                 40000000 => 2 + ntsc,
                 30000000 => 4 + ntsc,
-                _ => throw Arg("error MXF D-10 only support 30/40/50 mbit/s"),
+                _ => throw Fail("error MXF D-10 only support 30/40/50 mbit/s"),
             };
             (t.Codec, t.Container, t.Index, t.SignalStandard) = (MxfTables.D10Codec[ul], MxfTables.D10Container[ul], EssenceIndex.D10Video, 1);
             t.FrameSize = (int)((long)t.BitRate * _tb.Num / (8 * _tb.Den));
@@ -225,12 +230,12 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
     {
         var par = st.Par;
         int ch = par.ChannelLayout.Channels;
-        if (par.SampleRate != 48000) throw Arg("only 48khz is implemented");
+        if (par.SampleRate != 48000) throw Fail("only 48khz is implemented");
         st.SetTimeBase(1, 48000);
         bool pcm = par.CodecId is CodecId.Pcm_s16le or CodecId.Pcm_s24le;
         if (IsD10)
         {
-            if (st.Index != 1) throw Arg("MXF D-10 only support one audio track");
+            if (st.Index != 1) throw Fail("MXF D-10 only support one audio track");
             if (!pcm) throw SharpFFException.NotSupported("MXF D-10 only support 16 or 24 bits le audio");
             if (ch > 8) throw Arg("MXF D-10 only support up to 8 channels of audio");
             t.Index = EssenceIndex.D10Audio;
@@ -241,9 +246,8 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         {
             if (!pcm) throw SharpFFException.NotSupported("Only pcm_s16le and pcm_s24le audio codecs are implemented");
             if (ch != 1) throw Arg("MXF OPAtom only supports single channel audio");
-            var rate = Options.TryGetValue("mxf_audio_edit_rate", out var v) ? FormatUtil.ParseRational(v) : new(25, 1);
             _tb = st.TimeBase;
-            InitTimecode(st, rate.Invert());
+            InitTimecode(st, _audioEditRate.Invert());
             _unitBytes = AudioUtil.BitsPerSample(par.CodecId) * ch >> 3;
             t.Index = EssenceIndex.Wav;
         }
@@ -384,7 +388,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
         if (video && par.CodecId is not (CodecId.Mpeg2video or CodecId.H264) && pkt.IsKey) ie.Flags |= 0x80;
         if (_cbr)
         {
-            if (video && pkt.Size != t.FrameSize) throw Bad($"track {st.Index}: frame size does not match index unit size, {pkt.Size} != {t.FrameSize}");
+            if (video && pkt.Size != t.FrameSize) throw Fail($"track {st.Index}: frame size does not match index unit size, {pkt.Size} != {t.FrameSize}");
             if (!_written) ComputeUnitBytes();
         }
         if (IsOpAtom)
@@ -543,7 +547,7 @@ internal sealed partial class MxfMuxer(MxfKind kind) : Muxer
 
     public override void WriteTrailer()
     {
-        if (!_written) throw new SharpFFException(ErrorCode.InvalidData, "MXF without packets");
+        if (!_written) throw new SharpFFException(ErrorCode.Unknown, "MXF without packets");
         _duration = _lastIndexed + _editUnits;
         WriteKlvFill();
         _footer = IO.Position;

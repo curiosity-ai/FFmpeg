@@ -44,7 +44,7 @@ internal sealed partial class H264Decoder : Decoder
     public override (string Name, string Value)[] ExportedOptions =>
         [("is_avc", _isAvc ? "true" : "false"), ("nal_length_size", _nalLengthSize.ToString(System.Globalization.CultureInfo.InvariantCulture))];
     private readonly int _hasBFramesFromCaller;
-    private readonly bool _outputCorrupt;
+    private readonly bool _outputCorrupt, _skipGray, _useGray;
     private int _widthFromCaller, _heightFromCaller;
     private int _codedWidth, _codedHeight;
     private int _frameWidth, _frameHeight, _cropLeft, _cropRight, _cropTop, _cropBottom;
@@ -116,8 +116,12 @@ internal sealed partial class H264Decoder : Decoder
         for (int i = 0; i < _jobs.Length; i++) _jobs[i] = new(this, _sliceThreads);
         _job = _jobs[0];
         _pkt = _job.Packet;
-        _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
-            (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
+        _outputCorrupt = options.OutputCorrupt;
+        _skipGray = options.GetInt("skip_gray", 0) > 0 && !options.ShowAll;
+        _useGray = options.GetInt("noref_gray", 1) <= 0;
+        X264Build = options.GetInt("x264_build", -1);
+        Ps.IgnoreCrop = options.IgnoreCrop;
+        Ps.Strict = Sei.Common.Strict = options.Strict >= 1;
         _widthFromCaller = Par.Width;
         _heightFromCaller = Par.Height;
         _hasBFramesFromCaller = Par.VideoDelay;
@@ -424,7 +428,7 @@ internal sealed partial class H264Decoder : Decoder
     /// <summary>finalize_frame and output_frame.</summary>
     private bool FinalizeFrame(H264Picture o)
     {
-        if (o.Recovered == 0 && !_outputCorrupt) return false; // skip_gray defaults to 0
+        if (o.Recovered == 0 && !_outputCorrupt || _skipGray && NonGray && o.Gray) return false;
         var dst = NewFrame();
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
@@ -439,6 +443,7 @@ internal sealed partial class H264Decoder : Decoder
         if (o.NeedsGrain) dst.CopyProps(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
+        FillColorProperties(dst);
         dst.ApplyCropping(AlignedCropping);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
@@ -572,7 +577,7 @@ internal sealed partial class H264Decoder : Decoder
         lock (_contextPool)
             while (_contextPool.TryPop(out _ctx!))
                 if (_ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) break;
-        _ctx ??= new(MbWidth, MbHeight, Explode, _deferred);
+        _ctx ??= new(MbWidth, MbHeight, Explode, Options.ErrorConcealment, _deferred);
         _ctx.AddRef();
     }
 
@@ -722,7 +727,7 @@ internal sealed partial class H264Decoder : Decoder
     private void SliceHeaderInit()
     {
         var s = Ps.Sps!;
-        Par.SampleAspectRatio = s.Sar;
+        Par.SampleAspectRatio = LosslessVideo.Ffv1Decoder.CheckSar(Par.Width, Par.Height, s.Sar) ? s.Sar : new(0, 1);
         if (s.TimingInfoPresent)
         {
             long den = s.TimeScale;
@@ -743,7 +748,7 @@ internal sealed partial class H264Decoder : Decoder
     private void AllocTables()
     {
         if (_deferred) _spareTables.Clear();
-        else _ctx = new(MbWidth, MbHeight, Explode, _deferred);
+        else _ctx = new(MbWidth, MbHeight, Explode, Options.ErrorConcealment, _deferred);
         _tablePool = new();
     }
 
@@ -804,7 +809,7 @@ internal sealed partial class H264Decoder : Decoder
                 (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) = (sps.ColourPrimaries, sps.Transfer, sps.Matrix);
             }
         }
-        if (Sei.AltTransferPresent && Sei.AltTransfer is >= 1 and <= 18 and not (2 or 3)) Par.ColorTransfer = Sei.AltTransfer;
+        if (Sei.AltTransferPresent && Sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = Sei.AltTransfer;
         Par.ChromaLocation = sps.ChromaLocation;
 
         if (!ContextInitialized || mustReinit || needsReinit)
@@ -886,7 +891,7 @@ internal sealed partial class H264Decoder : Decoder
         var cur = CurPic!;
         cur.MmcoReset = MmcoReset;
         MmcoReset = false;
-        if (sps.BitstreamRestriction) HasBFrames = Math.Max(HasBFrames, sps.NumReorderFrames);
+        if (sps.BitstreamRestriction || Ps.Strict) HasBFrames = Math.Max(HasBFrames, sps.NumReorderFrames);
         int i;
         for (i = 0; ; i++)
         {

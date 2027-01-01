@@ -30,14 +30,17 @@ public sealed class PacketWriter : IDisposable
         public long[]? PtsBuffer;
         /// <summary>The timestamp of a packet without one, with a numerator in units of 1 / FracDen: priv_pts.</summary>
         public long Next, Frac, FracDen;
+        /// <summary>cur_dts.</summary>
+        public long Last;
     }
 
     /// <param name="mux">Its header is written.</param>
     /// <param name="shift">-output_ts_offset in microseconds.</param>
-    /// <param name="filters">-fflags autobsf.</param>
+    /// <param name="filters">False when an outer muxer runs the bitstream filters, like -fflags -autobsf.</param>
     public PacketWriter(Muxer mux, long shift = 0, bool filters = true)
     {
         _mux = mux;
+        filters &= (mux.FormatFlags & FormatFlags.AutoBsf) != 0;
         _st = [.. mux.Streams.Select(static s => new State(s))];
         foreach (var s in _st)
         {
@@ -110,12 +113,13 @@ public sealed class PacketWriter : IDisposable
     private void Common(State s, Packet p, bool interleave)
     {
         GuessDuration(s.Stream, p);
-        ComputeDts(s, p);
+        if (!ComputeDts(s, p, out string error) && !_mux.NoTimestamps) throw SharpFFException.InvalidArgument(error);
         if (!interleave)
         {
             Send(s, p);
             return;
         }
+        if (p.Dts == FFConst.NoPts && !_mux.NoTimestamps) throw SharpFFException.InvalidArgument($"A packet of stream {p.StreamIndex} has no decoding time");
         if (_mux.Interleaver is { } own)
         {
             own.Add(p);
@@ -134,15 +138,24 @@ public sealed class PacketWriter : IDisposable
         while (CanWrite()) WriteFirst();
     }
 
-    /// <summary>What av_write_trailer does before the trailer.</summary>
+    /// <summary>What av_write_trailer does before the trailer. An error of one stream is reported when the others are done.</summary>
     public void Flush()
     {
+        SharpFFException? error = null;
         using (var p = new Packet())
             foreach (var s in _st)
-                while (s.Filter?.Flush(p) == true)
+                try
                 {
-                    (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
-                    Common(s, p, true);
+                    while (s.Filter?.Flush(p) == true)
+                    {
+                        (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
+                        Common(s, p, true);
+                    }
+                }
+                catch (SharpFFException e)
+                {
+                    error ??= e;
+                    p.Unref();
                 }
         if (_mux.Interleaver is { } own)
         {
@@ -150,6 +163,7 @@ public sealed class PacketWriter : IDisposable
             while (own.TryGet(p, true)) Send(_st[p.StreamIndex], p);
         }
         while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
+        if (error is not null) throw error;
     }
 
     private static void GuessDuration(MediaStream st, Packet p)
@@ -165,9 +179,10 @@ public sealed class PacketWriter : IDisposable
             p.Duration = MathUtil.RescaleQ(n, new(1, st.Par.SampleRate), st.TimeBase);
     }
 
-    /// <summary>compute_muxer_pkt_fields.</summary>
-    private static void ComputeDts(State s, Packet p)
+    /// <summary>compute_muxer_pkt_fields. False with a message when the decoding time does not increase or is behind the presentation time.</summary>
+    private bool ComputeDts(State s, Packet p, out string error)
     {
+        error = "";
         int delay = s.Stream.Par.VideoDelay;
         if (p.Pts == FFConst.NoPts && p.Dts != FFConst.NoPts && delay == 0) p.Pts = p.Dts;
         if (p.Pts is 0 or FFConst.NoPts && p.Dts == FFConst.NoPts && delay == 0) p.Dts = p.Pts = s.Next;
@@ -180,18 +195,30 @@ public sealed class PacketWriter : IDisposable
             for (int i = 0; i < delay && b[i] > b[i + 1]; i++) (b[i], b[i + 1]) = (b[i + 1], b[i]);
             p.Dts = b[0];
         }
-        s.Next = p.Dts;
-        if (s.FracDen <= 0) return;
+        bool mayRepeat = _mux.TsNonStrict || s.Stream.Par.CodecType is MediaType.Subtitle or MediaType.Data;
+        if (s.Last is not (0 or FFConst.NoPts) && (s.Last > p.Dts || s.Last == p.Dts && !mayRepeat))
+        {
+            error = $"Application provided invalid, non monotonically increasing dts to muxer in stream {p.StreamIndex}: {s.Last} >= {p.Dts}";
+            return false;
+        }
+        if (p.Dts != FFConst.NoPts && p.Pts != FFConst.NoPts && p.Pts < p.Dts)
+        {
+            error = $"pts ({p.Pts}) < dts ({p.Dts}) in stream {p.StreamIndex}";
+            return false;
+        }
+        s.Last = s.Next = p.Dts;
+        if (s.FracDen <= 0) return true;
         long add;
         if (s.Stream.Par.CodecType == MediaType.Video) add = (long)s.Stream.TimeBase.Den * s.Stream.TimeBase.Num;
         else
         {
             int n = AudioUtil.FrameDuration(s.Stream.Par, p.Size);
             // the first packets of an encoder may be empty
-            if (n < 0 || p.Size == 0 && s.Frac == s.FracDen >> 1 && s.Next == 0) return;
+            if (n < 0 || p.Size == 0 && s.Frac == s.FracDen >> 1 && s.Next == 0) return true;
             add = (long)s.Stream.TimeBase.Den * n;
         }
         s.Next += Math.DivRem(s.Frac + add, s.FracDen, out s.Frac);
+        return true;
     }
 
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>
@@ -225,6 +252,7 @@ public sealed class PacketWriter : IDisposable
             if (p.Pts != FFConst.NoPts) p.Pts += s.Offset;
         }
         _mux.WritePacket(p);
+        _mux.FlushIfNeeded();
     }
 
     private int FindFirst()
@@ -237,16 +265,13 @@ public sealed class PacketWriter : IDisposable
 
     private bool CanWrite()
     {
-        bool allowDelta = true;
-        int waiting = 0;
+        int waiting = 0, others = 0;
         foreach (var s in _st)
-        {
             if (s.Queue.Count > 0) waiting++;
-            else allowDelta &= s.Stream.Par.CodecType == MediaType.Attachment || s.Stream.Par.CodecId is not (CodecId.Vp8 or CodecId.Vp9 or CodecId.Smpte_2038);
-        }
-        if (waiting == _interleaved) return true;
+            else if (s.Stream.Par.CodecType != MediaType.Attachment && s.Stream.Par.CodecId is not (CodecId.Vp8 or CodecId.Vp9 or CodecId.Smpte_2038)) others++;
+        if (waiting == _interleaved) return waiting > 0;
         int first = FindFirst();
-        if (first < 0 || !allowDelta || _st[first].Queue.Peek() is not { Dts: not FFConst.NoPts } top) return false;
+        if (first < 0 || _interleaved != waiting + others || _st[first].Queue.Peek() is not { Dts: not FFConst.NoPts } top) return false;
         long start = MathUtil.RescaleQ(top.Dts, top.TimeBase, s_us), delta = long.MinValue;
         foreach (var s in _st)
             if (s.Queue.Count > 0 && s.Stream.Par.CodecType != MediaType.Subtitle)

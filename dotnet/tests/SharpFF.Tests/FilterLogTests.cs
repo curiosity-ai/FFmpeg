@@ -49,6 +49,16 @@ public class FilterLogTests
     }
 
     internal const string VideoList = """
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.3
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.5
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.9:th_di=10
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=1
+        sendcmd=c=0.2 cropdetect limit 60,cropdetect=skip=0
+        trim=end_frame=4,delogo=x=100+n*20:y=50:w=40:h=40
+        trim=end_frame=2,setfield=tff,tinterlace=mode=interleave_top:flags=bypass_il
+        trim=end_frame=2,setfield=tff,interlace
+        tinterlace=merge:flags=vlpf
+        setfield=prog,repeatfields
         split[a][b];[b]trim=start=0.3[c];[a][c]signature=nb_inputs=2:detectmode=full
         split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,crop=iw-4:ih-2,scale=120:90[c];[a][c]signature=nb_inputs=2:detectmode=full
         split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,trim=start_frame=30[c];[a][c]signature=nb_inputs=2:detectmode=fast
@@ -116,6 +126,14 @@ public class FilterLogTests
         aformat=fltp,astats=measure_overall=Peak_level+RMS_level+DC_offset:measure_perchannel=none
         aformat=dbl,astats=measure_perchannel=Min_level+Max_level:measure_overall=Peak_level
         aformat=dblp,astats=metadata=1,ametadata=print
+        loudnorm=print_format=json
+        loudnorm=print_format=summary:dual_mono=1
+        lowpass=f=0
+        chorus=1:1:50|60:0.4|0.32:0.25|0.4:2|2.3
+        aecho=0.9:0.9:10:0.9
+        compand=attacks=0|0|0|0|0|0|0|0|0:decays=0.8|0.8|0.8|0.8|0.8|0.8|0.8|0.8|0.8
+        asettb=1/100,asetrate=8000
+        asplit[a][b];[a][b]join=channel_layout=mono
         ebur128
         ebur128=peak=sample+true:framelog=info:dualmono=1
         ebur128=peak=true:scale=relative:target=-18:framelog=quiet

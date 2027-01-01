@@ -599,7 +599,9 @@ public sealed class NutDemuxer : Demuxer
         if (size < 0) return Result.Damaged;
         var s = _st[stream];
         if ((s.LastFlags & Nut.Key) != 0) s.SkipUntilKeyFrame = false;
-        if (Streams[stream].Discard || s.SkipUntilKeyFrame)
+        int discard = Streams[stream].DiscardLevel;
+        long last = Streams[stream].State.LastIpPts;
+        if (Streams[stream].Discard || s.SkipUntilKeyFrame || discard >= 32 && (s.LastFlags & Nut.Key) == 0 || discard >= 16 && last != FFConst.NoPts && last > pts)
         {
             IO.Skip(size);
             return Result.Skipped;

@@ -17,7 +17,7 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
 
     private record struct Reference(int Id, int X, int Y, bool Forced);
 
-    private readonly bool _forcedOnly = o.GetInt("forced_subs_only", 0) != 0;
+    private readonly bool _forcedOnly = o.GetBool("forced_subs_only", 0) != 0;
     private readonly List<PgsObject> _objects = [];
     private readonly List<(int Id, uint[] Colors)> _palettes = [];
     private readonly Reference[] _references = new Reference[MaxReferences];

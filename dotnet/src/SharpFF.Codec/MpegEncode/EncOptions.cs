@@ -109,11 +109,14 @@ internal sealed class MpvOptions
     public int BitRateTolerance, BufferSize, GopSize, MaxBFrames, QMin, QMax, QDiff, Strict;
     public float QBlur, QComp, BQFactor, BQOffset, IQFactor, IQOffset, LumiMask, TcplxMask, ScplxMask, PMask, DarkMask, MaxVbvUse, MinVbvUse;
     public int DctAlgo, IdctAlgo, MeCmp, SubCmp, MbCmp, PreCmp, IldctCmp, DiaSize, LastPred, PreDiaSize, SubpelQuality, MeRange, Mbd, MbLMin, MbLMax, BidirRefine, KeyintMin;
+    public bool FrameThreads;
     public int InitialOccupancy, IntraDcPrecision, NsseWeight, Trellis, Mv0Threshold, Slices, Threads, Profile, Level;
     public ushort[]? IntraMatrix, InterMatrix, ChromaIntraMatrix;
     public int LumaElim, ChromaElim, NoiseShaping, ErrorRate;
     public float QSquish, QModAmp, InitCplx, BufAggressivity, BorderMask;
     public int QModFreq, LMin, LMax, SkipThreshold, SkipFactor, SkipExp, SkipCmp, NoiseReduction, RtpPayload;
+    /// <summary>-rc_override: frames and either a quantiser or a factor.</summary>
+    public (int Start, int End, int QScale, float Factor)[] RcOverride = [];
     public string? RcEq, StatsIn;
     public int BStrategy, BSensitivity, BrdScale, MotionEst, MePenaltyCompensation, MePre, IntraPenalty, ScThreshold;
 
@@ -182,6 +185,7 @@ internal sealed class MpvOptions
         Trellis = r.Int("trellis", 0);
         Mv0Threshold = r.Int("mv0_threshold", 256, 0);
         Slices = r.Int("slices", 0, 0);
+        FrameThreads = r.Str("thread_type") is null or "1" or "3" or "auto" || r.Str("thread_type")!.Contains("frame");
         Threads = r.Int("threads", 1, 0, int.MaxValue, ("auto", 0));
         MaxVbvUse = r.Flt("rc_max_vbv_use", 0, 0);
         MinVbvUse = r.Flt("rc_min_vbv_use", 3, 0);
@@ -201,6 +205,7 @@ internal sealed class MpvOptions
         QModAmp = r.Flt("rc_qmod_amp", 0);
         QModFreq = r.Int("rc_qmod_freq", 0);
         RcEq = r.Str("rc_eq");
+        if (r.Str("rc_override") is { Length: > 0 } rco) RcOverride = [.. rco.Split('/').Select(ParseRcOverride)];
         InitCplx = r.Flt("rc_init_cplx", 0);
         BufAggressivity = r.Flt("rc_buf_aggressivity", 1);
         BorderMask = r.Flt("border_mask", 0);
@@ -221,5 +226,12 @@ internal sealed class MpvOptions
         IntraPenalty = r.Int("intra_penalty", 0, 0);
         ScThreshold = r.Int("sc_threshold", 0);
         StatsIn = r.Str("stats_in");
+    }
+
+    private static (int, int, int, float) ParseRcOverride(string s)
+    {
+        string[] f = s.Split(',');
+        if (f.Length < 3 || !int.TryParse(f[0], out int start) || !int.TryParse(f[1], out int end) || !int.TryParse(f[2], out int q)) throw SharpFFException.InvalidArgument("error parsing rc_override");
+        return q > 0 ? (start, end, q, 1) : (start, end, 0, (float)(-q / 100.0));
     }
 }

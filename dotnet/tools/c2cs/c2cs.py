@@ -71,6 +71,12 @@ class Module:
         self.name, self.cfg = name, cfg
         self.base = done.get(cfg.get('base', 'Dsp'))
         self.known = set(CLIB) | (self.base.known if self.base else set())
+        # names that only some classes see
+        chain = [name]; c = cfg
+        while (b := c.get('base', 'Dsp' if chain[-1] != 'Dsp' else None)): chain.append(b); c = MODULES[b]
+        chain.append(c.get('root', 'CLib'))
+        for n, (k, inherited) in OWNED.items():
+            if not (k in chain if inherited else name == k): self.known.discard(n)
         self.reps = dict(self.base.reps) if self.base else {}      # key -> 'sptr' | 'box' | 'ref'
         self.funcs = dict(self.base.funcs) if self.base else {}    # key -> (params types, ret)
         self.fields = dict(self.base.fields) if self.base else {}  # record -> [(name, type)]
@@ -261,6 +267,16 @@ class TU:
             t = self.T(c)
             if not c.get('name'): r += self.fieldlist(t[1]) if t[0] == 'rec' else []
             else: r.append((c['name'], t))
+        return r
+
+    def bitfields(self, name):
+        """Widths of the bit fields of a record"""
+        n = self.top.get('struct ' + name) or {}; r = {}
+        for c in n.get('inner', []):
+            if c['kind'] != 'FieldDecl' or not c.get('isBitfield'): continue
+            x = c['inner'][0]
+            while x['kind'] != 'ConstantExpr' and x['kind'] != 'IntegerLiteral' and x.get('inner'): x = x['inner'][0]
+            r[c.get('name')] = int(x['value'])
         return r
 
     def T(self, n):
@@ -747,7 +763,7 @@ class Tr:
     def want_enum(self, name, d):
         if name in self.m.emitted:
             # Another file may define a constant of this name with another value; consts() compares them.
-            if self.m.base and name in self.m.base.emitted and name not in CLIB: self.m.extconst.add((name, self.tu.path))
+            if self.m.base and name in self.m.base.emitted and (name not in CLIB or name in OWNED): self.m.extconst.add((name, self.tu.path))
             return
         self.m.emitted.add(name)
         if name in self.tu.local: self.m.delcode.append(f'public const int {name} = {self.tu.local[name]};'); return
@@ -1555,6 +1571,18 @@ class Tr:
             return all(self.allzero(c) for c in it)
         return n['kind'] == 'IntegerLiteral' and n['value'] == '0'
 
+    def changed(self, b, pid):
+        """Is a member of the structure with this id assigned, or its address taken?"""
+        r = []
+        def base(x):
+            x = noparen(x)
+            while x['kind'] in ('MemberExpr', 'ArraySubscriptExpr', 'ImplicitCastExpr') and not x.get('isArrow') and x.get('castKind') != 'LValueToRValue': x = noparen(x['inner'][0])
+            return x['kind'] == 'DeclRefExpr' and x['referencedDecl']['id'] == pid
+        def g(x, p):
+            k = x['kind']
+            if (k == 'CompoundAssignOperator' or k == 'BinaryOperator' and x['opcode'] == '=' or k == 'UnaryOperator' and x['opcode'] in ('++', '--', '&')) and base(x['inner'][0]): r.append(x)
+        walk(b, g); return bool(r)
+
     # ---- top level -------------------------------------------------------------------------------------------------------------------
     def function(self, n):
         name = self.fkey(n['name']); m = self.m; self.fname = name; self.fn = n
@@ -1577,6 +1605,12 @@ class Tr:
             elif r == 'box':
                 sig.append(f'{self.cs(t)} {nm}_'); ty = self.cs(('ptr', t), 'sptr'); h = f'{name}_{nm.strip("@")}'
                 m.hoisted.append(f'private {ty} {h} = {box1(ty, t)};'); copies += [f'{ty} {nm} = {h};', f'{nm}.V = {nm}_;']
+            elif t[0] == 'rec' and t[1] not in VALUESTRUCTS and self.changed(b, p['id']):
+                # passed by value in C, a reference in C#
+                ty = self.cs(t); sig.append(f'{ty} {nm}_'); h = f'{name}_{nm.strip("@")}'
+                if self.recursive: copies.append(f'{ty} {nm} = new {ty}();')
+                else: m.hoisted.append(f'private {ty} {h} = new {ty}();'); copies.append(f'{ty} {nm} = {h};')
+                copies.append(f'{nm}.CopyFrom({nm}_);')
             else: sig.append(f'{self.cs(t, r)} {nm}')
         L = n['R'] or n['L']
         self.cpos = L[1]
@@ -1639,7 +1673,12 @@ class Tr:
                 out.append(f'        public {self.cs(t)} {f2} = new();'); copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear();')
             else:
                 r = 'object' if f in OBJFIELDS and t == ('ptr', VOID) else rep
-                out.append(f'        public {self.cs(t, r)} {f2};'); copy.append(f'{f2} = o.{f2};'); clear.append(f'{f2} = {self.default(t, r)};')
+                w = self.tu.bitfields(name).get(f)
+                if w is not None and w < t[1]:
+                    ty = self.cs(t, r); k = 32 if t[1] <= 32 else 64
+                    out.append(f'        private {ty} _{f};'); out.append(f'        public {ty} {f2} {{ get => _{f}; set => _{f} = ' + (f'({ty})(value << {k - w} >> {k - w})' if t[2] else f'({ty})(value & {(1 << w) - 1}{"UL" if k == 64 else ""})') + '; }')
+                else: out.append(f'        public {self.cs(t, r)} {f2};')
+                copy.append(f'{f2} = o.{f2};'); clear.append(f'{f2} = {self.default(t, r)};')
         if ctor: out.append(f'        public {name}() {{ {" ".join(ctor)} }}')
         out += [f'        public void CopyFrom({name} o) {{ {" ".join(copy)} }}', f'        public void Clear() {{ {" ".join(clear)} }}', '    }', '']
         m.code[self.tu.idx] += out
@@ -2034,7 +2073,8 @@ def manifest():
         for f in os.listdir(d):
             if not f.endswith('.cs') or f in ('MpvCtx.cs', 'Mss2Wmv9.cs'): continue # their constants belong to other classes
             t = open(f'{d}/{f}').read()
-            c = re.findall(r'\b(?:class|struct|delegate \w+) (\w+)', t); s |= set(c); api |= set(c)
+            # not the types that hand-written parts of a module keep to themselves: C structures of other modules have the same names
+            c = re.findall(r'^(?!\s*private\b)[^\n]*?\b(?:class|struct|delegate \w+) (\w+)', t, re.M); s |= set(c); api |= set(c)
             s |= set(re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public (?:static |const |readonly )+[\w<>\[\]?.]+ @?(\w+)', t, re.M))
             for nm, ps in re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public static [\w<>\[\]?.]+ @?(\w+)(?:<\w+>)?\(([^()]*)\)(?: where [^\n]*?)?(?: =>|\s*\{|\s*\n)', t, re.M):
                 L = sigs.setdefault(nm, [])
@@ -2047,6 +2087,8 @@ def manifest():
 
 VLA = 65536
 VALPTR = {'bytestream2_init', 'avio_read', 'init_get_bits', 'init_get_bits8', 'ffio_read_size'}
+# Names of hand-written parts of one class: (class, also for the classes derived from it)
+OWNED = {'Node': ('Dsp', False), 'AV_EF_EXPLODE': ('Dsp', True), 'AVERROR_EOF': ('CLibBsf', True)}
 TMP = os.environ.get('C2CS_TMP', '/tmp/c2cs'); os.makedirs(TMP, exist_ok=True)
 CLIB, APISTRUCTS, CLIBSIG = manifest()
 
@@ -2078,7 +2120,9 @@ def main():
     names = sys.argv[1:] or list(MODULES)
     gc.disable()
     bases = {x.get('base', 'Dsp') for x in MODULES.values()}
-    for n in [n for n in names if n in bases]: print(run(n), flush=True)
+    # Each module in a process of its own: a syntax tree takes up to 1 GB, and nothing is collected.
+    with multiprocessing.Pool(1, maxtasksperchild=1) as p:
+        for r in p.imap(run, [n for n in names if n in bases], 1): print(r, flush=True)
     rest = [n for n in names if n not in bases]
     if len(rest) < 2: rest = [print(run(n)) for n in rest]
     else:

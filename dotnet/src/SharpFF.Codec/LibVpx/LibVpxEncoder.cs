@@ -116,7 +116,7 @@ namespace SharpFF.Codec.LibVpx
                 try { c.Statistics = Convert.FromBase64String(text.Trim()); }
                 catch (FormatException) { throw new SharpFFException(ErrorCode.InvalidData, "Stat buffer decode failed"); }
             }
-            if (reader.Int("profile", -99) is not -99 and var profile) c.Profile = profile;
+            if (reader.Int("profile", -99, int.MinValue, int.MaxValue, ("unknown", -99), ("main10", 2)) is not -99 and var profile) c.Profile = profile;
             // both values mean the same: FFmpeg passes a truth value to the library, which has a second mode for "partitions"
             c.ErrorResilient = reader.Flags("error-resilient", 0, ("default", 1), ("partitions", 2)) != 0 || (legacy & 1) != 0 ? 1 : 0;
             ReadTemporalLayers(reader.Str("ts-parameters"));
@@ -141,9 +141,10 @@ namespace SharpFF.Codec.LibVpx
             Set(VpxControl.Tuning, reader.Int("tune", -1, -1, int.MaxValue, ("psnr", 0), ("ssim", 1)), optional: true);
             if (altRef != 0 && hasAlpha && !_vp9) throw SharpFFException.InvalidArgument("Transparency encoding with auto_alt_ref does not work");
             Set(VpxControl.Sharpness, reader.Int("sharpness", -1, -1, 7), optional: true);
+            int noise = reader.Int("noise-sensitivity", 0, 0, 4); // an option of both, which VP9 ignores
             if (!_vp9)
             {
-                Set(VpxControl.NoiseSensitivity, reader.Int("noise-sensitivity", 0, 0, 4));
+                Set(VpxControl.NoiseSensitivity, noise);
                 Set(VpxControl.TokenPartitions, int.Log2(Math.Max(1, reader.Int("slices", 0, 0))));
             }
             Set(VpxControl.StaticThreshold, reader.Int("static-thresh", 0, 0));
@@ -309,6 +310,8 @@ namespace SharpFF.Codec.LibVpx
             _layerFlags[3] = VpxFlags.NoRefLast | VpxFlags.NoUpdateLast | noUpdateOther | (mode == 3 ? VpxFlags.NoRefAltRef : 0);
         }
 
+        private VpxReferenceConfig? _references;
+
         /// <summary>vpx_parse_ref_frame_config: which references a frame uses and replaces.</summary>
         private void ReadReferences(string text)
         {
@@ -317,7 +320,8 @@ namespace SharpFF.Codec.LibVpx
                 Log.Warn("Ignoring ref-frame-config for a non-VP9 codec");
                 return;
             }
-            var svc = _codec.UseReferenceConfig();
+            // what a picture does not name stays as the last one set it, at first 0
+            var svc = _references ??= new VpxReferenceConfig { GoldenIdx = 0, AltRefIdx = 0 };
             foreach (var pair in text.Split(':'))
             {
                 int split = pair.IndexOf('=');
@@ -335,6 +339,7 @@ namespace SharpFF.Codec.LibVpx
                     case "rfc_reference_duration": svc.Duration = value; break;
                 }
             }
+            _codec.UseReferenceConfig().CopyChoices(svc);
         }
 
         // --- regions of interest ---
@@ -434,7 +439,7 @@ namespace SharpFF.Codec.LibVpx
                 flags |= _layerFlags[_temporalIndex];
                 layer = _config.TsLayerId[_temporalIndex];
             }
-            if (layer >= 0) _codec.SetTemporalLayer(layer);
+            if (layer >= 0 && _codec.SetTemporalLayer(layer) is { } error) Log.Warn($"Failed to set the temporal layer codec control: {error}");
             long pts = frame?.Pts ?? 0, duration = frame?.Duration ?? 0;
             if (duration == 0) duration = Par.FrameRate is { Num: > 0, Den: > 0 } rate ? MathUtil.RescaleQ(1, new(rate.Den, rate.Num), TimeBase) : 1;
             _codec.Encode(frame, 0, pts, duration, flags, _deadline);

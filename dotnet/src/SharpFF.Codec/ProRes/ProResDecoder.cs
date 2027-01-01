@@ -16,7 +16,7 @@ internal sealed class ProResDecoder : Decoder
     }
 
     private readonly int _depth;
-    private readonly bool _skipAlpha;
+    private readonly bool _gray, _skipAlpha;
     private readonly int _primaries, _transfer, _matrix; // of the container
     private readonly byte[] _progressiveScan = new byte[64], _interlacedScan = new byte[64];
     private readonly byte[] _qmatLuma = new byte[64], _qmatChroma = new byte[64];
@@ -44,11 +44,14 @@ internal sealed class ProResDecoder : Decoder
         if (Par.Profile < 0) Log.Warn($"Unknown prores profile {par.CodecTag}");
         Par.BitsPerRawSample = _depth;
         (_primaries, _transfer, _matrix) = (par.ColorPrimaries, par.ColorTransfer, par.ColorSpace);
+        _gray = options.Gray;
         _skipAlpha = options.GetInt("skip_alpha", 0) != 0;
         SimpleIdct.TransposeScan(ProResData.ProgressiveScan, _progressiveScan);
         SimpleIdct.TransposeScan(ProResData.InterlacedScan, _interlacedScan);
         _scan = _progressiveScan;
     }
+
+    protected override bool HandlesSkipFrame => true;
 
     protected override void Decode(Packet packet)
     {
@@ -56,6 +59,7 @@ internal sealed class ProResDecoder : Decoder
         int size = packet.Size;
         if (size < 28 || !data.Slice(4, 4).SequenceEqual("icpf"u8)) throw SharpFFException.InvalidData("invalid frame header");
         int pos = 8 + DecodeFrameHeader(data[8..size]);
+        if (SkipFrame == CodecOptions.DiscardAll) return;
 
         var frame = NewFrame();
         try
@@ -229,9 +233,10 @@ internal sealed class ProResDecoder : Decoder
 
         if (!DecodePlane(buf, ySize, slice.MbCount, 2, true, luma, frame.Data(0)[lumaPos..], lumaStride)) return ClearSlice(slice, frame, 0);
         int log2Blocks = _chroma444 ? 2 : 1;
+        if (_gray) ClearSlice(slice, frame, 1, 3);
         // some encodes have empty chroma scans to simulate grayscale
-        if (!DecodePlane(buf[ySize..], uSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(1)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 1);
-        if (!DecodePlane(buf[(ySize + uSize)..], vSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(2)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 2);
+        else if (!DecodePlane(buf[ySize..], uSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(1)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 1);
+        else if (!DecodePlane(buf[(ySize + uSize)..], vSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(2)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 2);
         if (_alphaInfo != 0 && aSize != 0) DecodeAlpha(buf[(ySize + uSize + vSize)..], aSize, slice.MbCount, frame.Data(3)[lumaPos..], lumaStride);
         else if (_alphaInfo != 0) ClearSlice(slice, frame, 3);
         return true;
@@ -241,11 +246,11 @@ internal sealed class ProResDecoder : Decoder
     /// The planes of a damaged slice from <paramref name="plane"/> on. C leaves them as they are in the buffer: zero in a new one,
     /// anything in a recycled one. Always zero here, so that the output is reproducible.
     /// </summary>
-    private bool ClearSlice(in Slice slice, Frame frame, int plane)
+    private bool ClearSlice(in Slice slice, Frame frame, int plane, int end = 4)
     {
         var d = PixelFormats.Get(frame.PixelFormat);
         int field = _frameType != 0 ? 1 : 0, first = field != 0 && _firstField != _topFieldFirst ? 1 : 0;
-        for (int p = plane; p < frame.PlaneCount; p++)
+        for (int p = plane; p < Math.Min(frame.PlaneCount, end); p++)
         {
             int stride = frame.Stride(p), line = d.LineSize(p, slice.MbCount * 16), pos = d.LineSize(p, slice.MbX * 16);
             for (int y = 0; y < 16; y++) frame.Data(p).Slice((((slice.MbY * 16 + y) << field) + first) * stride + pos, line).Clear();

@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using SharpFF.Codec;
 using SharpFF.Format;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Transcode;
@@ -22,8 +23,12 @@ internal sealed class InputFile : IDisposable
     public long TsOffset, StartTimeEffective;
     private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
+    // -readrate
+    private readonly float _rate, _catchUp;
+    private readonly double _burst;
+    private long _clock, _lag, _resumeTime, _resumeProgress;
     private int _loop;
-    private long _offsetDiscont, _lastTs = FFConst.NoPts, _duration;
+    private long _offsetDiscont, _lastTs, _duration; // like C, the first packet is compared with 0
     private Rational _durationTb = new(1, 1);
     private (long Ts, Rational Tb) _maxPts = (FFConst.NoPts, new(1, 1)), _minPts = (FFConst.NoPts, new(1, 1));
     private readonly Packet _pkt = new(), _filtered = new();
@@ -41,6 +46,7 @@ internal sealed class InputFile : IDisposable
     public InputFile(ToolOptions global, FileOptions o, int index)
     {
         (_global, Options, Index) = (global, o, index);
+        o.Apply();
         long stop = o.Time("to"), start = o.Time("ss"), sseof = o.Time("sseof");
         if (o.Get("t") is { } t)
         {
@@ -57,25 +63,48 @@ internal sealed class InputFile : IDisposable
         InputTsOffset = o.Get("itsoffset") is { } off ? ParseUtils.Duration(off) : 0;
         _loop = o.Get("stream_loop") is { } l ? ToolOptions.ParseInt(l) : 0;
         _accurateSeek = o.Flag("accurate_seek", true);
+        _rate = (float)o.Number("readrate", 0);
+        if (_rate < 0) throw SharpFFException.InvalidArgument("Option -readrate must be non-negative.");
+        if (_rate == 0 && o.Flag("re")) _rate = 1;
+        if (_rate != 0)
+        {
+            _burst = o.Number("readrate_initial_burst", 0) is var burst and not 0 ? burst : 0.5;
+            _catchUp = (float)o.Number("readrate_catchup", 0) is var c and not 0 ? c : (float)(_rate * 1.05);
+            if (_burst < 0) throw SharpFFException.InvalidArgument("Option -readrate_initial_burst must be non-negative.");
+            if (_catchUp < _rate) throw SharpFFException.InvalidArgument("Option -readrate_catchup must not be less than -readrate.");
+        }
 
         var opts = o.FormatOptions();
         string? format = o.Get("f");
+        var forced = format is null ? null : FormatRegistry.FindDemuxer(format) ?? throw SharpFFException.InvalidArgument($"Unknown input format: '{format}'");
         // options some demuxers have
-        if (o.Get("s") is { } size) opts["video_size"] = size;
-        if (o.Get("r") is { } rate && format is not null) opts["framerate"] = rate;
-        if (o.Get("pix_fmt") is { } pix) opts["pixel_format"] = pix;
+        bool Has(string name) => forced is not null && AvOptions.IsDemuxerOption(forced.Name, name);
         if (o.Get("ar") is { } ar) opts["sample_rate"] = ar;
-        if (o.Get("ac") is { } ac) opts["channels"] = ac;
-        if (o.Get("ch_layout") is { } cl) opts["ch_layout"] = cl;
+        if (o.Get("ac") is { } ac && Has("ch_layout")) opts["ch_layout"] = ac + "C";
+        if (o.Get("ch_layout") is { } cl && Has("ch_layout")) opts["ch_layout"] = cl;
+        if (o.Get("r") is { } rate && Has("framerate")) opts["framerate"] = rate;
+        if (o.Get("s") is { } size) opts["video_size"] = size;
+        if (o.Get("pix_fmt") is { } pix) opts["pixel_format"] = pix;
+        SharpFFException? unknown = null;
+        foreach (var (spec, _) in s_forcedCodecs)
+            foreach (var c in o.All("c"))
+                if (c.Spec == spec)
+                {
+                    try { InputStream.CheckDecoder(c.Value, spec); }
+                    catch (SharpFFException e) { unknown ??= e; }
+                    break;
+                }
+        if (unknown is not null) throw unknown;
         foreach (var c in o.All("c"))
             foreach (var (spec, name) in s_forcedCodecs)
                 if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
         Demuxer = global.Job is { } job && job.Sources.TryGetValue(o.Url, out var source) ? FormatRegistry.Open(source, o.Url, opts)
             : global.Job is { } j && j.Streams.TryGetValue(o.Url, out var stream) ? FormatRegistry.Open(stream, format, opts)
-            : FormatRegistry.Open(o.Url == "-" ? "pipe:" : o.Url, format, opts);
+            : FormatRegistry.Open(o.Url == "-" ? "fd:" : o.Url, format, opts);
         try
         {
             if (LacksData) throw IndexAtEnd();
+            AvOptions.CheckInput(opts.Keys.Where(k => !o.Library.Exists(x => (x.Use & OptionUse.Codec) != 0 && x.Key == k)), Demuxer.Name, UrlProtocols.Nested(o.Url));
             if (start != FFConst.NoPts && sseof != FFConst.NoPts)
             {
                 Log.Warn($"Cannot use -ss and -sseof both, using -ss for {o.Url}");
@@ -107,6 +136,7 @@ internal sealed class InputFile : IDisposable
             StartTimeEffective = Demuxer.StartTime;
             TsOffset = InputTsOffset - (CopyTs ? global.StartAtZero && Demuxer.StartTime != FFConst.NoPts ? Demuxer.StartTime : 0 : timestamp);
             foreach (var st in Demuxer.Streams) Streams.Add(new(this, st));
+            o.CheckUsed();
             for (int i = 0; i < Demuxer.StreamGroups.Count; i++) AddGroup(Demuxer.StreamGroups[i], i);
         }
         catch
@@ -199,6 +229,7 @@ internal sealed class InputFile : IDisposable
             b.Merge = e.Merge = new(b.St, e.St);
             (e.IsEnhancement, e.St.Discard) = (true, false);
         }
+        foreach (var p in Demuxer.Programs) p.Discard = !p.StreamIndexes.Exists(i => !Streams[i].St.Discard); // discard_unused_programs
         Finished = !Streams.Exists(static s => s.Used);
     }
 
@@ -224,10 +255,27 @@ internal sealed class InputFile : IDisposable
         Progress = ist.Dts;
         bool copyEof = RecordingTime != long.MaxValue &&
             ist.Dts >= RecordingTime + (CopyTs ? (StartTime == FFConst.NoPts ? 0 : StartTime) + (_global.StartAtZero ? 0 : StartTimeEffective) : 0);
+        if (_rate != 0) LimitRate();
         bool more = ist.Send(_pkt, _filtered, copyEof);
         _pkt.Unref();
         if (!more) Finish();
         if (ist.Finished && Streams.TrueForAll(static s => !s.Used || s.Finished)) Finish();
+    }
+
+    /// <summary>readrate_sleep.</summary>
+    private void LimitRate()
+    {
+        long start = CopyTs ? (StartTimeEffective == FFConst.NoPts || _global.StartAtZero ? 0 : StartTimeEffective) + (StartTime == FFConst.NoPts ? 0 : StartTime) : 0;
+        long progress = long.MaxValue, burst = (long)(1_000_000 * _burst);
+        foreach (var s in Streams) if (!s.St.Discard && !s.Finished && s.FirstDts != FFConst.NoPts) progress = Math.Min(progress, s.Dts - Math.Max(s.FirstDts, start));
+        if (_clock == 0) _clock = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (progress == long.MaxValue || progress <= burst) return;
+        long now = System.Diagnostics.Stopwatch.GetElapsedTime(_clock).Ticks / 10;
+        long most = burst + (long)(now * _rate), lag = Math.Max(most - progress, 0), limit = most;
+        if (_lag == 0 && lag > 300_000 || lag > _lag + 300_000) (_lag, _resumeTime, _resumeProgress) = (lag, now, progress);
+        if (_lag != 0 && lag == 0) _lag = _resumeTime = _resumeProgress = 0;
+        if (_resumeTime != 0) limit = _resumeProgress + (long)((now - _resumeTime) * _catchUp);
+        if (progress > limit) Cancel.WaitHandle.WaitOne((int)Math.Min((progress - limit + 999) / 1000, int.MaxValue));
     }
 
     /// <summary>C, and with it the tool, reads such a file as if it ended there. A program must know.</summary>
@@ -390,7 +438,7 @@ internal sealed class InputStream : IDisposable
 
     // DemuxStream
     public bool WrapDone;
-    public long Dts, NextDts = FFConst.NoPts;
+    public long Dts, NextDts = FFConst.NoPts, FirstDts = FFConst.NoPts;
     private bool _sawFirst;
 
     // DecoderPriv
@@ -411,6 +459,16 @@ internal sealed class InputStream : IDisposable
     public bool Used => _copies.Count + _targets.Count + _subtitleTargets.Count > 0;
     public bool Decodes => _targets.Count > 0;
     public bool Finished { get; private set; }
+
+    /// <summary>find_codec for a decoder that -c:v, -c:a, -c:s or -c:d names, before there are streams.</summary>
+    public static void CheckDecoder(string name, string type)
+    {
+        var expected = type switch { "v" => MediaType.Video, "a" => MediaType.Audio, "s" => MediaType.Subtitle, _ => MediaType.Data };
+        CodecId? id = CodecRegistry.FindDecoder(name)?.Id ?? SubtitleRegistry.FindDecoder(name)?.Id;
+        if (id is null && CodecDescriptors.FromName(name) is { } d && (CodecRegistry.FindDecoder(d.Id) is not null || SubtitleRegistry.FindDecoder(d.Id) is not null)) id = d.Id;
+        if (id is null) throw new SharpFFException(ErrorCode.DecoderNotFound, $"Unknown decoder '{name}'{CodecRegistry.MissingHint(name)}");
+        if (CodecDescriptors.TryGet(id.Value)?.Type is { } t && t != expected) throw SharpFFException.InvalidArgument($"Invalid decoder type '{name}'");
+    }
 
     /// <summary>ist_add.</summary>
     public InputStream(InputFile file, MediaStream st)
@@ -439,7 +497,6 @@ internal sealed class InputStream : IDisposable
             st.DiscardLevel = level;
             Disabled |= level == 48;
         }
-        _options = o.CodecOptions(streams, st, programs);
         if (_isVideo)
         {
             var (rotation, h, v) = (For("display_rotation"), For("display_hflip"), For("display_vflip"));
@@ -483,6 +540,8 @@ internal sealed class InputStream : IDisposable
             else if (par.ChannelLayout is { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } && ch <= (For("guess_layout_max") is { } g ? ToolOptions.ParseInt(g) : int.MaxValue))
                 par.ChannelLayout = ChannelLayout.Default(ch);
         }
+        string? decoder = _decoderInfo?.Name ?? _subtitleInfo?.Name;
+        _options = decoder is null ? [] : o.CodecOptions(streams, st, decoder, programs);
         Par = par.Clone();
         if (st.SampleAspectRatio.Num != 0) Par.SampleAspectRatio = st.SampleAspectRatio;
         if (For("bsf") is { Length: > 0 } bsf)
@@ -554,7 +613,9 @@ internal sealed class InputStream : IDisposable
         }
         (f.TrimStart, f.TrimDuration) = File.Trim;
         (f.AutoRotate, f.Reinit, f.DropChanged) = (_autoRotate, _reinit, _dropChanged);
-        f.Fallback = _decoder.Par;
+        f.Fallback = _decoder.Par.Clone(); // as they are before the first packet
+        // some decoders here forget the format when they are opened, those of C keep the one that the stream analysis found
+        if (_isVideo && f.Fallback.PixelFormat == PixelFormat.None) f.Fallback.PixelFormat = Par.PixelFormat;
         f.DecoderTimeBase = St.TimeBase;
     }
 
@@ -578,6 +639,7 @@ internal sealed class InputStream : IDisposable
             _sawFirst = true;
             Dts = St.AvgFrameRate.Num != 0 ? (long)(-Par.VideoDelay * 1000000 / St.AvgFrameRate.ToDouble()) : 0;
             if (p.Pts != FFConst.NoPts) Dts += MathUtil.RescaleQ(p.Pts, p.TimeBase, Rational.TimeBaseQ);
+            FirstDts = Dts;
         }
         if (NextDts == FFConst.NoPts) NextDts = Dts;
         if (p.Dts != FFConst.NoPts) NextDts = MathUtil.RescaleQ(p.Dts, p.TimeBase, Rational.TimeBaseQ);
@@ -687,6 +749,7 @@ internal sealed class InputStream : IDisposable
         while (Receive())
         {
             File.Cancel.ThrowIfCancellationRequested();
+            if (File.ExitOnError && (_frame.HasDecodeErrors || (_frame.Flags & FrameFlags.Corrupt) != 0)) throw SharpFFException.InvalidData("corrupt decoded frame");
             _frame.TimeBase = St.TimeBase;
             if (_isVideo) ProcessVideo(_frame);
             else _audio.Process(_frame, St.TimeBase);
@@ -729,7 +792,7 @@ internal sealed class InputStream : IDisposable
     /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
     private void ProcessVideo(Frame f)
     {
-        if (f.BestEffortTimestamp != FFConst.NoPts || _unreliable) f.Pts = f.BestEffortTimestamp;
+        if (f.BestEffortTimestamp != FFConst.NoPts || _unreliable || _decoder!.SetsBestEffortTimestamps) f.Pts = f.BestEffortTimestamp;
         bool forced = FrameRate.Num != 0;
         if (forced) (f.Pts, f.Duration, f.TimeBase) = (FFConst.NoPts, 1, FrameRate.Invert());
         if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;

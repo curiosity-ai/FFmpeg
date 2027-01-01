@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using SharpFF.Codec;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -57,13 +58,8 @@ internal sealed partial class HlsDemuxer
 
     // ----- text -----
 
-    /// <summary>ff_make_absolute_url for local files.</summary>
-    private static string Absolute(string? root, string url)
-    {
-        if (root is null || url.StartsWith('/') || url.Contains("://") || url.StartsWith("file:") || url.StartsWith("data:")) return url;
-        int slash = root.LastIndexOf('/');
-        return slash < 0 ? url : root[..(slash + 1)] + url;
-    }
+    /// <summary>ff_make_absolute_url.</summary>
+    private static string Absolute(string? root, string url) => RelativeUrl.Resolve(root, url);
 
     /// <summary>ff_parse_key_value.</summary>
     private static Dictionary<string, string> Attributes(ReadOnlySpan<char> s)
@@ -210,10 +206,20 @@ internal sealed partial class HlsDemuxer
     }
 
     /// <summary>The part of open_url that decides which files may be read.</summary>
+    /// <summary>open_url.</summary>
+    private Stream OpenInput(string url, CodecOptions? options = null)
+    {
+        CheckUrl(url);
+        return UrlProtocols.Open(url, false, Lists, options is null ? null : new(options), out _);
+    }
+
     private void CheckUrl(string url)
     {
-        if (url.Contains("://") || url.StartsWith("data:")) throw SharpFFException.NotSupported($"'{url}': only local files are supported");
-        if (_allowed != "ALL" && !OptionText.HasExtension(url, _allowed))
+        string? inner = url.StartsWith("crypto") && url.Length > 6 && url[6] is '+' or ':' ? url[7..] : url.StartsWith("data") && url.Length > 4 && url[4] is '+' or ':' ? url[5..] : null;
+        string protocol = (inner is null ? null : UrlProtocols.Find(inner)) ?? UrlProtocols.Find(url) ?? throw SharpFFException.InvalidData($"{url}: unknown protocol");
+        bool named = url.StartsWith(protocol + ":") || inner?.StartsWith(protocol + ":") == true;
+        if (protocol is not ("file" or "data" or "http" or "https" or "httpproxy") || !named && protocol != "file") throw SharpFFException.InvalidData($"{url}: the protocol '{protocol}' is not allowed in a playlist");
+        if (protocol == "file" && _allowed != "ALL" && !OptionText.HasExtension(url, _allowed))
             throw SharpFFException.InvalidData($"Filename extension of '{url}' is not a common multimedia extension, blocked for security reasons. If you wish to override this adjust allowed_extensions, you can set it to 'ALL' to allow all");
     }
 
@@ -241,8 +247,7 @@ internal sealed partial class HlsDemuxer
         if (input is not null) text = ReadText(input);
         else
         {
-            CheckUrl(url);
-            using var io = IOReader.OpenFile(url);
+            using var io = new IOReader(OpenInput(url));
             text = ReadText(io);
         }
         if (pls is not null) pls.LoadTime = start;
@@ -299,7 +304,12 @@ internal sealed partial class HlsDemuxer
                         break;
                     case "#EXT-X-KEY" when colon > 0:
                         var k = Attributes(arg);
-                        keyType = k.GetValueOrDefault("METHOD") switch { "AES-128" => KeyType.Aes128, "SAMPLE-AES" => KeyType.SampleAes, _ => KeyType.None };
+                        keyType = k.GetValueOrDefault("METHOD") switch
+                        {
+                            "AES-128" => KeyType.Aes128,
+                            { } m when m.StartsWith("SAMPLE-AES", StringComparison.Ordinal) => KeyType.SampleAes, // C keeps ten characters, so SAMPLE-AES-CTR is the same
+                            _ => KeyType.None,
+                        };
                         iv = k.GetValueOrDefault("IV", "").StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Hex(k["IV"].AsSpan(2), 16) : null;
                         key = k.GetValueOrDefault("URI", "");
                         break;

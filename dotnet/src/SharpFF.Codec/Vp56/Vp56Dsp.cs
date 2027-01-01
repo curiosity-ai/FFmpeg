@@ -11,6 +11,8 @@ internal static class Vp56Dsp
 {
     public static void IdctPut(HPtr<byte> d, int stride, HPtr<short> b) => Vp3Dsp.Idct(d.A!, d.O, stride, b.Span(64), false);
     public static void IdctAdd(HPtr<byte> d, int stride, HPtr<short> b) => Vp3Dsp.Idct(d.A!, d.O, stride, b.Span(64), true);
+    public static void Idct10Put(HPtr<byte> d, int stride, HPtr<short> b) => Vp3Dsp.Idct10(d.A!, d.O, stride, b.Span(64), false);
+    public static void Idct10Add(HPtr<byte> d, int stride, HPtr<short> b) => Vp3Dsp.Idct10(d.A!, d.O, stride, b.Span(64), true);
     public static void IdctDcAdd(HPtr<byte> d, int stride, HPtr<short> b)
     {
         Vp3Dsp.DcAdd(d.A!, d.O, stride, b[0]);

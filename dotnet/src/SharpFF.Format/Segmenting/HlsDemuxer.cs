@@ -71,7 +71,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         (_maxReload, _maxHold, _maxRetry) = (o.Int("max_reload", 100, 0), o.Int("m3u8_hold_counters", 1000, 0), o.Int("seg_max_retry", 0, 0));
         _segmentOptions = OptionText.Dictionary(o.Text("seg_format_options"));
         ParsePlaylist(Url, null, IO);
-        if (_variants.Count == 0) throw SharpFFException.InvalidData("Empty playlist");
+        if (_variants.Count == 0) throw new SharpFFException(ErrorCode.EndOfFile, "Empty playlist");
         if (_playlists.Count > 1 || _playlists[0].Segments.Count == 0)
             foreach (var p in _playlists.ToArray())
             {
@@ -97,7 +97,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         for (int i = 0; i < _variants.Count; i++)
         {
             var program = new MediaProgram(i);
-            program.Metadata["variant_bitrate"] = _variants[i].Bandwidth.ToString();
+            Meta.Set(program.Metadata, "variant_bitrate", _variants[i].Bandwidth.ToString());
             Programs.Add(program);
         }
         long highest = 0;
@@ -127,7 +127,9 @@ internal sealed partial class HlsDemuxer : Demuxer
             if (Sampled(p) && p.IdTimestamped != 0 && p.AudioSetup is { Codec: not CodecId.None } setup) p.Format = FormatRegistry.FindDemuxer(setup.Format);
             else
             {
-                p.Format = FormatRegistry.Probe(io, url) ?? throw SharpFFException.InvalidData($"Error when loading first segment '{url}'");
+                p.Format = FormatRegistry.Probe(io, url) ?? throw p.Failure ?? SharpFFException.InvalidData($"Error when loading first segment '{url}'");
+                if (p.Failure is not null) throw p.Failure;
+                p.Rewind();
                 foreach (var s in p.Segments) TestSegment(p.Format, s);
             }
         }
@@ -138,7 +140,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         }
         var options = ChildMuxer.Copy(_segmentOptions);
         if (Sampled(p) && IsMov(p)) options.TryAdd("decryption_key", Convert.ToHexStringLower(p.Key));
-        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format!, options, false, x => { foreach (var (k, v) in p.IdMetadata) x.Metadata[k] = v; });
+        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format!, options, false, x => { foreach (var (k, v) in p.IdMetadata) Meta.Set(x.Metadata, k, v); });
         if (p.DeferredExtra is { } extra)
         {
             p.DeferredExtra = null;
@@ -155,7 +157,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         }
         p.HasNoHeader = (d.Flags & DemuxerFlags.NoHeader) != 0;
         UpdateStreams(p);
-        if (p.Outer.Count > 0) foreach (var (k, v) in d.Metadata) p.Outer[0].Metadata[k] = v;
+        if (p.Outer.Count > 0) foreach (var (k, v) in d.Metadata) Meta.Set(p.Outer[0].Metadata, k, v);
         if (p.IsSubtitle)
         {
             p.CloseSubtitle();
@@ -178,8 +180,8 @@ internal sealed partial class HlsDemuxer : Demuxer
             {
                 var r = p.Renditions[n];
                 if (r.Type != type) continue;
-                if (r.Language.Length > 0) st.Metadata["language"] = r.Language;
-                if (r.Name.Length > 0) st.Metadata["comment"] = r.Name;
+                if (r.Language.Length > 0) Meta.Set(st.Metadata, "language", r.Language);
+                if (r.Name.Length > 0) Meta.Set(st.Metadata, "comment", r.Name);
                 st.Disposition |= r.Disposition;
             }
             if (n >= p.Renditions.Count) break;
@@ -191,7 +193,7 @@ internal sealed partial class HlsDemuxer : Demuxer
         st.Par = ist.Par.Clone();
         if (p.IdTimestamped != 0) st.SetTimeBase(1, 90000, 33); else st.SetTimeBase(ist.TimeBase.Num, ist.TimeBase.Den, ist.PtsWrapBits);
         st.Disposition |= ist.Disposition;
-        foreach (var (k, v) in ist.Metadata) st.Metadata[k] = v;
+        foreach (var (k, v) in ist.Metadata) Meta.Set(st.Metadata, k, v);
         ParametersChanged(st);
     }
 
@@ -214,7 +216,7 @@ internal sealed partial class HlsDemuxer : Demuxer
                     first ??= _variants[i];
                     same &= first.Bandwidth == _variants[i].Bandwidth;
                 }
-            if (first is not null && same) st.Metadata["variant_bitrate"] = first.Bandwidth.ToString();
+            if (first is not null && same) Meta.Set(st.Metadata, "variant_bitrate", first.Bandwidth.ToString());
             CopyStream(st, p, ist);
             if (_firstTimestamp != NoPts) st.StartTime = MathUtil.RescaleQ(_firstTimestamp, s_us, st.TimeBase);
         }
@@ -267,7 +269,7 @@ internal sealed partial class HlsDemuxer : Demuxer
     {
         if (_curTimestamp != NoPts) return _curTimestamp;
         foreach (var p in _playlists)
-            if (!p.IsSubtitle && p.Needed && p.Pkt.Size > 0 && p.Pkt.Dts != NoPts) return MathUtil.RescaleQ(p.Pkt.Dts, TimeBaseOf(p), s_us);
+            if (!p.IsSubtitle && p.Needed && p.HasPacket && p.Pkt.Dts != NoPts) return MathUtil.RescaleQ(p.Pkt.Dts, TimeBaseOf(p), s_us);
         return NoPts;
     }
 
@@ -375,34 +377,36 @@ internal sealed partial class HlsDemuxer : Demuxer
         if (adjusted) foreach (var st in Streams) st.StartTime = MathUtil.RescaleQ(_firstTimestamp, s_us, st.TimeBase);
     }
 
-    /// <summary>Reads until the packet for the seek target is there.</summary>
-    private void Fill(Playlist p)
+    /// <summary>Reads until the packet for the seek target is there. It may be empty, as some cues are.</summary>
+    private void Fill(Playlist p) => p.HasPacket = Read(p);
+
+    private bool Read(Playlist p)
     {
         while (true)
         {
             if (!(p.IsSubtitle ? ReadCue(p) : p.Inner!.ReadFrame(p.Pkt)))
             {
                 p.Pkt.Unref();
-                return;
+                return false;
             }
             if (p.IdTimestamped != 0 && p.Pkt.StreamIndex == 0) SetId3Timing(p);
             Anchor(p);
             if (Sampled(p) && !IsMov(p)) (_decryptor ??= new()).Decrypt(p.Inner!.Streams[p.Pkt.StreamIndex].Par.CodecId, p.Pkt, p.Key, p.Current!.Iv);
-            if (p.SeekTimestamp == NoPts) return;
+            if (p.SeekTimestamp == NoPts) return true;
             if (p.SeekStream < 0 || p.SeekStream == p.Pkt.StreamIndex)
             {
                 if (p.Pkt.Dts == NoPts)
                 {
                     p.SeekTimestamp = NoPts;
-                    return;
+                    return true;
                 }
                 var tb = TimeBaseOf(p);
                 if (MathUtil.RescaleQRnd(p.Pkt.Dts, tb, s_us, Rounding.Down) >= p.SeekTimestamp && ((p.SeekFlags & SeekFlags.Any) != 0 || p.Pkt.IsKey))
                 {
                     p.SeekTimestamp = NoPts;
-                    return;
+                    return true;
                 }
-                if (p.IsSubtitle && p.Pkt.Duration > 0 && MathUtil.RescaleQRnd(p.Pkt.Dts + p.Pkt.Duration, tb, s_us, Rounding.Down) > p.SeekTimestamp) return;
+                if (p.IsSubtitle && p.Pkt.Duration > 0 && MathUtil.RescaleQRnd(p.Pkt.Dts + p.Pkt.Duration, tb, s_us, Rounding.Down) > p.SeekTimestamp) return true;
             }
             p.Pkt.Unref();
         }
@@ -428,13 +432,13 @@ internal sealed partial class HlsDemuxer : Demuxer
             bool deferred = false;
             foreach (var p in _playlists)
             {
-                if (!p.Needed || p.Pkt.Size > 0 || p.Broken) continue;
+                if (!p.Needed || p.HasPacket || p.Broken) continue;
                 if (p.IsSubtitle && !unanchored && MediaPosition() == NoPts) deferred = true;
                 else Fill(p);
             }
             foreach (var p in _playlists)
             {
-                if (p.Pkt.Size == 0) continue;
+                if (!p.HasPacket) continue;
                 if (p.IsSubtitle) UnwrapCue(p);
                 if (min is null || IsBefore(p, min)) min = p;
             }
@@ -450,9 +454,10 @@ internal sealed partial class HlsDemuxer : Demuxer
         var ist = min.Inner!.Streams[min.Pkt.StreamIndex];
         var st = min.Outer[min.Pkt.StreamIndex];
         // timed ID3 tags, and those between ADTS frames
-        if (ist.Par.CodecId == CodecId.Timed_id3) foreach (var (k, v) in ist.Metadata) st.Metadata[k] = v;
-        if (min.Inner.Name == "aac") foreach (var (k, v) in min.Inner.Metadata) min.Outer[0].Metadata[k] = v;
+        if (ist.Par.CodecId == CodecId.Timed_id3) foreach (var (k, v) in ist.Metadata) Meta.Set(st.Metadata, k, v);
+        if (min.Inner.Name == "aac") foreach (var (k, v) in min.Inner.Metadata) Meta.Set(min.Outer[0].Metadata, k, v);
         pkt.MoveFrom(min.Pkt);
+        min.HasPacket = false;
         pkt.StreamIndex = st.Index;
         if (pkt.Dts != NoPts && (!min.IsSubtitle || _firstTimestamp != NoPts)) _curTimestamp = MathUtil.RescaleQ(pkt.Dts, ist.TimeBase, s_us);
         if (ist.Par.CodecId != st.Par.CodecId) CopyStream(st, min, ist);

@@ -14,7 +14,11 @@ public static class BitstreamFilters
     {
         var filters = new List<PacketFilter>();
         var (p, tb) = (par, timeBase);
-        foreach (string item in Split(description, ','))
+        var items = Split(description, ',');
+        // the whole list is read before the first filter starts
+        foreach (string item in items)
+            if (item.Split('=')[0] is var name && !Names.Contains(name)) throw new SharpFFException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'");
+        foreach (string item in items)
         {
             int eq = item.IndexOf('=');
             var f = Create(eq < 0 ? item : item[..eq], eq < 0 ? [] : Options(item[(eq + 1)..], FirstOption(item[..eq])), p, tb);

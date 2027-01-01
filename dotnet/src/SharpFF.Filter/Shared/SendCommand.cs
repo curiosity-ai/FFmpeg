@@ -36,7 +36,7 @@ public sealed class SendCommandFilter : Filter
         if (text.Length > 0 == file.Length > 0) throw SharpFFException.InvalidArgument("One and only one of the filename or commands options must be specified");
         if (file.Length > 0)
             try { text = File.ReadAllText(file); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw SharpFFException.InvalidArgument($"{file}: {e.Message}"); }
+            catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(file, e, file, ErrorCode.NoDevice); }
         int nul = text.IndexOf('\0');
         _s = nul < 0 ? text : text[..nul];
         var l = new List<Interval>();

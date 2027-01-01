@@ -123,7 +123,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
             end = end < 0 ? s.Length : i + end;
             string name = s[i..end];
             int k = Array.FindIndex(s_flagNames, f => f.Name == name);
-            MovFlags f = k >= 0 ? s_flagNames[k].Flag : int.TryParse(name, out int n) ? (MovFlags)n : throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{name}'");
+            MovFlags f = k >= 0 ? s_flagNames[k].Flag : (MovFlags)OptionText.Constant(name);
             flags = sign switch { '+' => flags | f, '-' => flags & ~f, _ => f };
             i = end;
         }
@@ -177,7 +177,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         var scale = new Rational(0, 1);
         foreach (var st in Streams)
         {
-            if (IsCover(st)) continue;
+            if (IsCover(st) || st.Par.CodecId == CodecId.Timed_id3) continue;
             long lcm = scale.Den / Math.Max(1, MathUtil.Gcd(scale.Den, st.TimeBase.Den)) * st.TimeBase.Den;
             scale = lcm < int.MaxValue ? new((int)MathUtil.Gcd(scale.Num, st.TimeBase.Num), (int)lcm) : new(1, 0);
         }
@@ -193,7 +193,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                 _metaTimecodes = 0;
             }
         }
-        for (int i = 0; i < Streams.Count; i++) InitTrack(_streamTracks[i], i);
+        for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecId != CodecId.Timed_id3) InitTrack(_streamTracks[i], i);
         LinkGroups();
         for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecTag == Fcc("tmcd")) _streamTracks[i].Sources.Add(0);
         EnableTracks();
@@ -448,10 +448,9 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
             IO.WriteTag("mdat");
         }
 
-        if (Meta.Get(Metadata, "creation_time") is { } time)
+        if (FormatUtil.CreationTime(Metadata) is { } time)
         {
-            if (DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)) _time = (date - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond;
-            else Log.Warn($"Failed to parse creation_time {time}");
+            _time = time / 1_000_000;
             if (_time != 0) _time += 0x7C25B080; // since 1904
         }
         if (_chapterTrack != 0) CreateChapterTrack();

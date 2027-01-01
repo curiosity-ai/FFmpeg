@@ -11,7 +11,7 @@ public sealed class DrawContext
     public readonly PixFmtDescriptor Desc;
     public readonly int[] PixelStep = new int[4], HSub = new int[4], VSub = new int[4];
     public readonly int Planes, HSubMax, VSubMax;
-    private readonly bool _mpegRange, _processAlpha;
+    private readonly bool _mpegRange, _premultiplied, _processAlpha;
     private readonly double[]? _rgb2yuv;
 
     public sealed class Color
@@ -20,15 +20,15 @@ public sealed class DrawContext
         public readonly byte[][] Comp = [new byte[16], new byte[16], new byte[16], new byte[16]];
     }
 
-    private DrawContext(PixFmtDescriptor d, int csp, ColorRange range, bool processAlpha)
+    private DrawContext(PixFmtDescriptor d, int csp, ColorRange range, bool premultiplied, bool processAlpha)
     {
         Desc = d;
-        _processAlpha = processAlpha;
+        (_premultiplied, _processAlpha) = (premultiplied, processAlpha);
         foreach (var c in d.Comp) PixelStep[c.Plane] = c.Step;
         Planes = d.PlaneCount;
         bool rgb = d.Has(PixFmtFlags.Rgb);
         if (csp == 2) csp = rgb ? 0 : 6;
-        if (!rgb) _rgb2yuv = Rgb2Yuv(csp);
+        if (!rgb) _rgb2yuv = Rgb2Yuv(csp) ?? throw SharpFFException.InvalidArgument($"drawing is not possible with the color space {csp}");
         if (range == ColorRange.Unspecified) range = FormatLists.IsForcedFullRange(d.Format) || csp == 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
         _mpegRange = range == ColorRange.Mpeg;
         HSubMax = HSub[1] = HSub[2] = d.Log2ChromaW;
@@ -71,13 +71,17 @@ public sealed class DrawContext
 
     public static int[] SupportedFormats() => FormatLists.Where(IsSupported);
 
-    public static DrawContext Create(Link l, bool processAlpha = false) => new(l.Desc, l.ColorSpace, l.ColorRange, processAlpha);
+    public static DrawContext Create(Link l, bool processAlpha = false) => new(l.Desc, l.ColorSpace, l.ColorRange, l.AlphaMode == 1, processAlpha);
+
+    /// <summary>ff_draw_init: the matrix, range and alpha mode of the link are left out.</summary>
+    public static DrawContext CreateDefault(PixFmtDescriptor d) => new(d, 2, ColorRange.Unspecified, false, false);
 
     /// <summary>ff_draw_color.</summary>
     public Color MakeColor(uint rgba)
     {
         var color = new Color { Rgba = rgba };
         Span<double> rgb = [(rgba >> 24) / 255.0, (rgba >> 16 & 255) / 255.0, (rgba >> 8 & 255) / 255.0, (rgba & 255) / 255.0];
+        if (_premultiplied) for (int i = 0; i < 3; i++) rgb[i] *= rgb[3];
         Span<double> yuv = [rgb[0], rgb[1], rgb[2], rgb[3]];
         if (_rgb2yuv is { } m) for (int i = 0; i < 3; i++) yuv[i] = rgb[0] * m[3 * i] + rgb[1] * m[3 * i + 1] + rgb[2] * m[3 * i + 2];
         for (int i = 0; i < 3; i++)

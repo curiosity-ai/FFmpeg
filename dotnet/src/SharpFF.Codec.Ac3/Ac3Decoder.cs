@@ -23,8 +23,8 @@ namespace SharpFF.Codec.Ac3
             }
             _opt.DrcScale = (float)Range("drc_scale", 1, 0, 6);
             _opt.TargetLevel = (int)Range("target_level", 0, -31, 0);
-            _opt.HeavyCompression = Range("heavy_compr", 0, 0, 1) != 0;
-            _opt.ConsistentNoise = Range("cons_noisegen", 0, 0, 1) != 0;
+            _opt.HeavyCompression = options.GetBool("heavy_compr", 0) != 0;
+            _opt.ConsistentNoise = options.GetBool("cons_noisegen", 0) != 0;
             _core = new(_opt) { Detect = Detect };
             Par.SampleFormat = SampleFormat.FltP;
             ApplyDownmix();
@@ -86,6 +86,7 @@ namespace SharpFF.Codec.Ac3
             var f = NewFrame();
             int samples = c.NumBlocks * Ac3Core.BlockSize;
             f.AllocAudio(SampleFormat.FltP, Par.ChannelLayout, samples, Par.SampleRate);
+            f.HasDecodeErrors = c.Damaged;
             for (int ch = 0; ch < Par.ChannelLayout.Channels; ch++)
                 Bytes.Write(c.Pcm.AsSpan(c.ExtendedMap[ch] * Ac3Core.FrameSamples, samples), f.AudioData(ch));
 

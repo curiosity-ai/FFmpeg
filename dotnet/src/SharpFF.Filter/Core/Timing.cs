@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_fps.c, setpts.c, settb.c, trim.c and f_select.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.Intrinsics;
 using SharpFF.Util;
@@ -214,7 +215,7 @@ public sealed class SetTbFilter : Filter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        f.Pts = Rescale(f.Pts, In.TimeBase, Out.TimeBase);
+        if (In.TimeBase != Out.TimeBase) f.Pts = MathUtil.RescaleQ(f.Pts, In.TimeBase, Out.TimeBase);
         f.Duration = MathUtil.RescaleQ(f.Duration, In.TimeBase, Out.TimeBase);
         Send(0, f);
     }
@@ -225,6 +226,7 @@ public sealed class TrimFilter : Filter, ITrim
     public long DurationEndPts => _r.DurationEndPts;
     public Rational LimitTimeBase => In.TimeBase;
     public void SetEndPts(long pts) => _r.EndPts = pts;
+    protected override bool OnCommand(string cmd, string arg) => _r.Command(Options, Name, cmd, arg);
 
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
@@ -276,7 +278,20 @@ internal struct TrimRange
     public long StartPts, EndPts, Duration, FirstPts = FFConst.NoPts;
     public readonly long DurationEndPts => Duration == 0 || FirstPts == FFConst.NoPts ? FFConst.NoPts : FirstPts + Duration;
 
-    public TrimRange(FilterOptions o) => (StartPts, EndPts) = (o.Long("start_pts", FFConst.NoPts), o.Long("end_pts", FFConst.NoPts));
+    public TrimRange(FilterOptions o)
+    {
+        if (o.Has("duration_end_pts")) throw SharpFFException.InvalidArgument("trim: duration_end_pts can only be read");
+        (StartPts, EndPts) = (o.Long("start_pts", FFConst.NoPts), o.Long("end_pts", FFConst.NoPts));
+    }
+
+    /// <summary>The only option that may change at run time.</summary>
+    public bool Command(FilterOptions o, string name, string cmd, string arg)
+    {
+        if (cmd != "end_pts" || o.Bool("disable_commands")) return false;
+        o.Set(name, cmd, arg);
+        EndPts = o.Long(cmd, FFConst.NoPts);
+        return true;
+    }
 
     public void Configure(FilterOptions o, Rational tb)
     {
@@ -292,10 +307,11 @@ public sealed class ATrimFilter : Filter, ITrim
     public long DurationEndPts => _r.DurationEndPts;
     public Rational LimitTimeBase => new(1, In.SampleRate);
     public void SetEndPts(long pts) => _r.EndPts = pts;
+    protected override bool OnCommand(string cmd, string arg) => _r.Command(Options, Name, cmd, arg);
 
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
-    private long _startSample, _endSample, _n, _next = FFConst.NoPts;
+    private long _startSample, _endSample, _n, _next; // as in C, 0 when the first frame has no timestamp
 
     public ATrimFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 
@@ -513,6 +529,7 @@ public sealed class SelectFilter : Filter
             _v[38] = f.Width;
             _v[24] = (f.Flags & FrameFlags.Interlaced) == 0 ? 0 : (f.Flags & FrameFlags.TopFieldFirst) != 0 ? 1 : 2;
             _v[9] = (int)f.PictureType;
+            _v[39] = f.SideData?.Find(static d => d.Type == 29)?.Data is { Length: >= 4 } id ? BinaryPrimitives.ReadInt32LittleEndian(id) : double.NaN; // AV_FRAME_DATA_VIEW_ID
             if (_scene)
             {
                 _v[35] = SceneScore(f);

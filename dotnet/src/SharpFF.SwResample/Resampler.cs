@@ -46,8 +46,9 @@ public sealed class Resampler : IDisposable
         if (used is 0 or > MaxChannels) throw SharpFFException.InvalidArgument("invalid channel map");
         if (o.ChannelMap is { } map) foreach (int c in map) if (c >= _inLayout.Channels) throw SharpFFException.InvalidArgument($"Channel map selects channel {c} of {_inLayout.Channels} input channels");
         ChannelLayout inl = _inLayout, outl = _outLayout;
-        if (o.UsedLayout is { } ul && ul.Channels == used) inl = ul;
-        if (inl.Channels != used || inl.Order == ChannelOrder.Unspecified) inl = ChannelLayout.Default(used);
+        if (o.UsedLayout is { } ul && ul.Channels != used) throw SharpFFException.InvalidArgument($"Used channel layout has {ul.Channels} channels, but {used} are used");
+        // the layout of the used channels replaces that of the input only when that has another number of channels or is unknown
+        if (inl.Channels != used || inl.Order == ChannelOrder.Unspecified) inl = o.UsedLayout is { Order: not ChannelOrder.Unspecified } u ? u : ChannelLayout.Default(used);
         if (outl.Order == ChannelOrder.Unspecified) outl = ChannelLayout.Default(outl.Channels);
 
         bool rematrix = outl != inl || o.RematrixVolume != 1.0 || o.Matrix is not null;
@@ -57,6 +58,7 @@ public sealed class Resampler : IDisposable
         bool mixing = matrix is { Mixing: true };
         if (mixing && _outFormat == SampleFormat.Dsd) throw SharpFFException.InvalidArgument("DSD channels can only be selected, not mixed");
 
+        if (o.ResamplerEngine != 0) throw SharpFFException.InvalidArgument("Requested resampling engine is unavailable");
         bool resample = _outRate != _inRate || o.ForceResample;
         int ibps = _inFormat.BytesPerSample, obps = _outFormat.BytesPerSample;
         var fmt = o.InternalFormat;

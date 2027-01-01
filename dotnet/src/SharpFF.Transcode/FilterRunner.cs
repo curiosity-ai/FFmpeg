@@ -89,7 +89,7 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     public string Name = "";
 
     // OutputFilterOptions
-    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, ChromaLocations;
+    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, AlphaModes, ChromaLocations;
     public ChannelLayout[]? Layouts;
     public int Width, Height;
     public bool AutoScale = true;
@@ -99,7 +99,9 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     /// <summary>-ss of the output file, subtracted from all timestamps.</summary>
     public long TsOffset;
     public string EncoderTimeBase = "";
-    public string ScaleOptions = "flags=bicubic";
+    public string ScaleOptions = "";
+    /// <summary>-apad: options of the filter apad.</summary>
+    public string? Pad;
     public FrameRateSync? Sync;
     // of graphs that stand for a stream group
     public (int Top, int Bottom, int Left, int Right)? Crop;
@@ -309,6 +311,7 @@ internal sealed class FilterRunner : IDisposable
         if (o.Formats is { Length: > 0 } f) parts.Add("pix_fmts=" + string.Join('|', f.Select(static x => PixelFormats.GetName((PixelFormat)x))));
         if (o.ColorSpaces is { Length: > 0 } s) parts.Add("color_spaces=" + string.Join('|', s.Select(ProbeTables.ColorSpace)));
         if (o.ColorRanges is { Length: > 0 } r) parts.Add("color_ranges=" + string.Join('|', r.Select(ProbeTables.ColorRange)));
+        if (o.AlphaModes is { Length: > 0 } a) parts.Add("alpha_modes=" + string.Join('|', a.Select(static x => x switch { 1 => "premultiplied", 2 => "straight", _ => "unspecified" })));
         if (o.ChromaLocations is { Length: > 0 } c) parts.Add("chroma_locations=" + string.Join('|', c.Select(ProbeTables.ChromaLocation)));
         return string.Join(':', parts);
     }
@@ -329,7 +332,6 @@ internal sealed class FilterRunner : IDisposable
         _graph?.Dispose();
         var g = _graph = new FilterGraph { AutoConvert = !Outputs.Exists(static x => x.NoConversion) };
         if (_simple) (g.ScaleOptions, g.ResampleOptions) = (Outputs[0].ScaleOptions, _resample);
-        ApplyDownmix(g);
         g.Parse(_description);
         var (inputs, outputs) = (g.OpenInputs, g.OpenOutputs);
         bool shown = g.HasMonitor; // then the graph must have the same filters under the same names as in C
@@ -356,7 +358,10 @@ internal sealed class FilterRunner : IDisposable
             if (trim is not null) Append(g, ref head, ref last, i.Type == MediaType.Video ? "trim" : "atrim", trim, (i.Type == MediaType.Video ? "trim_in_" : "trim for input stream ") + i.Name);
             i.Trim = trim is null ? null : (ITrim)last!;
             if (last is not null) FilterGraph.Connect(last, 0, dst, dstPad);
-            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head ?? dst, head is null ? dstPad : 0,
+            List<SideData>? sides = null;
+            if (i.Downmix is { } info) (sides ??= []).Add(new(DownmixInfo.SideDataType, info));
+            if (i.DownmixMatrix is { } downmix) (sides ??= []).Add(new(DownmixInfo.MatrixSideDataType, downmix));
+            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate) { SideData = sides }, head ?? dst, head is null ? dstPad : 0,
                 i.Type == MediaType.Video ? $"graph {Index} input from stream {i.Name}" : $"graph_{Index}_in_{i.Name}");
             if (shown) g.MoveTo(i.Source, count);
         }
@@ -371,19 +376,20 @@ internal sealed class FilterRunner : IDisposable
                 foreach (var (n, args) in AutoRotation.Filters(matrix.Data)) Append(g, ref last, ref pad, n, args);
                 o.SideData.Remove(matrix);
             }
-            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out_" + o.Name);
+            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}" + (o.ScaleOptions.Length > 0 ? ":" + o.ScaleOptions : ""), "scaler_out_" + o.Name);
             string? trim = TrimArgs(o.TrimStart, o.TrimDuration, false);
             if (shown && o.Type == MediaType.Video && VideoFormatArgs(o) is { Length: > 0 } video) Append(g, ref last, ref pad, "format", video);
-            if (trim is not null || shown)
+            if (trim is not null || shown || o.Pad is not null)
             {
                 // converted before the cut (configure_output_audio_filter): the resampler must not see the end of the stream there
                 if (o.Type == MediaType.Audio && AudioFormatArgs(o) is { Length: > 0 } format) Append(g, ref last, ref pad, "aformat", format, "format_out_" + o.Name);
+                if (o.Pad is { } silence) Append(g, ref last, ref pad, "apad", silence, "apad");
                 if (trim is not null) Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim, (o.Type == MediaType.Video ? "trim_out_" : "trim for output ") + o.Name);
             }
             var s = o.Sink = g.AddOutput(last, pad, "out_" + o.Name);
             if (shown) g.MoveTo(s, count);
             (s.Formats, s.SampleRates, s.Layouts) = (o.Formats, o.SampleRates, o.Layouts);
-            (s.ColorRanges, s.ColorSpaces, s.ChromaLocations) = (o.ColorRanges, o.ColorSpaces, o.ChromaLocations);
+            (s.ColorRanges, s.ColorSpaces, s.AlphaModes, s.ChromaLocations) = (o.ColorRanges, o.ColorSpaces, o.AlphaModes, o.ChromaLocations);
         }
         g.Configure();
         foreach (var i in Inputs)
@@ -401,6 +407,7 @@ internal sealed class FilterRunner : IDisposable
             (o.Width, o.Height, o.Formats) = (l.Width, l.Height, [(int)l.PixelFormat]);
             if (l.ColorRange != 0) o.ColorRanges = [(int)l.ColorRange];
             if (l.ColorSpace != 2) o.ColorSpaces = [l.ColorSpace]; // 2 = unspecified
+            if (l.AlphaMode != 0) o.AlphaModes = [l.AlphaMode];
             if (l.ChromaLocation != 0) o.ChromaLocations = [l.ChromaLocation];
         }
         foreach (var i in Inputs)
@@ -414,19 +421,6 @@ internal sealed class FilterRunner : IDisposable
         }
     }
 
-    /// <summary>The mix levels of the source, as config_output of af_aresample.c applies them to a stereo or mono output.</summary>
-    private void ApplyDownmix(FilterGraph g)
-    {
-        if (_simple && Inputs[0] is { Type: MediaType.Audio, DownmixMatrix: { } m }) g.DownmixMatrix = DownmixInfo.Matrix(m);
-        if (!_simple || Inputs[0] is not { Type: MediaType.Audio, Downmix: { } data }) return;
-        var list = new List<SideData> { new(DownmixInfo.SideDataType, data) };
-        if (DownmixInfo.From(list) is not { } d) return;
-        bool stereo = Outputs[0].Layouts is [var l, ..] && l == ChannelLayout.Stereo, ltrt = stereo && d.Preferred is (DownmixType.LtRt or DownmixType.ProLogic2);
-        string s = FormattableString.Invariant($"center_mix_level={(ltrt ? d.CenterLtRt : d.Center):R}:surround_mix_level={(ltrt ? d.SurroundLtRt : d.Surround):R}:lfe_mix_level={d.Lfe:R}");
-        if (ltrt) s += d.Preferred == DownmixType.LtRt ? ":matrix_encoding=dolby" : ":matrix_encoding=dplii";
-        g.ResampleOptions = _resample.Length > 0 ? s + ":" + _resample : s;
-    }
-
     // ----- frames -----
 
     public void Send(FilterInput i, Frame f)
@@ -435,7 +429,11 @@ internal sealed class FilterRunner : IDisposable
         var (matrix, downmix) = (DisplayMatrix.Of(f), DownmixOf(f));
         bool changed = Changed(i, f, matrix, downmix);
         if (changed && _graph is not null && i.DropChanged) { f.Unref(); return; }
-        if (!i.Reinit && _graph is not null) changed = false;
+        if (!i.Reinit && _graph is not null)
+        {
+            changed = false;
+            if (!f.IsVideo && !i.Source!.Accepts(f)) throw SharpFFException.InvalidArgument("Changing audio frame properties on the fly is not supported.");
+        }
         if (changed) SetParameters(i, f, matrix, downmix);
         if (changed || _graph is null)
         {
@@ -478,7 +476,7 @@ internal sealed class FilterRunner : IDisposable
             {   // the filtergraph was never configured: use the parameters of the decoder
                 using var f = new Frame { TimeBase = i.DecoderTimeBase };
                 if (i.Type == MediaType.Video)
-                    (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation) = (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation);
+                    (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation, f.AlphaMode) = (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation, p.AlphaMode);
                 else
                     (f.SampleFormat, f.SampleRate, f.ChannelLayout) = (p.SampleFormat, p.SampleRate, p.ChannelLayout);
                 if (f.PixelFormat == PixelFormat.None && f.SampleFormat == SampleFormat.None || i.Type == MediaType.Audio && f.SampleRate <= 0 || i.Type == MediaType.Video && f.Width <= 0)

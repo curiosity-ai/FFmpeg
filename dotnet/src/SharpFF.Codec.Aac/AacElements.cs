@@ -98,11 +98,6 @@ internal sealed class ChannelElement(ElementType type)
 /// <summary>enum OCStatus.</summary>
 internal enum ConfigStatus { None, TrialPce, TrialFrame, GlobalHeader, Locked }
 
-internal enum ChannelPosition : byte { Off, Front, Side, Back, Lfe, Coupling }
-
-/// <summary>One entry of a layout map: element type, element id and position.</summary>
-internal record struct LayoutTag(ElementType Type, byte Id, ChannelPosition Position);
-
 /// <summary>OutputConfiguration.</summary>
 internal sealed class OutputConfiguration
 {

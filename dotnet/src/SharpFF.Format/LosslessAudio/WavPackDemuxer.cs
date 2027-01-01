@@ -109,7 +109,7 @@ public sealed class WavPackDemuxer : Demuxer
         {
             if (!ReadBlockHeader()) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
             if (_samples != 0) break;
-            IO.Skip(_blockSize);
+            IO.TrySkip(_blockSize);
         }
         var st = NewStream();
         var par = st.Par;
@@ -117,8 +117,7 @@ public sealed class WavPackDemuxer : Demuxer
         (par.CodecType, par.CodecId, par.SampleRate, par.BitsPerCodedSample) = (MediaType.Audio, CodecId.Wavpack, _rate, _bpp);
         if (_mask != 0) par.ChannelLayout = ChannelLayout.FromMask(_mask);
         if ((_flags & DsdFlag) != 0) par.SampleFormat = SampleFormat.Dsd;
-        if (_rate <= 0) throw SharpFFException.InvalidData("invalid sample rate");
-        st.SetTimeBase(1, _rate);
+        st.SetTimeBase(1, _rate); // ignores 0
         st.StartTime = 0;
         if (_totalSamples != 0xFFFFFFFF) st.Duration = _totalSamples;
         if (!IO.CanSeek) return;

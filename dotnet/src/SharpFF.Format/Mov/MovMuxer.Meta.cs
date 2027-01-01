@@ -54,7 +54,7 @@ internal sealed partial class MovMuxer
 
     private static void Write3gpString(IOWriter pb, Dictionary<string, string> m, string tag, string key)
     {
-        if (Localized(m, key, out int lang) is not { Length: > 0 } value) return;
+        if (Localized(m, key, out int lang) is not { Length: > 0 } value || Utf8Text.HasRawBytes(value)) return;
         long pos = Begin(pb, tag);
         pb.WriteU32BE(0);
         if (tag == "yrrc") pb.WriteU16BE((ushort)Atoi(value));
@@ -136,6 +136,7 @@ internal sealed partial class MovMuxer
             return;
         }
         string place = m.Length < value.Length && value[m.Length] == '/' ? value[(m.Length + 1)..] : "";
+        if (Utf8Text.HasRawBytes(place)) place = "";
         long pos = Begin(pb, "loci");
         pb.WriteU32BE(0);
         pb.WriteU16BE((ushort)lang);

@@ -60,8 +60,8 @@ internal sealed class Settings
     /// <summary>Bytes of a slice.</summary>
     public readonly int MaxSliceSize;
 
-    /// <summary>Motion vectors reach this many pixels.</summary>
-    public int MvRange => 64;
+    /// <summary>Motion vectors reach this many pixels: 64, but the limit of levels 1 and 1b is a quarter pixel below that.</summary>
+    public int MvRange => Level < 11 ? 63 : 64;
 
     /// <exception cref="SharpFFException">The library would refuse the parameters.</exception>
     public Settings(Parameters p)
@@ -111,7 +111,7 @@ internal sealed class Settings
         }
     }
 
-    private static SharpFFException Failed(string reason) => new(ErrorCode.Failed, "Initialize failed: " + reason);
+    private static SharpFFException Failed(string reason) => new(ErrorCode.Unknown, "Initialize failed: " + reason);
 
     private int FindLevel(int mbs)
     {

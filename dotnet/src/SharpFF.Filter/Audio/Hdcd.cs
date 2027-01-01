@@ -43,7 +43,6 @@ public sealed class HdcdFilter : AudioFilter
         if (Log.IsEnabled(LogLevel.Verbose)) Log.Write(LogLevel.Verbose, $"[{Instance} @ 0x0] {s}");
     }
 
-    private void Warn(string s) => Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] {s}");
 
     protected internal override void QueryFormats()
     {

@@ -113,7 +113,7 @@ namespace SharpFF.Codec.OpenH264
 
         protected override void Encode(Frame frame)
         {
-            if (Par.Width < 16 || Par.Height < 16) throw new SharpFFException(ErrorCode.Failed, "EncodeFrame failed: width and height must be at least 16");
+            if (Par.Width < 16 || Par.Height < 16) throw new SharpFFException(ErrorCode.Unknown, "EncodeFrame failed: width and height must be at least 16");
             if (frame.PictureType == PictureType.I) _encoder.ForceIdr();
             var result = _encoder.Encode(frame);
             if (result == FrameResult.Skipped)

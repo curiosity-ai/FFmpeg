@@ -15,6 +15,8 @@ public sealed class BufferSource : Filter
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate;
     public ChannelLayout Layout;
+    /// <summary>Downmix levels and matrix of the input.</summary>
+    public List<SideData>? SideData;
 
     /// <summary>Takes the link properties from the first frame.</summary>
     public BufferSource(Frame f, Rational timeBase, Rational frameRate)
@@ -56,9 +58,13 @@ public sealed class BufferSource : Filter
     }
 
     protected internal override void ConfigureOutput(Link link) =>
-        (link.Width, link.Height, link.Sar, link.TimeBase, link.FrameRate) = (Width, Height, Sar, TimeBase, FrameRate);
+        (link.Width, link.Height, link.Sar, link.TimeBase, link.FrameRate, link.SideData) = (Width, Height, Sar, TimeBase, FrameRate, SideData);
 
     private const int ColorSpaceUnspecified = 2;
+
+    /// <summary>CHECK_AUDIO_PARAM_CHANGE: a layout that is not known takes the one of the link.</summary>
+    public bool Accepts(Frame f) => f.SampleFormat == SampleFormat && f.SampleRate == SampleRate &&
+        (f.ChannelLayout == Layout || f.ChannelLayout.Order == ChannelOrder.Unspecified && f.ChannelLayout.Channels == Layout.Channels);
 
     /// <summary>Moves the frame into the graph.</summary>
     public void Push(Frame f)
@@ -93,7 +99,7 @@ public sealed class BufferSink : Filter
     protected internal override bool MetadataOnly => true;
     private readonly Queue<Frame> _queue = new();
     /// <summary>Accepted formats, null for any.</summary>
-    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, ChromaLocations;
+    public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, AlphaModes, ChromaLocations;
     public ChannelLayout[]? Layouts;
 
     private readonly bool _discard;
@@ -110,6 +116,7 @@ public sealed class BufferSink : Filter
         if (Formats is { Length: > 0 } f) In.In.Formats = ValueSet<int>.Of(f);
         if (ColorRanges is { Length: > 0 } c) In.In.ColorRanges = ValueSet<int>.Of(c);
         if (ColorSpaces is { Length: > 0 } cs) In.In.ColorSpaces = ValueSet<int>.Of(cs);
+        if (AlphaModes is { Length: > 0 } am) In.In.AlphaModes = ValueSet<int>.Of(am);
         if (ChromaLocations is { Length: > 0 } cl) In.In.ChromaLocations = ValueSet<int>.Of(cl);
         if (SampleRates is { Length: > 0 } r) In.In.SampleRates = ValueSet<int>.Of(r);
         if (Layouts is { Length: > 0 } l) In.In.Layouts = ValueSet<ChannelLayout>.Of(l);

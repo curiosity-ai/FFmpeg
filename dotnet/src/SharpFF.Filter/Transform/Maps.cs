@@ -34,6 +34,7 @@ public abstract class MapFilter : SyncFilter
         ConfigureAll(SyncExtend.Null, SyncExtend.Infinity);
         (Sync[0].Sync, Sync[0].Before, Sync[0].After) = (2, SyncExtend.Stop, SyncExtend.Stop);
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 }
 
@@ -47,8 +48,9 @@ public sealed class DisplaceFilter : MapFilter
 
     protected override void OnEvent()
     {
-        Frame f = Sync.Peek(0)!, xs = Sync.Peek(1)!, ys = Sync.Peek(2)!, o;
-        if (!Enabled) o = Clone(f);
+        Frame f = Sync.Peek(0)!, o;
+        // without both maps (they start later) the picture as it is, where C reads a null pointer
+        if (!Enabled || Sync.Peek(1) is not { } xs || Sync.Peek(2) is not { } ys) o = Clone(f);
         else
         {
             o = NewLike(f);
@@ -183,7 +185,9 @@ public sealed class RemapFilter : MapFilter
 
     protected override void OnEvent()
     {
-        Frame f = Sync.Peek(0)!, xs = Sync.Peek(1)!, ys = Sync.Peek(2)!, o = NewVideo(Out);
+        Frame f = Sync.Peek(0)!, o = NewVideo(Out);
+        // null when the maps start later: every pixel is then out of range, where C reads a null pointer
+        Frame? xs = Sync.Peek(1), ys = Sync.Peek(2);
         o.CopyProps(f);
         bool planar = In.Desc.PlaneCount > 1 || In.Desc.NbComponents == 1;
         int bytes = Depth > 8 ? 2 : 1, step = planar ? bytes : In.Desc.Comp[0].Step, n = o.Width;
@@ -193,11 +197,11 @@ public sealed class RemapFilter : MapFilter
             ReadOnlySpan<byte> src = f.Data(p)[c..];
             for (int y = 0; y < o.Height; y++)
             {
-                ReadOnlySpan<byte> a = xs.Row(0, y, 2 * n), b = ys.Row(0, y, 2 * n);
+                ReadOnlySpan<byte> a = xs is null ? default : xs.Row(0, y, 2 * n), b = ys is null ? default : ys.Row(0, y, 2 * n);
                 var d = o.Row(p, y, n * step)[c..];
                 for (int x = 0, i = 0; x < n; x++, i += step)
                 {
-                    int u = U16.Get(a, x), v = U16.Get(b, x);
+                    int u = a.IsEmpty ? int.MaxValue : U16.Get(a, x), v = b.IsEmpty ? int.MaxValue : U16.Get(b, x);
                     if (bytes == 1) d[i] = u < w && v < h ? src[v * stride + u * step] : (byte)fill;
                     else U16.Put(d[i..], 0, u < w && v < h ? U16.Get(src[(v * stride + u * step)..], 0) : fill);
                 }
@@ -328,7 +332,8 @@ public sealed class TiltAndShiftFilter : VideoFilter
     protected override void OnFrame(int pad, Frame f)
     {
         _queue.Enqueue(f);
-        if (_queue.Count >= Out.Width - Options.I("pad")) Output();
+        int needed = Out.Width - Options.I("pad");
+        if (needed >= 0 && _queue.Count >= needed) Output(); // compared as size_t in C: with a larger pad everything waits for the end
     }
 
     protected override void OnEof(int pad, long pts)

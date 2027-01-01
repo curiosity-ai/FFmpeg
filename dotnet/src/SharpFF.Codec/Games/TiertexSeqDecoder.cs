@@ -94,9 +94,17 @@ internal sealed class TiertexSeqDecoder : KeptFrameDecoder
         if (colors == 0) throw SharpFFException.InvalidData("no colors");
         int bits = BitOperations.Log2((uint)(colors - 1)) + 1, start = p;
         Take(src, ref p, colors + 8 * bits);
-        // The largest number can be behind the colours.
-        ReadOnlySpan<byte> table = src.Slice(start, colors + 8 * bits), indices = table[colors..];
+        // Numbers can be larger than the last colour: C reads what follows, zeros behind the packet.
         int mask = (1 << bits) - 1;
+        scoped ReadOnlySpan<byte> table = src[start..];
+        var indices = src.Slice(start + colors, 8 * bits);
+        Span<byte> padded = stackalloc byte[128];
+        if (table.Length <= mask)
+        {
+            padded.Clear();
+            table.CopyTo(padded);
+            table = padded;
+        }
         for (int y = 0; y < 8; y++, indices = indices[bits..])
         {
             ulong v = 0, line = 0;

@@ -137,6 +137,8 @@ public class KvazaarEncoderTests
     [InlineData("rd=3")]
     [InlineData("me=tz")]
     [InlineData("me=dia,me-steps=5")]
+    [InlineData("me=dia,me-steps=0x2")]
+    [InlineData("me-steps=08")]
     [InlineData("me=full8")]
     [InlineData("subme=0")]
     [InlineData("subme=3,mv-rdo=1")]
@@ -170,6 +172,19 @@ public class KvazaarEncoderTests
         NeedsReference();
         Same(Clip("motion", frames: 10), parameters);
         Same(Clip("turn", frames: 10), parameters);
+    }
+
+    /// <summary>A block with one colour has no variance, and the offset of its QP is infinite.</summary>
+    [Theory]
+    [InlineData("vaq=15")]
+    [InlineData("vaq=200,preset=ultrafast")]
+    public void AdaptiveQuantisationOfFlatBlocks(string parameters)
+    {
+        NeedsReference();
+        string clip = Media("kvazaar-flat-corner.nut", "-f lavfi -i testsrc2=s=72x72:r=25 -frames:v 6 -c:v rawvideo -pix_fmt yuv420p");
+        Same(clip, parameters);
+        Same(clip, parameters + ",threads=0", "-b:v 100k");
+        Same(Clip("black", frames: 4), parameters);
     }
 
     [Theory]

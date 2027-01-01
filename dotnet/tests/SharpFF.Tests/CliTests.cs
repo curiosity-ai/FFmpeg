@@ -11,18 +11,20 @@ public class CliTests
 {
     private const string Sources = "-f lavfi -i testsrc2=s=176x144:r=25:d=2 -f lavfi -i sine=440:r=44100:d=2";
 
-    private static string Input(string a) => a switch
+    internal static string Input(string a) => a switch
     {
         "MP4" => Media("cli-x264.mp4", $"{Sources} -c:v libx264 -preset fast -g 12 -c:a aac", systemFFmpeg: true),
         "HEVC" => Media("cli-x265.mp4", $"{Sources} -c:v libx265 -preset ultrafast -x265-params log-level=error -g 12 -c:a aac", systemFFmpeg: true),
         "TS" => Media("cli-x264.ts", "-f lavfi -i testsrc2=s=176x144:r=25:d=1.5 -f lavfi -i sine=440:r=44100:d=1.5 -c:v libx264 -preset fast -g 12 -c:a aac", systemFFmpeg: true),
         "VP9" => Media("cli-vp9.webm", "-f lavfi -i testsrc2=s=176x144:r=25:d=1 -c:v libvpx-vp9 -b:v 200k -auto-alt-ref 1 -lag-in-frames 16", systemFFmpeg: true),
         "YUV" => Media("filter_420.y4m", "-f lavfi -i testsrc2=s=160x120:r=10:d=1.2,format=yuv420p -strict -1"),
+        "MKV" => Media("cli-multi.mkv", "-f lavfi -i testsrc2=s=176x144:r=25:d=4 -f lavfi -i sine=440:r=44100:d=4 -f lavfi -i sine=880:r=48000:d=4 -map 0 -map 1 -map 2 -c:v mpeg4 -bf 2 -g 12 -c:a:0 ac3 -c:a:1 aac -threads 1 -bitexact"),
+        "MPG2" => Media("cli-mpeg2.ts", "-f lavfi -i testsrc2=s=176x144:r=25:d=4 -f lavfi -i sine=440:r=44100:d=4 -c:v mpeg2video -bf 2 -g 12 -c:a mp2 -threads 1 -bitexact"),
         "WAV" => Media("cli-s16.wav", "-f lavfi -i sine=440:r=44100:d=0.7 -c:a pcm_s16le"),
         _ => a.StartsWith("fate:") ? Fate(a[5..]) : a,
     };
 
-    private static void Run(string lines) => FilterTests.Run(lines, static l =>
+    internal static void Run(string lines) => FilterTests.Run(lines, static l =>
     {
         int bar = l.IndexOf('|');
         string output = Path.Combine(Path.GetTempPath(), $"cli-{Guid.NewGuid():N}.{l[..bar]}");

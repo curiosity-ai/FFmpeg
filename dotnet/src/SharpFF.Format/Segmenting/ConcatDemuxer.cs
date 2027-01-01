@@ -1,6 +1,7 @@
 // Port of libavformat/concatdec.c (LGPL-2.1-or-later).
 using SharpFF.Codec;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -63,9 +64,7 @@ internal sealed class ConcatDemuxer : Demuxer
     private string Resolve(string name)
     {
         if (_safe && !IsSafe(name)) throw new SharpFFException(ErrorCode.Failed, $"Unsafe file name '{name}'");
-        if (name.StartsWith("file:") || name.StartsWith('/')) return name;
-        int slash = Url.LastIndexOf('/');
-        return slash < 0 ? name : Url[..(slash + 1)] + name;
+        return UrlProtocols.Find(name) is { } protocol && name.StartsWith(protocol) && name.Length > protocol.Length && name[protocol.Length] is ':' or ',' ? name : RelativeUrl.Resolve(Url, name);
     }
 
     private static long Number(string s)
@@ -97,11 +96,23 @@ internal sealed class ConcatDemuxer : Demuxer
         return [.. b];
     }
 
+    private byte[] ReadAll()
+    {
+        if (IO.Length >= 0) return IO.ReadBytes((int)Math.Min(IO.Length - IO.Position, int.MaxValue));
+        using var all = new MemoryStream();
+        for (var b = new byte[4096]; ;)
+        {
+            int n = IO.ReadExact(b);
+            all.Write(b, 0, n);
+            if (n < b.Length) return all.ToArray();
+        }
+    }
+
     private void ParseScript()
     {
         Entry? file = null;
         MediaStream? st = null;
-        foreach (string line in Utf8Text.Decode(IO.ReadBytes((int)Math.Min(IO.Length - IO.Position, int.MaxValue))).Split('\n', '\r', '\0'))
+        foreach (string line in Utf8Text.Decode(ReadAll()).Split('\n', '\r', '\0'))
         {
             int p = 0;
             string word = Keyword(line, ref p);
@@ -122,7 +133,7 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "file_packet_meta":
                     File();
                     string key = Keyword(line, ref p);
-                    file!.Metadata[key] = Token();
+                    Meta.Set(file!.Metadata, key, Token());
                     break;
                 case "file_packet_metadata":
                     File();
@@ -143,7 +154,7 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "stream_meta":
                     var target = Stream();
                     string tag = Keyword(line, ref p);
-                    target.Metadata[tag] = Token();
+                    Meta.Set(target.Metadata, tag, Token());
                     break;
                 case "stream_codec":
                     string codec = Keyword(line, ref p);
@@ -153,8 +164,10 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "stream_extradata": Stream().Par.ExtraData = Hex(Keyword(line, ref p)); break;
                 case "chapter":
                     long id = Number(Keyword(line, ref p)), start = Time(), end = Time();
-                    if (NewChapter(id, Rational.TimeBaseQ, start, end, null) is null) throw SharpFFException.InvalidData("invalid chapter");
-                    break;
+                    if (NewChapter(id, Rational.TimeBaseQ, start, end, null) is not null) break;
+                    Log.Error("invalid chapter");
+                    if (file is null) throw SharpFFException.InvalidData("no files");
+                    return; // as in C: what follows is not read
                 default: throw SharpFFException.InvalidData($"unknown keyword '{word}'");
             }
         }
@@ -175,7 +188,7 @@ internal sealed class ConcatDemuxer : Demuxer
         if (++t_depth > MaxDepth) { t_depth--; throw SharpFFException.InvalidData("concat scripts are nested too deeply"); }
         var options = ChildMuxer.Copy(f.Options);
         options.TryAdd("scan_all_pmts", "0"); // only the tools turn it on
-        try { _in = FormatRegistry.Open(f.Url, null, options); }
+        try { _in = FormatRegistry.Open(f.Url, null, options, Lists); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException) { Log.Error($"Impossible to open '{f.Url}'"); throw; }
         finally { t_depth--; }
         _cur = f;
@@ -191,8 +204,8 @@ internal sealed class ConcatDemuxer : Demuxer
         var f = _files[n];
         if (_timeMetadata)
         {
-            f.Metadata["lavf.concatdec.start_time"] = f.Start.ToString();
-            if (f.Duration != NoPts) f.Metadata["lavf.concatdec.duration"] = f.Duration.ToString();
+            Meta.Set(f.Metadata, "lavf.concatdec.start_time", f.Start.ToString());
+            if (f.Duration != NoPts) Meta.Set(f.Metadata, "lavf.concatdec.duration", f.Duration.ToString());
         }
         f.Packed = f.Metadata.Count > 0 ? Packet.PackDictionary(f.Metadata) : null;
         MatchStreams();
@@ -213,7 +226,7 @@ internal sealed class ConcatDemuxer : Demuxer
         st.Par = source.Par.Clone();
         (st.RealFrameRate, st.AvgFrameRate, st.SampleAspectRatio) = (source.RealFrameRate, source.AvgFrameRate, source.SampleAspectRatio);
         st.SetTimeBase(source.TimeBase.Num, source.TimeBase.Den);
-        foreach (var (k, v) in source.Metadata) st.Metadata[k] = v;
+        foreach (var (k, v) in source.Metadata) Meta.Set(st.Metadata, k, v);
         ParametersChanged(st);
     }
 
@@ -298,7 +311,14 @@ internal sealed class ConcatDemuxer : Demuxer
             _eof = true;
             return false;
         }
-        OpenFile(n);
+        try { OpenFile(n); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException)
+        {
+            // as in C the output ends here, without an error
+            Log.Error($"Error during demuxing: {e.Message}");
+            EndedWithError = true;
+            return false;
+        }
         return true;
     }
 

@@ -21,8 +21,7 @@ internal sealed class GsmDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        int rate = Options.GetInt("sample_rate", Rate);
-        if (rate is < 1 or > int.MaxValue / BlockSize) throw SharpFFException.InvalidArgument($"invalid sample rate {rate}");
+        int rate = Options.GetInt("sample_rate", Rate, 1, int.MaxValue / BlockSize);
         var st = NewStream();
         (st.Par.CodecType, st.Par.CodecId, st.Par.ChannelLayout, st.Par.SampleRate) = (MediaType.Audio, CodecId.Gsm, ChannelLayout.Mono, rate);
         st.Par.BitRate = BlockSize * 8 * rate / BlockSamples;

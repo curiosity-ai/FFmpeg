@@ -122,6 +122,7 @@ public sealed class XMedianFilter : SyncFilter
             if (Inputs[i]!.Width != In.Width || Inputs[i]!.Height != In.Height) throw Invalid($"Input {i} size ({Inputs[i]!.Width}x{Inputs[i]!.Height}) does not match input 0 size ({In.Width}x{In.Height}).");
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(Options);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()
@@ -188,44 +189,47 @@ public sealed class TMedianFilter : VideoFilter
 internal sealed class FrameMixer
 {
     private readonly float[] _weights;
-    private readonly float _factor;
-    public readonly bool Fast;
+    private float _factor;
     private int[][]? _sums;
     private float[][]? _floatSums;
 
-    /// <summary>The tokenizer of the C code cuts the option string after the first weight, so that a later change of 'scale' makes all weights equal.</summary>
-    public static FrameMixer Create(FilterOptions o, int inputs)
-    {
-        string w = o.Str("weights");
-        var r = new FrameMixer(w, inputs, o.F("scale"));
-        int first = w.AsSpan().IndexOfAnyExcept(' ', '|'), end = first < 0 ? -1 : w.IndexOfAny([' ', '|'], first);
-        if (end > 0) o.Set("", "weights", w[..end]);
-        return r;
-    }
+    public bool Fast { get; private set; }
 
-    private FrameMixer(string weights, int inputs, float scale)
+    public FrameMixer(FilterOptions o, int inputs)
     {
         _weights = new float[inputs];
-        float sum = 0;
+        Parse(o);
+    }
+
+    /// <summary>
+    /// parse_weights, also after a command: one that fails leaves the weights before the wrong one and a partial sum, and the running sums stay.
+    /// The tokenizer of the C code cuts the option string after the first weight, so that a later change of 'scale' makes all weights equal.
+    /// </summary>
+    public void Parse(FilterOptions o)
+    {
+        string weights = o.Str("weights");
+        int first = weights.AsSpan().IndexOfAnyExcept(' ', '|'), end = first < 0 ? -1 : weights.IndexOfAny([' ', '|'], first);
+        if (end > 0) o.Set("", "weights", weights[..end]);
         int i = 0, last = 0;
-        Fast = true;
+        (Fast, _factor) = (true, 0);
         foreach (string w in weights.Split([' ', '|'], StringSplitOptions.RemoveEmptyEntries))
         {
-            if (i >= inputs) break;
+            if (i >= _weights.Length) break;
             _weights[i] = FilterUtil.ScanFloat(w) ?? throw SharpFFException.InvalidArgument($"Invalid syntax for weights '{w}'.");
-            sum += _weights[i];
+            _factor += _weights[i];
             if (i > 0) Fast &= _weights[i] == _weights[0];
             last = i++;
         }
-        for (; i < inputs; i++)
+        for (; i < _weights.Length; i++)
         {
             _weights[i] = _weights[last];
-            sum += _weights[i];
+            _factor += _weights[i];
         }
-        if (scale == 0) _factor = 1 / sum;
+        float scale = o.F("scale");
+        if (scale == 0) _factor = 1 / _factor;
         else
         {
-            if (scale != 1.0f / sum) Fast = false;
+            if (scale != 1.0f / _factor) Fast = false;
             _factor = scale;
         }
     }
@@ -349,7 +353,7 @@ public sealed class MixFilter : SyncFilter
         int n = Options.I("inputs");
         SetInputs(n);
         _frames = new Frame[n];
-        _mixer = FrameMixer.Create(Options, n);
+        _mixer = new(Options, n);
     }
 
     protected internal override void QueryFormats() => SetFormats(FrameMixer.Formats());
@@ -364,6 +368,7 @@ public sealed class MixFilter : SyncFilter
             (Sync[i].TimeBase, Sync[i].Sync, Sync[i].Before, Sync[i].After) = (l.TimeBase, 1, SyncExtend.Stop, d == 1 || d == 2 && i == 0 ? SyncExtend.Stop : SyncExtend.Infinity);
         }
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()
@@ -381,7 +386,7 @@ public sealed class MixFilter : SyncFilter
         Send(0, o);
     }
 
-    protected override void OnOptionsChanged() => _mixer = FrameMixer.Create(Options, _frames.Length);
+    protected override void OnOptionsChanged() => _mixer.Parse(Options);
 }
 
 public sealed class TMixFilter : VideoFilter
@@ -394,7 +399,7 @@ public sealed class TMixFilter : VideoFilter
     {
         int n = Options.I("frames");
         _frames = new Frame[n];
-        _mixer = FrameMixer.Create(Options, n);
+        _mixer = new(Options, n);
     }
 
     protected internal override void QueryFormats() => SetFormats(FrameMixer.Formats());
@@ -434,7 +439,7 @@ public sealed class TMixFilter : VideoFilter
         for (int i = 0; i < _count; i++) _frames[i].Dispose();
     }
 
-    protected override void OnOptionsChanged() => _mixer = FrameMixer.Create(Options, _frames.Length);
+    protected override void OnOptionsChanged() => _mixer.Parse(Options);
 }
 
 public sealed class FrameRateFilter : VideoFilter

@@ -15,12 +15,9 @@ public readonly record struct Rational(int Num, int Den) : IComparable<Rational>
     {
         long a0n = 0, a0d = 1, a1n = 1, a1d = 0;
         bool sign = (num < 0) ^ (den < 0);
-        long gcd = MathUtil.Gcd(Math.Abs(num), Math.Abs(den));
-        if (gcd != 0)
-        {
-            num = Math.Abs(num) / gcd;
-            den = Math.Abs(den) / gcd;
-        }
+        (num, den) = (num < 0 ? unchecked(-num) : num, den < 0 ? unchecked(-den) : den);
+        long gcd = MathUtil.Gcd(num, den);
+        if (gcd != 0) (num, den) = (num / gcd, den / gcd);
         if (num <= max && den <= max)
         {
             (a1n, a1d) = (num, den);
@@ -80,8 +77,6 @@ public readonly record struct Rational(int Num, int Den) : IComparable<Rational>
         int exponent = d == 0 ? 0 : Math.Max(Math.ILogB(d), 0);
         long den = 1L << (62 - exponent);
         Reduce(out var a, (long)Math.Floor(d * den + 0.5), den, max);
-        if ((a.Num == 0 || a.Den == 0) && d != 0 && max > 0 && max < int.MaxValue)
-            Reduce(out a, (long)Math.Floor(d * den + 0.5), den, int.MaxValue);
         return a;
     }
 

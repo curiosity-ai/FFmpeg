@@ -263,7 +263,8 @@ internal sealed partial class Vp8Decoder
         int o = src.Origin + y * src.Stride + x, stride = src.Stride;
         int l = SubpelLeft[mx & 7], t = SubpelLeft[my & 7], r = SubpelRight[mx & 7], b = SubpelRight[my & 7];
         // C has no edge emulation for zero vectors, which always point into the picture
-        if (x < l || x >= width - w - r || y < t || y >= height - h - b)
+        // and the four tap filters here load two samples to the left like the six tap ones, which the buffer does not have before its first line
+        if (x < (l + 1 & 2) || x >= width - w - r || y < t || y >= height - h - b)
         {
             if ((mx | my) != 0 || x < 0 || y < 0 || x > width - w || y > height - h)
             {

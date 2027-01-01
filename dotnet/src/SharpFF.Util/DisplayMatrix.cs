@@ -52,6 +52,6 @@ public static class DisplayMatrix
         var d = new byte[36];
         for (int i = 0; i < 9; i++) BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(4 * i), m[i]);
         return d;
-        static int Fix(double x) => (int)Math.Round(x * 65536, MidpointRounding.ToEven);
+        static int Fix(double x) => CMath.ToInt(x * 65536);
     }
 }

@@ -290,7 +290,7 @@ public sealed class NutMuxer : Muxer
             WriteStreamHeader(io, i);
             PutPacket(Nut.Stream);
         }
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         int count = AddInfo(Metadata);
         io.WriteU32LE(0);
         PutV(io, count);
@@ -337,13 +337,14 @@ public sealed class NutMuxer : Muxer
 
     public override void WriteHeader()
     {
+        if (Options.GetValueOrDefault("syncpoints") is "") throw SharpFFException.InvalidArgument("Unable to parse \"syncpoints\" option value \"\"");
         foreach (string f in Options.GetValueOrDefault("syncpoints", "").Split('+', StringSplitOptions.RemoveEmptyEntries))
-            _flags |= f switch { "default" => 0, "none" => Nut.Pipe, "timestamped" => Nut.Broadcast, _ => int.TryParse(f, out int v) ? v : throw SharpFFException.InvalidArgument($"invalid syncpoints value {f}") };
-        _writeIndex = Options.GetInt("write_index", 1) != 0;
+            _flags |= f switch { "default" => 0, "none" => Nut.Pipe, "timestamped" => Nut.Broadcast, _ => new CodecOptions { ["syncpoints"] = f }.GetInt("syncpoints", 0) };
+        _writeIndex = Options.GetBool("write_index", 1) != 0;
         _version = _flags != 0 ? 4 : 3;
         string strict = Options.GetValueOrDefault("strict", "0");
         if (_version > 3 && strict != "experimental" && !(int.TryParse(strict, out int level) && level <= -2))
-            throw SharpFFException.InvalidArgument($"The additional syncpoint modes require version {_version}, that is currently not finalized, please add '-f_strict experimental' in order to enable it.");
+            throw new SharpFFException(ErrorCode.Experimental, $"The additional syncpoint modes require version {_version}, that is currently not finalized, please add '-f_strict experimental' in order to enable it.");
         _st = new NutStream[Streams.Count];
         for (int i = 0; i < _st.Length; i++)
         {

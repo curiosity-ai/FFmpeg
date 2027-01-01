@@ -35,6 +35,13 @@ The standard report and all encoders are within 1.15x. Above it:
 - [ ] output differs from C (old, tiny or rare cases): gradfun on planes of about 19x17 and smaller, yuv420p -> bgr444le at 192x144, yuv420p -> rgb565/rgb555 without AVX2
 - [ ] MPEG-4 with 4 threads takes 1.4-1.8x the wall time of C: the bitstream is read on one thread. Reading it in the jobs, as C does, is a redesign
 
+## Review against the C source (2027-01-01)
+
+- [x] all code except `Filter/Independent` compared with C in twelve areas; remaining differences and how thoroughly each part was read: `dotnet/REVIEW.md`
+- [ ] read the parts that were only compared by their output: block layers of the video codecs, cores of the audio codecs, MXF demuxer, translated demuxers
+- [ ] check generic options (`-level`, `-bf`, `-me_range`) also for encoders that do not use them
+- [ ] MPEG-4 from AVI or MP4 copied into MPEG-TS: dts
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary
@@ -236,6 +243,7 @@ port differs. No crash or hang.
 - [x] 15 of the 18 fixed: order of tasks after an error and reading past the end of the slice (VVC), headers reading past the end and motion data of
   missing references (HEVC). For the other 3 C has no fixed result either: 12 runs gave 3 different ones, the pictures show old buffer content.
 - 36 newly damaged HEVC and VVC files afterwards: 31 identical (1 of them to C without SIMD), 4 where C is not repeatable, 1 differs
-- [ ] that one: `vvc-conformance/TILE_A_2.bit` with an error in the first picture, frames 1-3 differ
+- [x] that one: `vvc-conformance/TILE_A_2.bit` with an error in the first picture. C with its default threads gives other pictures in every run;
+  with `-threads 1` it is repeatable, and there the port is identical (4 damaged copies, 9 frames each)
 - C's output for damaged VVC depends on the number of CPUs (number of frame contexts), the port follows it. Checked with 4 CPUs; with one CPU
   cut `SUBPIC_A_3` and `SUBPIC_C_ERICSSON_1` still differ

@@ -288,6 +288,8 @@ internal sealed class HevcPps
 /// <summary>HEVCParamSets.</summary>
 internal sealed class HevcParamSets
 {
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop;
     /// <summary>err_detect of the decoder that owns the parameter sets.</summary>
     public ErrorDetection Detect;
     public bool Explode => (Detect & ErrorDetection.Explode) != 0;
@@ -775,7 +777,7 @@ internal sealed class HevcParamSets
         return stride < int.MaxValue && (UInt128)(ulong)stride * (h + 128UL) < int.MaxValue;
     }
 
-    private static int ParsePictureFormat(HevcSps sps, ref H264Bits gb)
+    private int ParsePictureFormat(HevcSps sps, ref H264Bits gb)
     {
         uint chroma = gb.UeLong();
         if (chroma > 3) return Err.InvalidData;
@@ -786,6 +788,7 @@ internal sealed class HevcParamSets
         if (!CheckSize(w, h)) return Err.Other;
         (sps.Width, sps.Height) = ((int)w, (int)h);
         if (gb.Get1() != 0 && !sps.PicConfWin.Read(ref gb, sps.ChromaFormatIdc, sps.Width, sps.Height)) return Err.InvalidData;
+        if (IgnoreCrop) sps.PicConfWin = default;
         sps.BitDepth = gb.Ue31() + 8;
         if (sps.BitDepth > 16) return Err.InvalidData;
         sps.BitDepthChroma = gb.Ue31() + 8;

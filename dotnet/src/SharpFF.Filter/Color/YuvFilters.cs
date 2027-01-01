@@ -377,16 +377,31 @@ public sealed class ChromaShiftFilter : VideoFilter
             Shift(o, f, 2, Options.I("rh"), Options.I("rv"));
             Shift(o, f, 0, Options.I("gh"), Options.I("gv"));
             Shift(o, f, 1, Options.I("bh"), Options.I("bv"));
-            if (n > 3) Shift(o, f, 3, Options.I("ah"), Options.I("av"));
+            if (n > 3 && Options.I("edge") == 0) Shift(o, f, 3, Options.I("ah"), Options.I("av"));
+            else if (n > 3) WrapAlpha(o, f, Options.I("ah"), Options.I("av"));
         }
         else
         {
             CopyPlane(o, 0, f, 0, f.Width * size, f.Height);
             Shift(o, f, 1, Options.I("cbh"), Options.I("cbv"));
             Shift(o, f, 2, Options.I("crh"), Options.I("crv"));
+            if (n > 3) CopyPlane(o, 3, f, 3, f.Width * size, f.Height); // never written by the C code
         }
         Graph.Recycle(f);
         Send(0, o);
+    }
+
+    /// <summary>rgbawrap_slice takes the row of the alpha sample from its column: (x - av) % h.</summary>
+    private void WrapAlpha(Frame o, Frame f, int dx, int dy)
+    {
+        int w = PlaneW(3), h = PlaneH(3), size = Depth > 8 ? 2 : 1;
+        var first = o.Row(3, 0, w * size);
+        for (int x = 0; x < w; x++)
+        {
+            int sx = ((x - dx) % w + w) % w, sy = ((x - dy) % h + h) % h;
+            f.Row(3, sy, w * size).Slice(sx * size, size).CopyTo(first[(x * size)..]);
+        }
+        for (int y = 1; y < h; y++) first.CopyTo(o.Row(3, y, w * size));
     }
 
     private void Shift(Frame o, Frame f, int p, int dx, int dy)

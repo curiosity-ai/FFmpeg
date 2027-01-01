@@ -88,6 +88,7 @@ internal partial class Fmt_electronicarts : FmtBase
                                 ea.num_samples = (int)read_arbitrary(pb);
                                 break;
                             case 0x8A:
+                                read_arbitrary(pb);
                                 in_subheader = 0;
                                 break;
                             case 0xA0:
@@ -98,6 +99,7 @@ internal partial class Fmt_electronicarts : FmtBase
                                 in_header = 0;
                                 break;
                             default:
+                                read_arbitrary(pb);
                                 break;
                         }
                     }
@@ -109,6 +111,7 @@ internal partial class Fmt_electronicarts : FmtBase
                     ea.video.time_base = new AVRational { num = 1, den = (int)read_arbitrary(pb) };
                     break;
                 default:
+                    read_arbitrary(pb);
                     break;
             }
         }

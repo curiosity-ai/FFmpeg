@@ -6,27 +6,6 @@ namespace SharpFF.Filter;
 
 internal static class Layouts
 {
-    /// <summary>av_channel_layout_retype(AV_CHANNEL_LAYOUT_RETYPE_FLAG_CANONICAL) of a custom layout.</summary>
-    public static ChannelLayout Canonical(ReadOnlySpan<int> ids)
-    {
-        bool unknown = true, native = true, ambisonic = true;
-        ulong mask = 0;
-        int previous = -1;
-        for (int i = 0; i < ids.Length; i++)
-        {
-            int id = ids[i];
-            unknown &= id == ChannelLayout.ChanUnknown;
-            native &= id > previous && id < 63;
-            if (native) mask |= 1UL << id;
-            ambisonic &= id == ChannelLayout.ChanAmbisonicBase + i;
-            previous = id;
-        }
-        if (unknown) return ChannelLayout.Unspecified(ids.Length);
-        if (native) return ChannelLayout.FromMask(mask);
-        int order = (int)Math.Sqrt(ids.Length) - 1;
-        return ambisonic && (order + 1) * (order + 1) == ids.Length ? ChannelLayout.Ambisonic(order) : ChannelLayout.Custom(ids.ToArray());
-    }
-
     public static ChannelLayout Parse(string s) => ChannelLayout.TryParse(s, out var l) ? l : throw SharpFFException.InvalidArgument($"Error parsing channel layout '{s}'");
 
     public static readonly SampleFormat[] Planar = [SampleFormat.U8P, SampleFormat.S16P, SampleFormat.S32P, SampleFormat.FltP, SampleFormat.DblP, SampleFormat.S64P];
@@ -160,7 +139,7 @@ public sealed class ChannelSplitFilter : AudioFilter
     {
         SetSampleFormats(Layouts.Planar);
         In.In.Layouts = ValueSet<ChannelLayout>.Of(_layout);
-        for (int i = 0; i < _map.Length; i++) Outputs[i]!.Out.Layouts = ValueSet<ChannelLayout>.Of(Layouts.Canonical([_layout.ChannelAt(_map[i]) is >= 0 and var c ? c : ChannelLayout.ChanUnknown]));
+        for (int i = 0; i < _map.Length; i++) Outputs[i]!.Out.Layouts = ValueSet<ChannelLayout>.Of(ChannelLayout.Canonical(_layout.ChannelAt(_map[i]) is >= 0 and var c ? c : ChannelLayout.ChanUnknown));
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -226,6 +205,7 @@ public sealed class AMergeFilter : ActivateAudioFilter
             case 0:
                 if (System.Numerics.BitOperations.PopCount(mask) != n)
                 {
+                    Log.Warn($"[{Instance} @ 0x0] Input channel layouts overlap: output layout will be determined by the number of distinct input channels");
                     o = ChannelLayout.Default(n);
                     if (o.Order == ChannelOrder.Unspecified) o = ChannelLayout.FromMask(ulong.MaxValue >> 64 - n);
                     break;
@@ -237,7 +217,7 @@ public sealed class AMergeFilter : ActivateAudioFilter
                 o = ChannelLayout.Unspecified(n);
                 break;
             default:
-                o = Layouts.Canonical([.. ids]);
+                o = ChannelLayout.Canonical([.. ids]);
                 break;
         }
         SetSampleFormats(SampleFormat.U8, SampleFormat.S16, SampleFormat.S32, SampleFormat.Flt, SampleFormat.Dbl);
@@ -328,7 +308,7 @@ public sealed class JoinFilter : ActivateAudioFilter
             int sep = item.IndexOf('-');
             if (sep < 0) throw SharpFFException.InvalidArgument($"Missing separator '-' in channel map '{item}'.");
             string source = item[..sep], name = item[(sep + 1)..];
-            int o = ChannelLayout.ChannelFromName(name) is >= 0 and var c ? _layout.IndexOf(c) : -1;
+            int o = _layout.IndexOf(name);
             if (o < 0) throw SharpFFException.InvalidArgument($"Invalid output channel: {name}.");
             ref var e = ref _map[o];
             if (e.Input >= 0) throw SharpFFException.InvalidArgument($"Multiple maps for output channel '{name}'.");
@@ -388,6 +368,7 @@ public sealed class JoinFilter : ActivateAudioFilter
             if (e.Input < 0) throw SharpFFException.InvalidArgument($"Could not find input channel for output channel '{ChannelLayout.ChannelName(e.Out)}'.");
             if (e.In >= 0) e.Index = Inputs[e.Input]!.Layout.IndexOf(e.In);
         }
+        for (int i = 0; i < unused.Length; i++) if (unused[i].Count == Inputs[i]!.Layout.Channels) Log.Warn($"[{Instance} @ 0x0] No channels are used from input stream {i}.");
     }
 
     protected override bool Activate()
@@ -543,6 +524,7 @@ public sealed class SetRateFilter : AudioFilter
     {
         _rescale = !(In.TimeBase.Num == 1 && In.TimeBase.Den == In.SampleRate);
         o.TimeBase = _rescale ? In.TimeBase : new(1, o.SampleRate);
+        if (_rescale && In.TimeBase.ToDouble() > 1.0 / Math.Max(In.SampleRate, o.SampleRate)) Warn("Time base is inaccurate");
     }
 
     protected override void OnFrame(int pad, Frame f)

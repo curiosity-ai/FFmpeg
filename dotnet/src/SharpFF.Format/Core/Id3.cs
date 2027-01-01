@@ -25,6 +25,8 @@ public static class Id3
         public readonly List<(string Owner, byte[] Data)> Private = [];
         /// <summary>ID3v2ExtraMetaGEOB: general encapsulated objects; collected only on request.</summary>
         public List<(string Description, byte[] Data)>? Objects;
+        /// <summary>-fflags legacy_id3v2_comm_keys: the description of a comment is a metadata key as well.</summary>
+        internal bool LegacyKeys;
     }
 
     private static readonly string[] s_genres =
@@ -114,11 +116,11 @@ public static class Id3
     /// ff_id3v2_read_dict: reads all ID3v2 tags at the current position into metadata. Demuxers call it first in ReadHeader and
     /// pass the result to <see cref="Apply"/> after adding their own stream.
     /// </summary>
-    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata) => ReadV2(io, metadata, "ID3"u8, false);
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, bool legacyKeys = false) => ReadV2(io, metadata, "ID3"u8, false, legacyKeys);
 
-    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic, bool objects)
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic, bool objects, bool legacyKeys = false)
     {
-        var extra = new Extra { Objects = objects ? [] : null };
+        var extra = new Extra { Objects = objects ? [] : null, LegacyKeys = legacyKeys };
         while (true)
         {
             var h = io.Peek(V2HeaderSize);
@@ -139,6 +141,17 @@ public static class Id3
         return extra;
     }
 
+    /// <summary>
+    /// The end of avformat_open_input for formats with FF_INFMT_FLAG_ID3V2_AUTO: the text of the leading tag is only used when
+    /// the demuxer found no metadata, its pictures, chapters and private frames always.
+    /// </summary>
+    public static void ApplyLeading(Extra extra, Dictionary<string, string> leading, Demuxer d, Func<MediaStream> newStream)
+    {
+        if (d.Metadata.Count == 0) foreach (var (k, v) in leading) d.Metadata[k] = v;
+        else if (leading.Count > 0) Log.Warn("Discarding ID3 tags because more suitable tags were found.");
+        Apply(extra, d, newStream);
+    }
+
     /// <summary>ff_id3v2_parse_apic, _parse_chapters and _parse_priv.</summary>
     public static void Apply(Extra extra, Demuxer d, Func<MediaStream> newStream)
     {
@@ -151,15 +164,15 @@ public static class Id3
             var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key };
             pkt.CopyFrom(p.Data);
             st.AttachedPic = pkt;
-            if (p.Description.Length > 0) st.Metadata["title"] = p.Description;
-            st.Metadata["comment"] = p.Type;
+            if (p.Description.Length > 0) Meta.Set(st.Metadata, "title", p.Description);
+            Meta.Set(st.Metadata, "comment", p.Type);
         }
         for (int i = 0; i < extra.Chapters.Count; i++)
         {
             var c = extra.Chapters[i];
             var ch = new Chapter { Id = i, Start = c.Start, End = c.End, TimeBase = new(1, 1000) };
-            ch.Metadata["title"] = c.Id;
-            foreach (var (k, v) in c.Metadata) ch.Metadata[k] = v;
+            Meta.Set(ch.Metadata, "title", c.Id);
+            foreach (var (k, v) in c.Metadata) Meta.Set(ch.Metadata, k, v);
             d.Chapters.Add(ch);
         }
         AddPrivate(extra, d.Metadata);
@@ -273,7 +286,7 @@ public static class Id3
             }
             if (text) TextFrame(body, metadata, tag);
             else if (lyrics) LanguageFrame(body, "lyrics", metadata);
-            else if (comment) LanguageFrame(body, "comment", metadata);
+            else if (comment) LanguageFrame(body, "comment", metadata, extra.LegacyKeys);
             else if (tag == "CHAP") ChapterTag(body, version, extra);
             else if (tag == "PRIV")
             {
@@ -349,7 +362,7 @@ public static class Id3
         SetNew(metadata, key, value);
     }
 
-    private static void LanguageFrame(ReadOnlySpan<byte> d, string key, Dictionary<string, string> metadata)
+    private static void LanguageFrame(ReadOnlySpan<byte> d, string key, Dictionary<string, string> metadata, bool legacy = false)
     {
         if (d.Length < 4) return;
         int enc = d[0], z = d.Slice(1, 3).IndexOf((byte)0);
@@ -359,6 +372,7 @@ public static class Id3
         if (DecodeString(ref d, enc) is not { } descr || DecodeString(ref d, enc) is not { } value) { Log.Error($"Error reading {key} frame, skipped"); return; }
         if (descr.Length > 0)
         {
+            if (legacy) SetNew(metadata, descr, value);
             bool looksLikeLanguage = descr.Length == 3 || descr.Length > 4 && descr[^4] == '-';
             if (lang.Length > 0) key = $"{key}-{descr}-{lang}";
             else if (looksLikeLanguage && IsLanguage(descr[^3..])) key = $"{key}-{descr}-und";
@@ -467,8 +481,8 @@ public static class Id3
             Set("album", b.Slice(63, 30));
             Set("date", b.Slice(93, 4));
             Set("comment", b.Slice(97, 30));
-            if (b[125] == 0 && b[126] != 0) metadata["track"] = b[126].ToString();
-            if (b[127] < s_genres.Length) metadata["genre"] = s_genres[b[127]];
+            if (b[125] == 0 && b[126] != 0) Meta.Set(metadata, "track", b[126].ToString());
+            if (b[127] < s_genres.Length) Meta.Set(metadata, "genre", s_genres[b[127]]);
         }
         io.Seek(pos);
 
@@ -476,7 +490,7 @@ public static class Id3
         {
             int n = s.IndexOf((byte)0);
             var v = Encoding.Latin1.GetString(n < 0 ? s : s[..n]).TrimEnd(' ');
-            if (v.Length > 0) metadata[key] = v;
+            if (v.Length > 0) Meta.Set(metadata, key, v);
         }
     }
 
@@ -522,7 +536,7 @@ public static class Id3
             else
             {
                 var v = io.ReadBytes((int)len);
-                metadata[key.ToString()] = Encoding.UTF8.GetString(v).TrimEnd('\0');
+                Meta.Set(metadata, key.ToString(), Encoding.UTF8.GetString(v).TrimEnd('\0'));
             }
         }
         return file - size - ((flags & 1u << 31) != 0 ? 32 : 0);
@@ -534,7 +548,7 @@ public static class Id3
         int n = Array.IndexOf(d, (byte)0);
         if (n < 0 || n + 1 >= d.Length) { Log.Warn($"Skipping binary tag '{key}'."); return; }
         string name = Encoding.UTF8.GetString(d, 0, n);
-        st.Metadata[key] = name;
+        Meta.Set(st.Metadata, key, name);
         var data = d.AsSpan(n + 1);
         var id = Path.GetExtension(name).ToLowerInvariant() switch // ff_guess_image2_codec, usual cover formats
         {

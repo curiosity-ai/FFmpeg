@@ -56,6 +56,11 @@ internal sealed class MuxQueue : IDisposable
         else if (p.TimeBase != st.TimeBase) p.RescaleTs(p.TimeBase, st.TimeBase);
         p.TimeBase = st.TimeBase;
         ref long last = ref s.LastMuxDts;
+        if (_mux.NoTimestamps)
+        {
+            last = p.Dts;
+            return;
+        }
         if (p.Dts != FFConst.NoPts && p.Pts != FFConst.NoPts && p.Dts > p.Pts)
         {
             Log.Warn($"Invalid DTS: {p.Dts} PTS: {p.Pts}, replacing by guess");

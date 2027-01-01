@@ -630,7 +630,9 @@ internal sealed partial class Vp9Encoder
         if (zeroMotion > 0.99 && rc.FramesToKey > 8) rc.KfBoost = (int)tp.KfMaxTotalBoost;
         else rc.KfBoost = Math.Min(Math.Max(Math.Max((int)boost, rc.FramesToKey * 3), 300), (int)tp.KfMaxTotalBoost);
         int bits = BoostBits(rc.FramesToKey - 1, rc.KfBoost, tp.KfGroupBits);
-        bits += (int)((tp.KfGroupBits - bits) * (keyError / groupError));
+        // without frames to the next key frame (-g 0) that is 0 * infinity, which x86 converts to the smallest number
+        double share = (tp.KfGroupBits - bits) * (keyError / groupError);
+        bits += double.IsNaN(share) ? int.MinValue : (int)share;
         bits = Math.Min(bits, (int)Math.Clamp(tp.KfGroupBits - (rc.FramesToKey - 1) * FrameOverheadBits, 0, int.MaxValue));
         tp.KfGroupBits -= bits;
         gf.Set(0, UpdateType.Key, RateLevel.KfStd, 0, 0, 0);

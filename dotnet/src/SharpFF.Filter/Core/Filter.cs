@@ -22,6 +22,8 @@ public sealed class Link
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate;
     public ChannelLayout Layout;
+    /// <summary>AVFilterLink.side_data: what the source says about the downmix of all its frames (set before ConfigureOutput).</summary>
+    public List<SideData>? SideData;
 
     /// <summary>Frames that have passed, not counting the one being processed.</summary>
     public long FrameCount;
@@ -80,6 +82,8 @@ public abstract class Filter : IDisposable
     protected internal virtual void Init() { }
     /// <summary>False while the formats of this filter still depend on lists of its neighbours (AVERROR(EAGAIN)).</summary>
     protected internal virtual bool FormatsReady => true;
+    /// <summary>What the first input takes, for a filter that may not be ready: this list is merged with what the input offers before the next attempt.</summary>
+    protected internal virtual int[]? KnownInputFormats => null;
     /// <summary>query_formats: fills the link lists; what is left unset becomes "anything, same on all pads".</summary>
     protected internal virtual void QueryFormats() { }
     /// <summary>config_props of an input pad.</summary>

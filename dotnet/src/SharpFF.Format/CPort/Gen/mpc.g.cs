@@ -46,7 +46,7 @@ internal partial class Fmt_mpc : FmtBase
             return AVERROR_INVALIDDATA;
         }
         c.fcount = avio_rl32(s.pb);
-        if ((ulong)(long)c.fcount * 1UL >= UINT_MAX)
+        if ((long)c.fcount * 16L >= UINT_MAX)
         {
             return AVERROR_INVALIDDATA;
         }
@@ -61,7 +61,10 @@ internal partial class Fmt_mpc : FmtBase
         }
         if (c.fcount != 0)
         {
-            c.frames = SPtr<MPCFrame>.Alloc((int)(c.fcount * 1UL));
+            if (c.fcount * 16L <= INT_MAX)
+            {
+                c.frames = SPtr<MPCFrame>.Alloc((int)(c.fcount * 1UL));
+            }
             if (c.frames.IsNull)
             {
                 return -ENOMEM;

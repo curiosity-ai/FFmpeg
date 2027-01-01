@@ -87,7 +87,7 @@ internal sealed partial class MovDemuxer
         pb.ReadU16BE();
         par.SampleRate = (int)(pb.ReadU32BE() >> 16);
 
-        bool qt = !_isom || Metadata.TryGetValue("compatible_brands", out var brands) && brands.Contains("qt  ") || sc.StsdVersion == 0 && version > 0;
+        bool qt = !_isom || Meta.Get(Metadata, "compatible_brands") is { } brands && brands.Contains("qt  ") || sc.StsdVersion == 0 && version > 0;
         if (qt)
         {
             if (version == 1)

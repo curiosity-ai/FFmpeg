@@ -99,6 +99,7 @@ internal sealed partial class MpegTsDemuxer
     // ---------------------------------------------------------------- stream types
 
     private static uint Tag(ReadOnlySpan<byte> s) => BinaryPrimitives.ReadUInt32LittleEndian(s);
+    private static uint TagAt(ReadOnlySpan<byte> s, int i) => i + 4 <= s.Length ? Tag(s[i..]) : 0;
     private static readonly uint s_hdmv = Tag("HDMV"u8), s_hdpr = Tag("HDPR"u8), s_cuei = Tag("CUEI"u8);
 
     private readonly record struct StreamKind(uint Type, MediaType Media, CodecId Id);
@@ -187,7 +188,7 @@ internal sealed partial class MpegTsDemuxer
             FindType(st, t, s_hdmvTypes);
             if (type == 0x83)
             {   // HDMV TrueHD streams also contain an AC-3 coded version of the audio track
-                var sub = NewStream();
+                if (TryNewStream() is not { } sub) return;
                 sub.Id = pes.Pid;
                 sub.SetTimeBase(1, 90000, 33);
                 (sub.Par.CodecType, sub.Par.CodecId) = (MediaType.Audio, CodecId.Ac3);
@@ -224,9 +225,11 @@ internal sealed partial class MpegTsDemuxer
         if (!ReadSectionHeader(ref r, end, out var h) || h.Tid != 0 || !h.Current || _skipChanges || SkipIdentical(h, f)) return;
         _transportId = h.Id;
         int count = 0;
+        bool complete;
         while (true)
         {
             int sid = r.Get16(end), pid = sid < 0 ? -1 : r.Get16(end);
+            complete = sid < 0;
             if (pid < 0) break;
             pid &= 0x1fff;
             if (pid <= 15 || pid == NullPid)
@@ -251,7 +254,7 @@ internal sealed partial class MpegTsDemuxer
             if (i >= count) count++;
         }
         _programs.RemoveRange(count, _programs.Count - count);
-        if (_skipClear) return;
+        if (_skipClear || !complete) return;
         foreach (var p in Programs)
             if (!_programs.Exists(q => q.Id == p.Id)) p.StreamIndexes.Clear();
     }
@@ -394,7 +397,7 @@ internal sealed partial class MpegTsDemuxer
                 if (_mergePmt && pes.Stream is null && FindMatchingStream(identifier, i, old) is { } match) (pes.Stream, pes.StreamType) = (match, type);
                 if (pes.Stream is null)
                 {
-                    pes.Stream = NewStream();
+                    if ((pes.Stream = TryNewStream()) is null) return;
                     pes.Stream.Id = pid;
                 }
                 st = pes.Stream;
@@ -404,7 +407,7 @@ internal sealed partial class MpegTsDemuxer
                 st = StreamById(pid) ?? (_mergePmt ? FindMatchingStream(identifier, i, old) : null);
                 if (st is null)
                 {
-                    st = NewStream();
+                    if ((st = TryNewStream()) is null) return;
                     st.Id = pid;
                     st.Par.CodecType = MediaType.Data;
                     if (type == 0x86 && registration == s_cuei)
@@ -454,7 +457,7 @@ internal sealed partial class MpegTsDemuxer
     {
         if (_epg is null)
         {
-            _epg = NewStream();
+            if ((_epg = TryNewStream()) is null) return;
             _epg.Id = EitPid;
             (_epg.Par.CodecType, _epg.Par.CodecId) = (MediaType.Data, CodecId.Epg);
         }
@@ -484,8 +487,8 @@ internal sealed partial class MpegTsDemuxer
                 if (tag == 0x48 && r.Get8(next) >= 0 && ReadString(ref r, next) is { } provider && ReadString(ref r, next) is { } name)
                 {
                     var prg = NewProgram(sid);
-                    prg.Metadata["service_name"] = name;
-                    prg.Metadata["service_provider"] = provider;
+                    Meta.Set(prg.Metadata, "service_name", name);
+                    Meta.Set(prg.Metadata, "service_provider", provider);
                 }
                 r.Pos = next;
             }
@@ -614,7 +617,7 @@ internal sealed partial class MpegTsDemuxer
                 break;
             }
             case 0x05: // registration
-                par.CodecTag = len >= 4 ? Tag(d) : 0;
+                par.CodecTag = TagAt(r.Data, end - len); // also behind the end of a short descriptor
                 if (par.CodecId == CodecId.None || sti.RequestProbe > 0)
                 {
                     FindType(st, par.CodecTag, s_registration);
@@ -627,8 +630,8 @@ internal sealed partial class MpegTsDemuxer
             case 0x26 when len >= 2: // metadata
             {
                 int p = d[0] == 0xff && d[1] == 0xff ? 6 : 2;
-                if (p + 5 > len || d[p] != 0xff) break;
-                par.CodecTag = Tag(d[(p + 1)..]);
+                if (p >= len || d[p] != 0xff) break;
+                par.CodecTag = TagAt(r.Data, end - len + p + 1);
                 if (par.CodecId == CodecId.None) FindType(st, par.CodecTag, s_metadata);
                 break;
             }
@@ -685,7 +688,7 @@ internal sealed partial class MpegTsDemuxer
                 data[i * 5 + 4] = e[3];         // subtitling type
             }
         }
-        st.Metadata["language"] = Language(language[..(count * 4 - 1)]) ?? "";
+        Meta.Set(st.Metadata, "language", Language(language[..(count * 4 - 1)]) ?? "");
         ParametersChanged(st);
         return true;
     }
@@ -735,7 +738,7 @@ internal sealed partial class MpegTsDemuxer
             {
                 if (d.Length < 4) return false;
                 // always overrides the language of an ISO 639 descriptor
-                if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) st.Metadata["language"] = text;
+                if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) Meta.Set(st.Metadata, "language", text);
             }
         }
         else if (d[0] == 0x15) (par.CodecId, par.CodecType) = (CodecId.Ac4, MediaType.Audio);

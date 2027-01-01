@@ -60,7 +60,7 @@ internal abstract partial class MpvDecoder
         if (end == MbNum) _errorCount = int.MaxValue;
         else table[endXy] = (byte)(table[endXy] & mask | status);
         table[startXy] |= VpStart;
-        if (startXy > 0 && start > 0 && !FieldPicture && (table[_index2Xy[start - 1]] & ~VpStart) != MbEnd)
+        if (startXy > 0 && start > 0 && !FieldPicture && _skipTop * MbWidth < start && (table[_index2Xy[start - 1]] & ~VpStart) != MbEnd)
         {
             ErrorOccurred = true;
             _errorCount = int.MaxValue;
@@ -72,12 +72,13 @@ internal abstract partial class MpvDecoder
     /// <summary>ff_er_frame_end.</summary>
     protected void ConcealmentFrameEnd()
     {
-        if (!NeedsConcealment) return;
+        if (!NeedsConcealment || _errorCount == 3L * MbWidth * (_skipTop + _skipBottom)) return;
         var cur = CurPic!;
         byte[] status = ErrorStatus;
         int num = MbNum;
         int[] xyOf = _index2Xy;
 
+        cur.F.HasDecodeErrors = true;
         // overlapping slices
         for (int type = 1; type <= 3; type++)
         {

@@ -10,7 +10,7 @@ internal sealed partial class Mpeg12Decoder
     private const int VpStart = 1, AcError = 2, DcError = 4, MvError = 8, MbError = AcError | DcError | MvError, MbEnd = 16 | 32 | 64;
     private const MbType InterMask = MbType.Mv16x16 | MbType.Mv16x8;
 
-    private readonly bool _concealment;
+    private readonly int _concealment;
     private byte[] _mbSkipTable = [], _errorStatus = [];
     private long _errorCount;
     private short[][] _dcVal = [];
@@ -30,7 +30,7 @@ internal sealed partial class Mpeg12Decoder
     /// <summary>ff_er_frame_start.</summary>
     private void ConcealmentFrameStart()
     {
-        if (!_concealment) return;
+        if (_concealment == 0) return;
         Array.Fill(_errorStatus, (byte)(MbError | VpStart | MbEnd));
         _errorCount = 3L * MbNum;
     }
@@ -38,7 +38,7 @@ internal sealed partial class Mpeg12Decoder
     /// <summary>ff_er_add_slice, with all partitions either complete or damaged.</summary>
     private void AddSlice(int startX, int startY, int endX, int endY, bool ok)
     {
-        if (!_concealment) return;
+        if (_concealment == 0) return;
         int num = MbNum;
         int start = Math.Clamp(startX + startY * _mbWidth, 0, num - 1), end = Math.Clamp(endX + endY * _mbWidth, 0, num);
         int startXy = Index2Xy(start), endXy = Index2Xy(end);
@@ -49,18 +49,19 @@ internal sealed partial class Mpeg12Decoder
         if (end == num) _errorCount = int.MaxValue;
         else _errorStatus[endXy] = (byte)(ok ? MbEnd : MbError);
         _errorStatus[startXy] |= VpStart;
-        if (startXy > 0 && !_cur!.FieldPicture && start > 0 && (_errorStatus[Index2Xy(start - 1)] & ~VpStart) != MbEnd) _errorCount = int.MaxValue;
+        if (startXy > 0 && !_cur!.FieldPicture && _skipTop * _mbWidth < start && (_errorStatus[Index2Xy(start - 1)] & ~VpStart) != MbEnd) _errorCount = int.MaxValue;
     }
 
     /// <summary>ff_er_frame_end.</summary>
     private void ConcealmentFrameEnd()
     {
         var cur = _cur!;
-        if (!_concealment || _errorCount == 0 || cur.FieldPicture) return;
+        if (_concealment == 0 || _errorCount == 0 || cur.FieldPicture || _errorCount == 3L * _mbWidth * (_skipTop + _skipBottom)) return;
         int num = MbNum, stride = _mbStride, w = _mbWidth, h = _mbHeight;
         byte[] status = _errorStatus;
-        if (_mpeg2 && (MathUtil.Align(_codedHeight, 16) & 16) != 0 && _errorCount == 3 * w &&
+        if (_mpeg2 && (MathUtil.Align(_codedHeight, 16) & 16) != 0 && _errorCount == 3L * w * (_skipTop + _skipBottom + 1) &&
             !status.AsSpan((h - 1) * stride, w).ContainsAnyExcept((byte)0x7F)) return; // ignoring last missing slice
+        cur.F.HasDecodeErrors = true;
 
         // overlapping slices
         for (int type = 1; type <= 3; type++)
@@ -145,9 +146,12 @@ internal sealed partial class Mpeg12Decoder
             }
 
         ConcealIntra(cur);
-        Deblock(cur.B0, cur.O0, w * 2, h * 2, _lineSize, 1);
-        Deblock(cur.B1, cur.O1, w, h, _uvLineSize, 0);
-        Deblock(cur.B2, cur.O2, w, h, _uvLineSize, 0);
+        if ((_concealment & 2) != 0)
+        {
+            Deblock(cur.B0, cur.O0, w * 2, h * 2, _lineSize, 1);
+            Deblock(cur.B1, cur.O1, w, h, _uvLineSize, 0);
+            Deblock(cur.B2, cur.O2, w, h, _uvLineSize, 0);
+        }
         if (!b)
             for (int i = 0; i < num; i++)
             {
@@ -170,6 +174,7 @@ internal sealed partial class Mpeg12Decoder
     private bool IntraMoreLikely(int undamaged)
     {
         if (_last is null) return true;
+        if ((_concealment & 256) != 0) return false; // FF_EC_FAVOR_INTER
         if (undamaged < 5) return false;
         int skip = Math.Max(undamaged / 50, 1), likely = 0, j = 0, line = _lineSize;
         var cur = _cur!;

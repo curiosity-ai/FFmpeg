@@ -8,6 +8,10 @@ public abstract partial class Demuxer
 {
     /// <summary>True when <see cref="Seek2"/> replaces <see cref="Seek"/>.</summary>
     protected virtual bool HasSeek2 => false;
+    /// <summary>False when the demuxer has no read_seek, so that a failed seek does not drop the packets read for the stream analysis.</summary>
+    private protected virtual bool HasSeek => true;
+    /// <summary>AVFormatContext.io_repositioned: the position changes without the demuxer.</summary>
+    private protected virtual void Repositioned() { }
     /// <summary>read_seek2: seeks to ts within [min, max], in the time base of the stream, or in AV_TIME_BASE units for stream -1.</summary>
     protected virtual bool Seek2(int streamIndex, long min, long ts, long max, SeekFlags flags) => false;
 
@@ -183,6 +187,18 @@ public abstract partial class Demuxer
         return back ? posMin : posMax;
     }
 
+    /// <summary>A read error ends the search for a position like the end of the file.</summary>
+    private bool ReadOn(Packet pkt)
+    {
+        try { return ReadFrame(pkt); }
+        catch (SharpFFException e)
+        {
+            Log.Verbose($"reading ahead stopped: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
+    }
+
     private bool SeekGeneric(int stream, long ts, SeekFlags flags)
     {
         var st = Streams[stream];
@@ -193,13 +209,13 @@ public abstract partial class Demuxer
         {
             if (ix.Count > 0)
             {
-                IO.Seek(ix[ix.Count - 1].Pos);
+                if (!IO.TrySkip(ix[ix.Count - 1].Pos - IO.Position)) return false;
                 UpdateCurDts(st, ix[ix.Count - 1].Timestamp);
             }
             else IO.Seek(DataOffset);
             int nonKey = 0;
             using var pkt = new Packet();
-            while (ReadFrame(pkt))
+            while (ReadOn(pkt))
             {
                 if (pkt.StreamIndex == stream && pkt.Dts > ts && (pkt.IsKey || nonKey++ > 1000 && st.Par.CodecId != CodecId.Cdgraphics)) break;
                 pkt.Unref();
@@ -209,7 +225,7 @@ public abstract partial class Demuxer
         if (index < 0) return false;
         FlushReader();
         if (Seek(stream, ts, flags)) return true;
-        IO.Seek(ix[index].Pos);
+        if (!IO.TrySkip(ix[index].Pos - IO.Position)) return false;
         UpdateCurDts(st, ix[index].Timestamp);
         return true;
     }
@@ -229,8 +245,12 @@ public abstract partial class Demuxer
             if (stream < 0) return false;
             ts = MathUtil.Rescale(ts, Streams[stream].TimeBase.Den, AvTimeBase * Streams[stream].TimeBase.Num);
         }
-        FlushReader();
-        if (Seek(stream, ts, flags)) return true;
+        if (HasSeek)
+        {
+            FlushReader();
+            if (Seek(stream, ts, flags)) return true;
+        }
+        Repositioned();
         if (HasReadTimestamp && (Flags & DemuxerFlags.NoBinSearch) == 0)
         {
             FlushReader();

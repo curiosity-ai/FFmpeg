@@ -135,7 +135,8 @@ decoded:
 MODULES['G7231']['ptrtables'] = ['dc_lsp']
 patch('G7231', {'            goto update;': '{ index = i; max_exp = exp; max_ccr = ccr; max_eng = eng; continue; }', 'update:\n': ''})
 MODULES['Ilbc']['ptrtables'] = ['lsf_weight_30ms']
-patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': ''})
+patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': 'c2cs_saturate(&s->adsp);',
+    'static av_cold int decoder_init(': 'void c2cs_saturate(AudioDSPContext *c);\nstatic av_cold int decoder_init('})
 patch('Bonk', {
     """    if (n > buf_size) {
 fail:
@@ -202,6 +203,9 @@ for m in ('amr', 'aptxdec', 'sbcdec', 'mpc', 'mpc8', 'takdec', 'shortendec', 'ds
     MODULES[n] = dict(src=f(*m.split()), base='FmtBase', cls=n)
 MODULES['Fmt_takdec']['src'].insert(0, 'libavcodec/tak.c')
 patch('Fmt_takdec', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''})
+# A structure counts as 1 byte here: the limits of C, 16 bytes per frame.
+patch('Fmt_mpc', {'(int64_t)c->fcount * sizeof(MPCFrame) >= UINT_MAX': '(int64_t)c->fcount * 16 >= UINT_MAX',
+    'c->frames = av_malloc(c->fcount * sizeof(MPCFrame));': 'if (c->fcount * 16LL <= INT_MAX)\n            c->frames = av_malloc(c->fcount * sizeof(MPCFrame));'})
 patch('Fmt_dsf', {'    .query_codec      = dsf_query_codec,': ''})
 patch('Fmt_s337m', {'s337m_get_offset_and_codec(s, ': 's337m_get_offset_and_codec(NULL, '})
 # These write little-endian bitstreams (BITSTREAM_WRITER_LE).
@@ -225,7 +229,7 @@ MODULES['Ac3EncFixed'] = dict(src=c('eac3enc', 'ac3enc', 'ac3enc_fixed'), base='
 MODULES['AacFixed'] = dict(src=['libavcodec/aac/aacdec.c', 'libavcodec/aac/aacdec_fixed.c', 'libavcodec/aac/aacdec_tab.c'] + c('aacsbr_fixed', 'aacsbr_common', 'aacps_common', 'aacps_fixed', 'sbrdsp_fixed',
     'aacpsdsp_fixed', 'aactab', 'adts_header'), base='Ac3Base', hook='MiscAudioC', nullptrs=True, defs=['-Ilibavcodec/aac', '-Ilibavcodec'],
     patch={'    MDCT_INIT(ac->mdct96,   ac->mdct96_fn,     96, 1.0/96);\n': '', '    MDCT_INIT(ac->mdct768,  ac->mdct768_fn,   768, 1.0/768);\n': '', # USAC only
-           'held->buf[0]': 'held->data[0]', '    .p.profiles      = NULL_IF_CONFIG_SMALL(ff_aac_profiles),': '', 'av_refstruct_replace(&dst_e->ext.pl_buf, src_e->ext.pl_buf);': '', 'av_refstruct_unref(&dst->usac.elems[i].ext.pl_buf);': '', 'av_refstruct_unref(&ec->ext.pl_buf);': '',
+           'held->buf[0]': 'held->data[0]', '    .p.profiles      = NULL_IF_CONFIG_SMALL(ff_aac_profiles),': '', 'av_refstruct_replace(&dst_e->ext.pl_buf, src_e->ext.pl_buf);': '', 'av_refstruct_unref(&dst->usac.elems[i].ext.pl_buf);': ';', 'av_refstruct_unref(&ec->ext.pl_buf);': '',
            'decode_audio_specific_config_gb(': 'decode_audio_specific_config_bits(', 'preserve_sbr ? &sbr_state : NULL': 'preserve_sbr ? ac : NULL', '    av_free(sbr_state);\n': '', '    void *sbr_state = NULL;\n': ''},
     incpatch={'config_components.h': {'#define CONFIG_AAC_DECODER 1': '#define CONFIG_AAC_DECODER 0', '#define CONFIG_AAC_LATM_DECODER 1': '#define CONFIG_AAC_LATM_DECODER 0'}, 'libavcodec/aacsbr.h': {'void **scratch': 'AACDecContext *scratch'},
               'libavcodec/cbrt_data.h': {'extern union CBRT': 'extern uint32_t ff_cbrt_tab_fixed[LUT_SIZE];\nextern union CBRT', '#define ff_cbrt_tab_fixed ff_cbrt_tab_internal_fixed.cbrt_tab': ''},
@@ -391,7 +395,7 @@ patch('Fmt_sacddec', {'    static const struct {\n        int offset;\n        c
 MODULES['Fmt_sacddec'].update(base='SmallBase', skip=['put_iso8859'])
 MODULES['Ftr'] = dict(src=c('ftr'), base='AacFixed', hook='MiscAudioC')
 patch('PcmDvda', {'const PCMDVDAHeader *header = (const PCMDVDAHeader *)avpkt->data;': 'PCMDVDAHeader hd, *header = &hd;',
-    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +'})
+    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +', 'sizeof(*header)': '11'})
 patch('DssMixed', {'av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0)': 'av_opt_set(sub, "codec_whitelist", NULL, 0)'})
 patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < KC * 4; i++) a->round_key[i >> 4].u8[i & 15] = key[i];',
     'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})

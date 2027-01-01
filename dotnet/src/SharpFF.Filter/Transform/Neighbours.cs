@@ -135,13 +135,15 @@ public sealed class HysteresisFilter : SyncFilter
         if (In.Width != Inputs[1]!.Width || In.Height != Inputs[1]!.Height) throw Invalid("First input link parameters do not match the corresponding second input link parameters");
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(Options);
+        o.TimeBase = Sync.TimeBase;
         (_seen, _stack) = (new bool[In.Width * In.Height], new int[In.Width * In.Height]);
     }
 
     protected override void OnEvent()
     {
-        Frame b = Sync.Peek(0)!, a = Sync.Peek(1)!, o;
-        if (!Enabled) o = Clone(b);
+        // no second picture (eof_action=pass): the first one as it is, where C reads a null pointer
+        Frame b = Sync.Peek(0)!, o;
+        if (!Enabled || Sync.Peek(1) is not { } a) o = Clone(b);
         else
         {
             o = NewLike(b);

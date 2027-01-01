@@ -84,7 +84,7 @@ internal sealed partial class Vp8Decoder
             ret = 1;
         }
         if (val == 0 | dc == 0 | (val ^ dc) < 0) count = 0;
-        else if (val == dc) count = (ushort)(count + 1);
+        else if (val == dc) count = (short)(count + 1);
         val = dc;
         _blockDc[0] = (short)dc;
         return ret;

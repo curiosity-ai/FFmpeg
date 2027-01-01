@@ -96,8 +96,10 @@ internal partial class SmallBase
                 if (f[++i] == '*') { precision = Convert.ToInt32(v[k++], CultureInfo.InvariantCulture); i++; }
                 else for (; char.IsAsciiDigit(f[i]); i++) precision = precision * 10 + f[i] - '0';
             }
+            bool wide = f[i] is 'l' or 'z' or 'j';
             while (f[i] is 'l' or 'h' or 'z' or 'j') i++;
             object a = v[k++];
+            if (!wide && a is int or uint) a = f[i] is 'u' or 'x' or 'X' ? a is int n ? (uint)n : a : a is uint m ? (int)m : a; // the format decides, not the type of the argument
             string s = f[i] switch
             {
                 'd' or 'i' or 'u' => Convert.ToString(a, CultureInfo.InvariantCulture)!,
@@ -109,6 +111,11 @@ internal partial class SmallBase
                 's' => a is PS8 p ? Latin1(p, precision) : (string)a,
                 _ => throw new NotSupportedException($"printf conversion {f[i]}"),
             };
+            if (precision >= 0 && f[i] is ('d' or 'i' or 'u' or 'x' or 'X'))
+            {   // the precision of an integer is its least number of digits
+                s = s.StartsWith('-') ? '-' + s[1..].PadLeft(precision, '0') : s.PadLeft(precision, '0');
+                zero = false;
+            }
             if (left) b.Append(s.PadRight(width));
             else if (zero && s.StartsWith('-')) b.Append('-').Append(s[1..].PadLeft(width - 1, '0'));
             else b.Append(s.PadLeft(width, zero ? '0' : ' '));
@@ -173,24 +180,14 @@ internal partial class SmallBase
     }
     public static ulong strspn(PS8 s, string set) { int n = 0; while (s[n] != 0 && set.Contains((char)(byte)s[n])) n++; return (ulong)n; }
     public static PU8 av_x_if_null(PU8 p, PU8 x) => p.IsNull ? x : p;
-    /// <summary>strtod of a decimal number; hexadecimal numbers, inf and nan are not read.</summary>
     public static double strtod(PS8 s, ref PS8 end)
     {
-        int i = 0, digits = 0;
+        int i = 0;
         while (s[i] is 32 or >= 9 and <= 13) i++;
-        int start = i;
-        if (s[i] is (sbyte)'+' or (sbyte)'-') i++;
-        for (; s[i] is >= 48 and <= 57; i++) digits++;
-        if (s[i] == '.') for (i++; s[i] is >= 48 and <= 57; i++) digits++;
-        if (digits == 0) { end = s; return 0; }
-        if (s[i] is (sbyte)'e' or (sbyte)'E')
-        {
-            int e = i + 1;
-            if (s[e] is (sbyte)'+' or (sbyte)'-') e++;
-            if (s[e] is >= 48 and <= 57) { while (s[e] is >= 48 and <= 57) e++; i = e; }
-        }
-        end = s + i;
-        return double.Parse(Encoding.ASCII.GetString(s.A, s.O + start, i - start), CultureInfo.InvariantCulture);
+        string t = Latin1(s + i);
+        double v = Expr.Strtod(t, out int used);
+        end = used == 0 ? s : s + i + used;
+        return v;
     }
 
     // --- time ---------------------------------------------------------------------------------------------------
@@ -211,14 +208,12 @@ internal partial class SmallBase
         int k = snprintf(d, n, "%d-%02d-%02d %02d:%02d:%02d", t.tm_year + 1900L, t.tm_mon + 1L, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
         return (ulong)k < n ? (ulong)k : 0;
     }
-    /// <summary>av_parse_time for dates.</summary>
+    /// <summary>av_parse_time.</summary>
     public static int av_parse_time(ref long t, PS8 s, int duration)
     {
         string v = Str(s);
-        if (v.Equals("now", StringComparison.OrdinalIgnoreCase)) { t = (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10; return 0; }
-        if (!DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var d)) return -22;
-        t = (d - DateTime.UnixEpoch).Ticks / 10;
-        return 0;
+        try { t = duration != 0 ? ParseUtils.Duration(v) : ParseUtils.Time(v); return 0; }
+        catch (SharpFFException e) { return e.Code == ErrorCode.OutOfRange ? -34 : -22; }
     }
     public static int av_parse_video_rate(ref AVRational r, PS8 s)
     {
@@ -352,7 +347,7 @@ internal partial class SmallBase
     public static int mlv_open(AVFormatContext s, ref AVIOContext pb, PS8 name)
     {
         string file = Str(name);
-        if (!File.Exists(file)) return -2;
+        if (!Protocols.UrlProtocols.Exists(file)) return -2;
         var r = IOReader.OpenFile(file);
         pb = new FFIOContext { R = r, seekable = r.CanSeek ? 1 : 0 };
         return 0;

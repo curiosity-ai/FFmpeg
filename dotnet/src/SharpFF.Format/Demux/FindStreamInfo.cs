@@ -26,7 +26,7 @@ public abstract partial class Demuxer
             sti.ExtractSupported = ExtractExtradata.Supports(st.Par.CodecId);
             sti.ExtractInited = true;
         }
-        if (sti.ExtractSupported && ExtractExtradata.Extract(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
+        if (sti.ExtractSupported && ExtractExtradata.ExtractStrict(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
     }
 
     private SharpFFException? _readError;
@@ -60,7 +60,10 @@ public abstract partial class Demuxer
     private bool OpenDecoder(StreamState sti)
     {
         if (ForcedCodec(sti.Ctx.CodecType) is not CodecId.None and var forced && forced != sti.Ctx.CodecId)
-            return false; // avcodec_open2: codec id mismatch
+        {
+            if (sti.Ctx.CodecId != CodecId.None) return false; // avcodec_open2: codec id mismatch
+            sti.Ctx.CodecId = forced;
+        }
         bool usable = CodecRegistry.FindDecoder(sti.Ctx.CodecId) is not null && !CodecPolicy.IsBlocked(sti.Ctx.CodecId);
         if (!usable && !HeaderReader.Supports(sti.Ctx.CodecId)) return false;
         var ctx = sti.Ctx; // avcodec_open2 forgets invalid dimensions, also when the decoder then fails
@@ -69,13 +72,16 @@ public abstract partial class Demuxer
         try
         {
             // the other decoder options do not matter for the parameters
-            CodecOptions? options = Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null;
+            CodecOptions? options = null;
+            foreach (string name in (ReadOnlySpan<string>)["err_detect", "flags2", "strict", "apply_defdispwin", "strict-displaywin"])
+                if (Options.TryGetValue(name, out var value)) (options ??= [])[name] = value;
             sti.Decoder = usable ? CodecRegistry.CreateDecoder(sti.Ctx, options) : HeaderReader.Create(sti.Ctx, options ?? []);
             sti.Decoder.ParametersOnly = true;
         }
         catch (SharpFFException e)
         {
             Log.Warn($"Failed to open codec: {e.Message}");
+            sti.Ctx.ChannelLayout = default; // ff_codec_close frees the options, and this is one of them; a second attempt may succeed
             return false;
         }
         SyncFromDecoder(sti);
@@ -118,6 +124,7 @@ public abstract partial class Demuxer
         S(ref c.ColorPrimaries, ref b.ColorPrimaries, d.ColorPrimaries);
         S(ref c.ColorTransfer, ref b.ColorTransfer, d.ColorTransfer);
         S(ref c.ColorSpace, ref b.ColorSpace, d.ColorSpace);
+        S(ref c.AlphaMode, ref b.AlphaMode, d.AlphaMode);
         S(ref c.ChromaLocation, ref b.ChromaLocation, d.ChromaLocation);
         S(ref c.VideoDelay, ref b.VideoDelay, d.VideoDelay);
         S(ref c.SampleFormat, ref b.SampleFormat, d.SampleFormat);
@@ -149,6 +156,7 @@ public abstract partial class Demuxer
                 break;
             case MediaType.Video:
                 if (c.Width == 0) return "unspecified size";
+                if (c.CodecId is CodecId.Rv30 or CodecId.Rv40 && st.SampleAspectRatio.Num == 0 && st.Par.SampleAspectRatio.Num == 0 && st.State.CodecInfoNbFrames == 0) return "no frame in rv30/40 and no sar";
                 if (found >= 0 && c.PixelFormat == PixelFormat.None) return "unspecified pixel format";
                 break;
             case MediaType.Subtitle:
@@ -395,7 +403,7 @@ public abstract partial class Demuxer
             if (Name == "flv") maxStream = 90 * AvTimeBase;
             if (Name is "mpeg" or "mpegts") maxStream = 7 * AvTimeBase;
         }
-        bool flushCodecs = probeSize > 0, eof = false;
+        bool flushCodecs = probeSize > 0, eof = false, keep = (FormatFlags & FormatFlags.NoBuffer) == 0;
         using var pkt1 = new Packet();
         using var frame = new Frame();
         foreach (var st in Streams) InitProbeState(st);
@@ -419,7 +427,7 @@ public abstract partial class Demuxer
                 break;
             }
             foreach (var s in Streams) s.State.Info ??= new();
-            var pkt = PacketBuffer.Put(pkt1);
+            var pkt = keep ? PacketBuffer.Put(pkt1) : pkt1;
             var st = Streams[pkt.StreamIndex];
             var sti = st.State;
             var info = sti.Info!;
@@ -471,7 +479,15 @@ public abstract partial class Demuxer
                 RfpsAddFrame(st, pkt.Dts);
                 if (pkt.Dts != pkt.Pts && pkt.Dts != FFConst.NoPts && pkt.Pts != FFConst.NoPts) info.FrameDelayEvidence = true;
             }
-            if (sti.Ctx.ExtraData.Length == 0) TryExtractExtradata(st, pkt);
+            if (sti.Ctx.ExtraData.Length == 0)
+                try { TryExtractExtradata(st, pkt); }
+                catch (SharpFFException e)
+                {   // find_stream_info_err: nothing that was found so far is used
+                    _readError = e;
+                    Log.Warn($"probing stopped: {e.Message}");
+                    foreach (var s in Streams) EndProbe(s.State);
+                    return;
+                }
             TryDecodeFrame(st, pkt, frame);
             sti.CodecInfoNbFrames++;
         }
@@ -516,10 +532,15 @@ public abstract partial class Demuxer
                 AddCpbProperties(st.Par);
             }
             sti.CtxInited = false;
-            sti.Info = null;
-            sti.ProbeInited = false;
-            CloseDecoder(sti);
+            EndProbe(sti);
         }
+    }
+
+    private static void EndProbe(StreamState sti)
+    {
+        sti.Info = null;
+        sti.ProbeInited = false;
+        CloseDecoder(sti);
     }
 
     /// <summary>The rates a decoder or parser found, as AVCPBProperties.</summary>
@@ -708,6 +729,17 @@ public abstract partial class Demuxer
     /// <summary>Hooks for MPEG-PS/TS: "skip_changes" while the end of the file is scanned.</summary>
     protected virtual void SetSkipChanges(bool on) { }
 
+    private bool ReadAtEnd(Packet pkt)
+    {
+        try { return ReadRawPacket(pkt); }
+        catch (SharpFFException e)
+        {
+            Log.Verbose($"looking for the duration: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
+    }
+
     private void EstimateTimingsFromPts(long oldOffset)
     {
         const long maxRead = 250000;
@@ -725,7 +757,7 @@ public abstract partial class Demuxer
             offset = Math.Max(0, size - (maxRead << retry));
             IO.Seek(offset);
             long read = 0;
-            while (read < maxRead << Math.Max(retry - 1, 0) && ReadRawPacket(pkt))
+            while (read < maxRead << Math.Max(retry - 1, 0) && ReadAtEnd(pkt))
             {
                 read += pkt.Size;
                 var st = Streams[pkt.StreamIndex];
@@ -771,7 +803,7 @@ public abstract partial class Demuxer
         if (end != FFConst.NoPts && start > end) return null;
         var c = Chapters.Find(x => x.Id == id);
         if (c is null) Chapters.Add(c = new());
-        if (title is not null) c.Metadata["title"] = title;
+        if (title is not null) Meta.Set(c.Metadata, "title", title);
         (c.Id, c.TimeBase, c.Start, c.End) = (id, timeBase, start, end);
         return c;
     }

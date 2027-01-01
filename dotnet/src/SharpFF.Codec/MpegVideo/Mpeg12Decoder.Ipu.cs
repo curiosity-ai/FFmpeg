@@ -13,7 +13,7 @@ internal sealed partial class Mpeg12Decoder
     {
         Par.PixelFormat = PixelFormat.Yuv420p;
         _ipuBlock = new short[64];
-        for (int i = 0; i < 64; i++) _intraMatrix[i >> 3 | (i & 7) << 3] = _chromaIntraMatrix[i >> 3 | (i & 7) << 3] = Mpeg12Data.DefaultIntraMatrix[i];
+        for (int i = 0; i < 64; i++) _intraMatrix[DecoderIdct.Permute(_idct, i)] = _chromaIntraMatrix[DecoderIdct.Permute(_idct, i)] = Mpeg12Data.DefaultIntraMatrix[i];
     }
 
     /// <summary>ipu_decode_frame: an intra picture of the PlayStation 2 image processing unit.</summary>
@@ -30,7 +30,7 @@ internal sealed partial class Mpeg12Decoder
             var br = new BitReader(packet.PaddedData, packet.Size);
             int flags = (int)br.Read(8);
             (_intraDcPrecision, _qScaleType, _intraVlcFormat, _alternateScan) = (flags & 3, (flags & 0x40) != 0, (flags & 0x20) != 0, (flags & 0x10) != 0);
-            SimpleIdct.TransposeScan(_alternateScan ? Mpeg12Data.AlternateVerticalScan : Mpeg12Data.ZigZag, _scan);
+            DecoderIdct.PermuteScan(_idct, _alternateScan ? Mpeg12Data.AlternateVerticalScan : Mpeg12Data.ZigZag, _scan);
             _lastDc.AsSpan().Fill(128 << _intraDcPrecision);
             _qscale = 1;
             var block = _ipuBlock.AsSpan(0, 64);
@@ -49,7 +49,7 @@ internal sealed partial class Mpeg12Decoder
                             throw SharpFFException.InvalidData("damaged block");
                         ref var p = ref f.Planes[n < 4 ? 0 : n - 3];
                         int o = n < 4 ? (y + (n >> 1) * 8) * p.Stride + x + (n & 1) * 8 : (y >> 1) * p.Stride + (x >> 1);
-                        SimpleIdct.PutTransposed(block, p.Buffer!.Array.AsSpan(p.Offset + o), p.Stride);
+                        PutIdct(block, p.Buffer!.Array.AsSpan(p.Offset + o), p.Stride);
                     }
                 }
             br.AlignToByte();

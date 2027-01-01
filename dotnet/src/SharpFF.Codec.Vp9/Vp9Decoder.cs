@@ -96,7 +96,7 @@ internal sealed partial class Vp9Decoder : Decoder
         }
     }
 
-    private Header _h = new(), _saved = new();
+    private Header _h = new();
     private PtsCorrection _ptsCorrection = new();
 
     private readonly List<Picture> _pictures = [];
@@ -146,6 +146,7 @@ internal sealed partial class Vp9Decoder : Decoder
     {
         Array.Clear(_refs);
         Array.Clear(_nextRefs);
+        Array.Clear(_checkedSize);
         _cur = _refSegMap = _refMvPair = null;
         _ptsCorrection = new();
         Sweep();
@@ -293,7 +294,7 @@ internal sealed partial class Vp9Decoder : Decoder
     private void DecodeFrame(ReadOnlySpan<byte> data, int size, Packet packet, long pts)
     {
         bool retainSegMap = _refSegMap is not null && (!_h.SegEnabled || !_h.SegUpdateMap);
-        CheckSuperframeMarker(data, size);
+        CheckHeader(data, size);
         int headerSize = ReadHeader(data, size, out int show);
         if (show >= 0)
         {

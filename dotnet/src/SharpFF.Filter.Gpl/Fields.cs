@@ -35,7 +35,11 @@ public sealed class RepeatFieldsFilter : VideoFilter
             _frame.Pts = FFConst.NoPts;
         }
         bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0;
-        if (_state == 0 && !tff || _state == 1 && tff) _state ^= 1;
+        if (_state == 0 && !tff || _state == 1 && tff)
+        {
+            Log.Warn($"[{Instance} @ 0x0] Unexpected field flags: state={_state} top_field_first={(tff ? 1 : 0)} repeat_first_field={f.RepeatPict}");
+            _state ^= 1;
+        }
         if (_state == 0)
         {
             Send(0, Clone(f));
@@ -131,7 +135,7 @@ public sealed class PhaseFilter : VideoFilter
         return bdiff < pdiff && bdiff < tdiff ? BottomFirst : tdiff < pdiff && tdiff < bdiff ? TopFirst : Progressive;
     }
 
-    /// <summary>Squares of 4 * (a[y] - b[y + 1]) + a[y + 2] - b[y - 1]; 8-bit sums have 32 bits in C.</summary>
+    /// <summary>Squares of 4 * (a[y] - b[y + 1]) + a[y + 2] - b[y - 1]. Squares and 8-bit sums wrap around at 32 bits as in C.</summary>
     private static double Diff<T>(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, ReadOnlySpan<byte> a2, ReadOnlySpan<byte> bp, int w) where T : struct, IPix
     {
         long sum = 0;
@@ -144,7 +148,7 @@ public sealed class PhaseFilter : VideoFilter
                 var t = (T.Load8(a, x) - T.Load8(b, x) << 2) + T.Load8(a2, x) - T.Load8(bp, x);
                 s += Pix.Square(t);
             }
-            sum = (uint)Vector256.Sum(s);
+            sum = Vector256.Sum(s);
         }
         else
         {
@@ -152,17 +156,17 @@ public sealed class PhaseFilter : VideoFilter
             for (; x <= w - 8; x += 8)
             {
                 var t = (T.Load8(a, x) - T.Load8(b, x) << 2) + T.Load8(a2, x) - T.Load8(bp, x);
-                var (l, h) = Vector256.Widen((t * t).AsUInt32());
-                s += (l + h).AsInt64();
+                var (l, h) = Vector256.Widen(t * t);
+                s += l + h;
             }
             sum = Vector256.Sum(s);
         }
         for (; x < w; x++)
         {
             int t = (T.Get(a, x) - T.Get(b, x)) * 4 + T.Get(a2, x) - T.Get(bp, x);
-            sum += (uint)(t * t);
+            sum += t * t;
         }
-        return T.Size == 1 ? (uint)sum : sum;
+        return T.Size == 1 ? (int)sum : sum;
     }
 
     public override void Dispose() => _frame?.Dispose();
@@ -193,6 +197,8 @@ public sealed class KerndeintFilter : VideoFilter
             f.Row(p, 3 - order, w).CopyTo(o.Row(p, 2 + order, w));
             f.Row(p, h - 1 - order, w).CopyTo(o.Row(p, h - 2 + order, w));
             f.Row(p, h - 3 - order, w).CopyTo(o.Row(p, h - 4 + order, w));
+            // C leaves these lines of planes with an odd height as they were in the buffer
+            if ((h & 1) != 0) for (int y = Math.Max(h - 5 + order, 4 + order); y < h; y += 2) f.Row(p, y, w).CopyTo(o.Row(p, y, w));
             for (int y = 5 - field; y <= h - 5 - field; y += 2)
             {
                 var dst = o.Row(p, y, w);
@@ -325,7 +331,11 @@ public sealed class TInterlaceFilter : VideoFilter
             if (o.ColorRange == ColorRange.Jpeg || Array.IndexOf(List("tinterlace.full_scale_yuvj_pix_fmts"), (int)o.PixelFormat) >= 0)
                 for (int y = 0; y < o.Height; y++) _black.Row(0, y, o.Width * (Depth > 8 ? 2 : 1)).Clear();
         }
-        if (_mode is not (InterleaveTop or InterleaveBottom)) _flags &= ~(Vlpf | Cvlpf);
+        if ((_flags & (Vlpf | Cvlpf)) != 0 && _mode is not (InterleaveTop or InterleaveBottom))
+        {
+            Log.Warn($"[{Instance} @ 0x0] low_pass_filter flags ignored with mode {_mode}");
+            _flags &= ~(Vlpf | Cvlpf);
+        }
         _pre = In.TimeBase;
         if (_mode == InterlaceX2)
         {
@@ -351,20 +361,21 @@ public sealed class TInterlaceFilter : VideoFilter
         int step = from == 2 ? 1 : 2, max = (1 << Depth) - 1;
         for (int p = 0; p < In.Desc.NbComponents; p++)
         {
-            int lines = PlaneH(p), n = PlaneW(p) * (wide ? 2 : 1);
+            int lines = PlaneH(p), n = PlaneW(p) * (wide ? 2 : 1), last = lines - 1; // C reads below fields of one or two lines
             lines = (lines + (from == 0 ? 1 : 0)) / step;
             int s = from == 1 ? 1 : 0;
-            for (int h = lines, d = to; h > 0; h--, s += step, d += 2)
+            int height = dst.Height == In.Height ? PlaneH(p) : p is 1 or 2 ? -(-dst.Height >> In.Desc.Log2ChromaH) : dst.Height;
+            for (int h = lines, d = to; h > 0 && d < height; h--, s += step, d += 2) // C writes the line below an odd plane into the padding
             {
                 Span<byte> a = src.Row(p, s, n), o = dst.Row(p, d, n);
                 if ((_flags & (Vlpf | Cvlpf)) == 0) { a.CopyTo(o); continue; }
                 int complex = (_flags & Cvlpf) != 0 ? 1 : 0, up = -1, down = 1;
                 if (h >= lines - complex) up = 0;
                 else if (h <= 1 + complex) down = 0;
-                Span<byte> b = src.Row(p, s + up, n), c = src.Row(p, s + down, n);
+                Span<byte> b = src.Row(p, s + up, n), c = src.Row(p, Math.Min(s + down, last), n);
                 if (complex != 0)
                 {
-                    Span<byte> b2 = src.Row(p, s + 2 * up, n), c2 = src.Row(p, s + 2 * down, n);
+                    Span<byte> b2 = src.Row(p, s + 2 * up, n), c2 = src.Row(p, Math.Min(s + 2 * down, last), n);
                     if (wide) Complex<U16>(a, b, c, b2, c2, o, max); else Complex<U8>(a, b, c, b2, c2, o, max);
                 }
                 else if (wide) RowOps.Run<ushort, WideOp>(default, a, b, c, c, o);
@@ -447,13 +458,14 @@ public sealed class TInterlaceFilter : VideoFilter
             case Pad:
                 o = NewLike(cur);
                 o.SampleAspectRatio = cur.SampleAspectRatio * new Rational(2, 1);
-                int field = (int)(Out.FrameCount & 1);
+                int field = (int)(Out.FramesIn & 1);
                 CopyField(o, cur, 2, field);
                 CopyField(o, _black!, 2, 1 - field);
                 break;
             case InterleaveTop or InterleaveBottom:
                 if ((_flags & BypassIl) != 0 && (cur.Flags & FrameFlags.Interlaced) != 0)
                 {
+                    Log.Warn($"[{Instance} @ 0x0] video is already interlaced, adjusting framerate only");
                     o = Clone(cur);
                     o.Pts /= 2;
                     _cc.Inject(o);
@@ -471,7 +483,7 @@ public sealed class TInterlaceFilter : VideoFilter
                 o = Clone(cur);
                 o.Flags |= FrameFlags.Interlaced;
                 if (cur.Pts != FFConst.NoPts) o.Pts = cur.Pts * 2;
-                o.Pts = Rescale(o.Pts, _pre, Out.TimeBase);
+                o.Pts = MathUtil.RescaleQ(o.Pts, _pre, Out.TimeBase); // also an unknown one, as in C
                 _cc.Inject(o);
                 Send(0, o);
                 bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0;
@@ -482,7 +494,7 @@ public sealed class TInterlaceFilter : VideoFilter
                 CopyField(o, f, tff ? 0 : 1, tff ? 0 : 1);
                 break;
         }
-        o.Pts = Rescale(o.Pts, _pre, Out.TimeBase);
+        o.Pts = MathUtil.RescaleQ(o.Pts, _pre, Out.TimeBase); // also an unknown one, as in C
         o.Duration = Out.FrameRate.Num == 0 ? 0 : MathUtil.RescaleQ(1, Out.FrameRate.Invert(), Out.TimeBase);
         _cc.Inject(o);
         Send(0, o);

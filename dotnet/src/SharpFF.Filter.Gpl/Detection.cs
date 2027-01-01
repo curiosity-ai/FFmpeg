@@ -52,12 +52,23 @@ public sealed class CropDetectFilter : VideoFilter
         _motion = Options.I("mv_threshold");
     }
 
+    private void Scale() => _scaled = _limit < 1.0 ? _limit * ((1 << Depth) - 1) : _limit;
+
+    protected override void OnOptionsChanged()
+    {
+        float limit = Options.F("limit");
+        if (limit == _limit) return;
+        _limit = limit;
+        Scale();
+        _frame = _reset;
+    }
+
     private void ResetBox() => (_x1, _y1, _x2, _y2) = (In.Width - 1, In.Height - 1, 0, 0);
 
     protected internal override void ConfigureInput(Link l)
     {
         _bpp = l.Desc.Comp[0].Step;
-        _scaled = _limit < 1.0 ? _limit * ((1 << Depth) - 1) : _limit;
+        Scale();
         ResetBox();
         _window = Math.Max(_reset, 15);
         if (_mode != 1) return;
@@ -123,7 +134,7 @@ public sealed class CropDetectFilter : VideoFilter
     {
         int w = In.Width, h = In.Height;
         (_x1, _y1, _x2, _y2) = (0, 0, w - 1, h - 1);
-        if (f.SideData?.Find(static s => s.Type == MotionVector.SideDataType) is not { } sd) { Log.Warn("No motion vectors for edge detection"); return; }
+        if (f.SideData?.Find(static s => s.Type == MotionVector.SideDataType) is not { } sd) { Log.Warn($"[{Instance} @ 0x0] Cannot detect: no motion vectors available"); return; }
         if (_bpp == 2)
         {
             Edges.Blur<U16>(w, h, _blur, f, 0);
@@ -328,7 +339,7 @@ public sealed class FindRectFilter : VideoFilter
     {
         var n = _needle[0];
         int x0 = Options.I("xmin"), y0 = Options.I("ymin"), x1 = Math.Min(Options.I("xmax"), In.Width - n.Width), y1 = Math.Min(Options.I("ymax"), In.Height - n.Height), bx = 0, by = 0;
-        if (x0 > x1 || y0 > y1) Log.Error("x/y min/max values allow no position");
+        if (x0 > x1 || y0 > y1) Log.Warn($"[{Instance} @ 0x0] x/y min/max are invalid for the current frame");
         Copy(f, _hay[0]);
         for (int i = 1; i < _maps; i++) Down(_hay[i - 1], _hay[i]);
         float best = Search(0, 0, Math.Max(x0, _lastX - 8), Math.Min(x1, _lastX + 8), Math.Max(y0, _lastY - 8), Math.Min(y1, _lastY + 8), ref bx, ref by, 2);
@@ -362,10 +373,26 @@ public sealed class CoverRectFilter : VideoFilter
         if (_cover.PixelFormat is not (PixelFormat.Yuv420p or PixelFormat.Yuvj420p)) throw Invalid("cover image is not a YUV420 image");
     }
 
+    /// <summary>strtol that has to read the whole value; an empty value is 0.</summary>
     private static bool Get(Frame f, string key, out int v)
     {
         v = -1;
-        return f.Metadata is { } m && m.TryGetValue(key, out var s) && int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v);
+        if (f.Metadata is not { } m || !m.TryGetValue(key, out var s)) return false;
+        v = 0;
+        if (s.Length == 0) return true;
+        int i = 0;
+        while (i < s.Length && s[i] is ' ' or (>= '\t' and <= '\r')) i++;
+        bool minus = i < s.Length && s[i] == '-';
+        if (i < s.Length && s[i] is '-' or '+') i++;
+        if (i == s.Length) return false;
+        UInt128 u = 0, top = minus ? 1UL << 63 : long.MaxValue;
+        for (; i < s.Length; i++)
+        {
+            if (!char.IsAsciiDigit(s[i])) return false;
+            u = UInt128.Min(u * 10 + (uint)(s[i] - '0'), top);
+        }
+        v = (int)(minus ? -(long)u : (long)u);
+        return true;
     }
 
     protected override void OnFrame(int pad, Frame f)

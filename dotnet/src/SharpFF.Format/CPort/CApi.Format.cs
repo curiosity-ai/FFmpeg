@@ -42,7 +42,7 @@ internal sealed class FFOutputFormat
 internal sealed class AVCodecTag : ICStruct { public int id; public uint tag; public void Clear() => (id, tag) = (0, 0); }
 internal sealed class AVChapter : ICStruct { public long id, start, end; public AVRational time_base; public AVDictionary metadata; public void Clear() { } }
 internal sealed class AVProbeData { public PS8 filename; public PU8 buf; public int buf_size; public PS8 mime_type; }
-internal sealed class AVIndexEntry : ICStruct { public long pos, timestamp; public int flags, size, min_distance; public void Clear() => (pos, timestamp, flags, size, min_distance) = (0, 0, 0, 0, 0); }
+internal sealed class AVIndexEntry : ICStruct { public long pos, timestamp; public int flags, min_distance; private int _size; /* int size:30 */ public int size { get => _size; set => _size = value << 2 >> 2; } public void Clear() => (pos, timestamp, flags, size, min_distance) = (0, 0, 0, 0, 0); }
 
 /// <summary>AVIOContext over the reader or writer of the port.</summary>
 internal class AVIOContext
@@ -161,6 +161,8 @@ internal class AVFormatContext
 {
     /// <summary>Opened by another demuxer: its streams do not go to the user.</summary>
     internal bool Nested;
+    /// <summary>FFRawDemuxerContext.raw_packet_size</summary>
+    internal int RawPacketSize = 1024;
     internal CDemuxer Demuxer;
     internal CMuxer Muxer;
     public object priv_data;

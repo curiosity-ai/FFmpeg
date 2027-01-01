@@ -277,6 +277,7 @@ internal sealed partial class H264Slice
         _pps = h.Ps.Pps!;
         _sps = h.Ps.Sps!;
         _frameMbaff = h.MbAffFrame;
+        if (_bitDepth > 8 != h.BitDepth > 8 && _bitDepth != 0 && HasResidue) ConvertResidue(h.BitDepth > 8);
         _bitDepth = h.BitDepth;
         (_x264Build, _bugDpNnz) = (h.X264Build, h.BugDpNnz);
     }
@@ -324,6 +325,18 @@ internal sealed partial class H264Slice
         _cbp = cbp;
         if (any) mb.CopyTo(_mb, 0);
         else Array.Clear(_mb);
+    }
+
+    /// <summary>In C coefficients take 16 or 32 bits of the same buffer, and what is left there survives a change of the bit depth.</summary>
+    private void ConvertResidue(bool wide)
+    {
+        int[] old = (int[])_mb.Clone();
+        Array.Clear(_mb);
+        for (int i = 0; i < 384; i++)
+        {
+            if (wide) _mb[i] = (ushort)old[2 * i] | old[2 * i + 1] << 16;
+            else (_mb[2 * i], _mb[2 * i + 1]) = ((short)old[i], old[i] >> 16);
+        }
     }
 
     /// <summary>The coded block pattern of the last macroblock: error concealment uses it for the coefficients that are left.</summary>
@@ -481,7 +494,13 @@ internal sealed partial class H264Slice
             InitCabacStates();
             complete = _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
         }
-        else complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        else
+        {
+            Gb.RunOn();
+            if (DpbAvailable) GbDpb.RunOn();
+            if (DpcAvailable) GbDpc.RunOn();
+            complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        }
         if (_runCount != 0) EndRun();
         return complete;
     }

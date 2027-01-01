@@ -1,4 +1,5 @@
 // Port of libavcodec/mpeg4videodec.c and mpeg4video.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -36,13 +37,13 @@ internal sealed partial class Mpeg4Decoder : MpvDecoder
         H263Pred = true;
         LowDelay = false;
         Par.ChromaLocation = 1;
-        _h = new Mpeg4Header(Par, CodecTag) { Width = Width, Height = Height };
+        _h = new Mpeg4Header(Par, CodecTag) { ForceLowDelay = options.LowDelay, Width = Width, Height = Height };
         _autoIdct = !options.TryGetValue("idct", out string? idct) || idct is "auto" or "0";
-        if (idct is "xvid" or "xvidmmx" or "14") InitIdct(true);
         if (options.FrameThreads && options.Threads > 1 && !ExportVectors && !ExportQuantisers)
         {
             var o = new CodecOptions();
             if (options.BitExact) o["bitexact"] = "1";
+            foreach (string name in (ReadOnlySpan<string>)["idct", "skip_idct"]) if (options.TryGetValue(name, out string? value)) o[name] = value;
             StartJobs(options.Threads, () => new Mpeg4Decoder(new() { CodecId = CodecId.Mpeg4 }, o));
         }
         if (par.ExtraData.Length == 0) return;
@@ -163,9 +164,9 @@ internal sealed partial class Mpeg4Decoder : MpvDecoder
             if (divx >= 0) bugs |= BugHpelChroma;
             WorkaroundBugs |= bugs;
         }
-        if (h.XvidBuild >= 0 && !h.Studio && _autoIdct && !XvidTransform)
+        if (h.XvidBuild >= 0 && !h.Studio && _autoIdct && Idct == IdctKind.Simple)
         {
-            InitIdct(true);
+            InitIdct(IdctKind.Xvid);
             PermuteMatrices(true);
         }
     }

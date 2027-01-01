@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using SharpFF.Codec;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format;
@@ -28,25 +29,23 @@ public sealed class IOReader : IDisposable
         _bufStart = stream.CanSeek ? stream.Position : 0;
     }
 
-    public static IOReader OpenFile(string path) =>
-        path is "-" or "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
-        new(new FileStream(LocalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+    /// <summary>avio_open for reading. Besides names of files the local protocols of C work: "concat:a|b", "subfile,,start,10,end,0,,:a", "pipe:"...</summary>
+    public static IOReader OpenFile(string path) => Open(path);
 
-    /// <summary>The path of a URL with or without file:. Other protocols do not exist.</summary>
-    internal static string LocalPath(string url)
+    /// <summary>ffio_open_whitelist. The protocols take their options out of <paramref name="options"/>, which also has the access lists if the caller gives none.</summary>
+    internal static IOReader Open(string url, ProtocolLists lists = default, UrlOptions? options = null)
     {
-        if (url.StartsWith("file:", StringComparison.Ordinal)) url = url[5..];
-        if (Directory.Exists(url)) throw new SharpFFException(ErrorCode.IsDirectory, $"{url}: Is a directory");
-        int n = url.AsSpan().IndexOfAnyExcept(s_schemeChars);
-        return n > 0 && url[n] == ':' && !File.Exists(url) ? throw new SharpFFException(ErrorCode.ProtocolNotFound, $"{url}: Protocol not found") : url;
+        var s = UrlProtocols.Open(url == "-" ? "fd:" : url, false, lists, options, out var inside);
+        return new(s) { Lists = inside };
     }
-    private static readonly System.Buffers.SearchValues<char> s_schemeChars =
-        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
+
+    /// <summary>What the protocol allows for files that this one names.</summary>
+    internal ProtocolLists Lists { get; private init; }
 
     /// <summary>avio_tell.</summary>
     public long Position => _bufStart + _pos;
     /// <summary>avio_size; -1 when unknown.</summary>
-    public long Length => _s.CanSeek ? _s.Length : -1;
+    public long Length => _s.CanSeek || _s is UrlStream ? _s.Length : -1;
     private long _knownLength;
     /// <summary>
     /// Bytes from here to the end of the stream if fewer than n are left, otherwise at least n; long.MaxValue when unknown.
@@ -58,6 +57,7 @@ public sealed class IOReader : IDisposable
         {
             if (!_s.CanSeek) return long.MaxValue;
             _knownLength = _s.Length;
+            if (_knownLength < 0) return long.MaxValue;
         }
         return _knownLength - Position;
     }
@@ -67,9 +67,6 @@ public sealed class IOReader : IDisposable
 
     /// <summary>Whether Seek can go there: forwards always, backwards in a stream that cannot seek only within the buffer.</summary>
     internal bool CanReach(long pos) => _s.CanSeek || pos >= _bufStart;
-
-    /// <summary>A seek tried to read beyond the end.</summary>
-    internal void HitEnd() => Eof = true;
 
     private bool _keep;
 
@@ -250,9 +247,15 @@ public sealed class IOReader : IDisposable
         }
     }
 
-    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
+    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet, and a size of 0 is an empty packet.</summary>
     public bool ReadPacket(Packet pkt, int size)
     {
+        if (size == 0)
+        {
+            pkt.Unref();
+            return Peek(1).Length > 0;
+        }
+        if (size < 0) throw new SharpFFException(ErrorCode.NoMemory, "Cannot allocate memory");
         pkt.Position = Position;
         int want = size;
         size = (int)Math.Clamp(Remaining(size), 0, size);
@@ -280,9 +283,12 @@ public sealed class IOReader : IDisposable
         if (pos >= _bufStart && pos <= _bufStart + _end) _pos = (int)(pos - _bufStart);
         else if (_s.CanSeek)
         {
+            bool eof = pos > _knownLength && SeekWouldFail(pos);
             _s.Position = pos;
             _bufStart = pos;
             _pos = _end = 0;
+            Eof = eof;
+            return pos;
         }
         else if (pos > Position)
         {
@@ -298,8 +304,40 @@ public sealed class IOReader : IDisposable
         return pos;
     }
 
+    private const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
+
+    /// <summary>
+    /// avio_seek moves over short distances by reading on, and fails when the file ends before the target; longer seeks behind the end succeed.
+    /// The position of C's buffer is estimated: buffers start at multiples of their size.
+    /// </summary>
+    internal bool SeekWouldFail(long pos) =>
+        pos > Position && CanSeek && Length is >= 0 and var length && pos > length && pos <= Math.Max(Position, Math.Min(length, BufferEnd)) + Block;
+
+    private long BufferEnd => Math.Max((Position + Block - 1) / Block, 1) * Block;
+
     /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
     public void Skip(long n) { if (n != 0) Seek(Position + n); }
+
+    /// <summary>Like <see cref="SeekWouldFail"/>, and if so moves to where C stands then: the start of the last block that it has read.</summary>
+    internal bool ShortSeekFails(long target)
+    {
+        if (Remaining(target - Position) >= target - Position || !SeekWouldFail(target)) return false;
+        long end = BufferEnd, last = (Length - 1) / Block * Block;
+        if (last >= end) Seek(last);
+        Eof = true;
+        return true;
+    }
+
+    /// <summary>
+    /// avio_skip whose result is checked. C does not notice a seek beyond the end of a file, except for a short step: that
+    /// reads the rest, finds the end and fails with AVERROR_EOF, and so do streams that cannot seek.
+    /// </summary>
+    internal bool TrySkip(long n)
+    {
+        if (n > 0 ? ShortSeekFails(Position + n) : Position + n < 0) return false;
+        Skip(n);
+        return CanSeek || !Eof;
+    }
 
     public void Dispose()
     {
@@ -321,9 +359,11 @@ public sealed class IOWriter : IDisposable
     private readonly CancellationToken _cancel = IOCancellation.Current;
 
     public IOWriter(Stream s, bool leaveOpen = false) => (_s, _leaveOpen, _base) = (s, leaveOpen, s.CanSeek ? s.Position : 0);
-    public static IOWriter CreateFile(string path) =>
-        path is "-" or "pipe:" or "pipe:1" ? new(Console.OpenStandardOutput()) :
-        new(new FileStream(IOReader.LocalPath(path), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
+    /// <summary>avio_open for writing: a file, "pipe:", "crypto:", "md5:" or "tee:".</summary>
+    public static IOWriter CreateFile(string path) => Create(path);
+
+    internal static IOWriter Create(string url, ProtocolLists lists = default, UrlOptions? options = null) =>
+        new(UrlProtocols.Open(url == "-" ? "pipe:" : url, true, lists, options, out _));
 
     public long Position => _base + _n;
     public bool CanSeek => !_sequential && _s.CanSeek;

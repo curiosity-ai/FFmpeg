@@ -1,8 +1,8 @@
 // Port of the segment reading part of libavformat/hls.c (LGPL-2.1-or-later).
 using System.Buffers;
-using System.Security.Cryptography;
 using SharpFF.Codec;
 using SharpFF.Format.Core;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -28,6 +28,8 @@ internal sealed partial class HlsDemuxer
         public Demuxer? Inner;
         public DemuxerInfo? Format;
         public readonly Packet Pkt = new();
+        /// <summary>Pkt is the next packet of this playlist.</summary>
+        public bool HasPacket;
         public readonly List<MediaStream> Outer = [];
         public long TsOffset = NoPts, SeekTimestamp = NoPts;
         public SeekFlags SeekFlags;
@@ -88,23 +90,18 @@ internal sealed partial class HlsDemuxer
 
         private Stream OpenInput(Segment seg)
         {
-            owner.CheckUrl(seg.Url);
             if (seg.KeyType != KeyType.None && seg.Key != _keyUrl)
             {
-                owner.CheckUrl(seg.Key);
-                using var f = IOReader.OpenFile(seg.Key);
-                var key = f.ReadBytes(16);
-                if (key.Length != 16) throw SharpFFException.InvalidData("Unable to read key file");
+                var key = new byte[16];
+                using (var f = owner.OpenInput(seg.Key))
+                    if (f.ReadAtLeast(key, 16, false) != 16) throw SharpFFException.InvalidData("Unable to read key file");
                 (_key, _keyUrl) = (key, seg.Key);
             }
-            var s = new FileStream(seg.Url.StartsWith("file:") ? seg.Url[5..] : seg.Url, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
-            if (seg.KeyType != KeyType.Aes128)
-            {
-                s.Position = seg.Offset;
-                return s;
-            }
-            using var aes = Aes.Create();
-            return new CryptoStream(s, aes.CreateDecryptor(_key, seg.Iv), CryptoStreamMode.Read);
+            var s = seg.KeyType != KeyType.Aes128 ? owner.OpenInput(seg.Url)
+                : owner.OpenInput((seg.Url.Contains("://") ? "crypto+" : "crypto:") + seg.Url, new() { ["key"] = Convert.ToHexString(_key), ["iv"] = Convert.ToHexString(seg.Iv) });
+            if (seg.Offset == 0 || UrlProtocols.Seek(s, seg.Offset)) return s;
+            s.Dispose();
+            throw new SharpFFException(ErrorCode.IO, $"Unable to seek to offset {seg.Offset} of HLS segment '{seg.Url}'");
         }
 
         private int ReadInput(Segment seg, Span<byte> buf)
@@ -112,7 +109,7 @@ internal sealed partial class HlsDemuxer
             if (seg.Size >= 0) buf = buf[..(int)Math.Min(buf.Length, seg.Size - _segPos)];
             int n;
             try { n = buf.IsEmpty ? 0 : _input!.Read(buf); }
-            catch (Exception e) when (e is CryptographicException or IOException)
+            catch (Exception e) when (e is IOException)
             {
                 Log.Error($"{seg.Url}: {e.Message}");
                 n = 0;
@@ -135,6 +132,7 @@ internal sealed partial class HlsDemuxer
             if (seg.Init is not { } init) return;
             _input = OpenInput(init);
             _segPos = 0;
+            if (init.Size < 0 && UrlProtocols.Size(_input) == 0) throw new SharpFFException(ErrorCode.EndOfFile, $"{init.Url}: End of file");
             using var ms = new MemoryStream();
             var b = new byte[4096];
             for (int n; ms.Length < MaxInitSection && (n = ReadInput(init, b)) > 0;) ms.Write(b, 0, n);
@@ -191,24 +189,44 @@ internal sealed partial class HlsDemuxer
             ArrayPool<byte>.Shared.Return(b);
             CloseInput();
             _curInit = null;
+            Rewind();
         }
+
+        /// <summary>Why reading stopped, if it was not the end.</summary>
+        public SharpFFException? Failure;
+        private bool _ended;
+
+        /// <summary>eof_reached = 0: after the end nothing is read or loaded again, except when the reader starts anew.</summary>
+        public void Rewind() => (_ended, Failure) = (false, null);
 
         // ----- read_data_continuous -----
 
         public override int Read(Span<byte> buf)
         {
             if (IsSubtitle) return ReadSubtitle(buf);
+            if (_ended) return 0;
+            int n = ReadContinuous(buf);
+            _ended = n <= 0;
+            return n;
+        }
+
+        private int ReadContinuous(Span<byte> buf)
+        {
             int retries = 0;
             bool opened = false;
             while (Reload() && Current is { } seg)
             {
                 if (_input is null)
                 {
-                    try
+                    try { UpdateInit(seg); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException { Code: not ErrorCode.NotSupported })
                     {
-                        UpdateInit(seg);
-                        _input = OpenInput(seg);
+                        CloseInput();
+                        Log.Warn($"Failed to open an initialization section in playlist {Index}: {e.Message}");
+                        Failure = e as SharpFFException ?? new SharpFFException(ErrorCode.IO, e.Message, e);
+                        return 0;
                     }
+                    try { _input = OpenInput(seg); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException { Code: not ErrorCode.NotSupported })
                     {
                         Log.Warn($"Failed to open segment {CurSeq} of playlist {Index}: {e.Message}");
@@ -230,8 +248,8 @@ internal sealed partial class HlsDemuxer
                 int n = ReadInput(seg, buf);
                 if (n > 0)
                 {
-                    if (opened && IdTimestamped != 0) n = InterceptId3(seg, buf, n);
-                    if (n > 0) return n;
+                    // as in C a segment with nothing behind its tags ends the stream
+                    return opened && IdTimestamped != 0 ? InterceptId3(seg, buf, n) : n;
                 }
                 if (Continues(seg, Next) && IsNeeded()) (_segPos, opened) = (0, true);
                 else CloseInput();
@@ -305,7 +323,7 @@ internal sealed partial class HlsDemuxer
             }
             if (_idFound) return;
             _idFound = true;
-            foreach (var (k, v) in meta) IdMetadata[k] = v;
+            foreach (var (k, v) in meta) Meta.Set(IdMetadata, k, v);
             DeferredExtra = extra;
         }
 
@@ -314,7 +332,9 @@ internal sealed partial class HlsDemuxer
         {
             CloseInput();
             FirstReadSeq = -1;
+            HasPacket = false;
             Pkt.Unref();
+            Rewind();
             if (Inner is not null)
             {
                 Inner.IO = new(this, 32768, true);

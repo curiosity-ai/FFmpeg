@@ -18,7 +18,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("rka", CodecId.Rka, static (p, o) => new RkaDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("alac", CodecId.Alac, static (p, o) => new AlacDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("alac", CodecId.Alac, static (p, tb, o) => new AlacEncoder(p, tb, o),
-            SampleFormats: [SampleFormat.S32P, SampleFormat.S16P]));
+            SampleFormats: [SampleFormat.S32P, SampleFormat.S16P], ChannelLayouts: Alac.Layouts));
     }
 
     static partial void ParseLosslessAudio()

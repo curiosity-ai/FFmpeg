@@ -16,7 +16,7 @@ internal sealed partial class MovDemuxer : Demuxer
 {
     private const int MfraDts = 1, MfraPts = 2;
     private bool _isom, _foundMoov, _foundMdat, _moovRetry, _itunesMetadata, _foundHdlrMdta;
-    private bool _ignoreEditList, _ignoreChapters, _useTfdt = true, _seekIndividually = true, _interleavedRead = true;
+    private bool _ignoreEditList, _ignoreChapters, _bestFit, _exportXmp, _exportAll, _useTfdt = true, _seekIndividually = true, _interleavedRead = true;
     private int _timeScale, _trakIndex = -1, _depth, _useMfraFor = -1, _handbrakeVersion;
     private uint _maxSttsDelta = uint.MaxValue - 480000;
     private long _nextRootAtom, _continuedAt;
@@ -90,11 +90,13 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.fiel: ReadFiel(pb, a); break;
             case A.adrm: throw SharpFFException.NotSupported("Audible DRM");
             case A.ftyp: ReadFtyp(pb, a); break;
+            case A.dref: ReadDref(pb, a); break;
             case A.hdlr: ReadHdlr(pb, a); break;
             case A.ilst: ReadIlst(pb, a); break;
             case A.jp2h: ReadExtraFor(pb, a, CodecId.Jpeg2000); break;
             case A.mdat: if (a.Size != 0) _foundMdat = true; break;
             case A.mdhd: ReadMdhd(pb); break;
+            case A.vmhd: ReadVmhd(pb); break;
             case A.meta: ReadMeta(pb, a); break;
             case A.moof: ReadMoof(pb, a); break;
             case A.moov: ReadMoov(pb, a); break;
@@ -261,10 +263,11 @@ internal sealed partial class MovDemuxer : Demuxer
             if (!parsed) pb.Skip(a.Size);
             else
             {
+                bool oneByOne = !pb.CanSeek || _fragsComplete || (FormatFlags & FormatFlags.IgnoreIndex) != 0;
                 if (atom.Type == s_root && _foundMoov && _foundMdat && a.Size <= long.MaxValue - start
-                    && (!pb.CanSeek || _fragsComplete || start + a.Size == pb.Length))
+                    && (oneByOne || start + a.Size == pb.Length))
                 {
-                    if (!pb.CanSeek || _fragsComplete) _nextRootAtom = start + a.Size;
+                    if (oneByOne) _nextRootAtom = start + a.Size;
                     return;
                 }
                 long left = a.Size - pb.Position + start;
@@ -281,6 +284,9 @@ internal sealed partial class MovDemuxer : Demuxer
     public override void ReadHeader()
     {
         _ignoreEditList = Option("ignore_editlist", false);
+        _bestFit = Option("best_fit_ts", false);
+        _exportXmp = Option("export_xmp", false);
+        _exportAll = Option("export_all", false);
         _ignoreChapters = Option("ignore_chapters", false);
         InitEncryption();
         _useTfdt = Option("use_tfdt", true);

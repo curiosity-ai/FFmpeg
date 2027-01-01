@@ -89,6 +89,8 @@ internal sealed class FragIndexItem
 internal sealed class MovTrack
 {
     public int Id, FfIndex, PseudoStreamId, DrefId, Width, Height, HSpacing, VSpacing, DtsShift, TimeScale;
+    /// <summary>best_fit_ts: time scale the sample table was moved from, 0 if it was not.</summary>
+    public int StoredTimeScale;
     public long[] ChunkOffsets = [];
     public int ChunkCount;
     public TimeToSample[] Tts = [];
@@ -151,8 +153,12 @@ internal sealed class MovTrack
     public uint Format;
     public long SidxEnd;
     public bool HasSidx;
+    /// <summary>The bytes that C has allocated for the stts table.</summary>
+    public long SttsAllocated;
     /// <summary>The track header was accepted (sc->pb is set).</summary>
     public bool Readable;
+    /// <summary>The paths of the aliases in the dref atom, without the other entries.</summary>
+    public List<string?>? DataPaths;
 
     /// <summary>MOVStreamContext.cenc: defaults for encrypted samples, the index of the sample table and the last fragment used.</summary>
     public EncryptionInfo? Encryption;

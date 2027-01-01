@@ -34,9 +34,9 @@ public sealed class AlacEncoder : Encoder
         (Par.CodecId, Par.FrameSize, Par.BitsPerRawSample) = (CodecId.Alac, Alac.FrameSize, _bps);
         int level = options.GetInt("compression_level", -1);
         _level = level == -1 ? 2 : Math.Clamp(level, 0, 2);
-        _minOrder = options.GetInt("min_prediction_order", 4);
-        _maxOrder = options.GetInt("max_prediction_order", 6);
-        if (_minOrder is < Lpc.MinOrder or > MaxLpcOrder || _maxOrder is < Lpc.MinOrder or > MaxLpcOrder || _maxOrder < _minOrder)
+        _minOrder = options.GetInt("min_prediction_order", 4, Lpc.MinOrder, MaxLpcOrder);
+        _maxOrder = options.GetInt("max_prediction_order", 6, Lpc.MinOrder, MaxLpcOrder);
+        if (_maxOrder < _minOrder)
             throw SharpFFException.InvalidArgument($"invalid prediction orders: min={_minOrder} max={_maxOrder}");
 
         var x = new byte[Alac.ExtraDataSize];
@@ -48,6 +48,7 @@ public sealed class AlacEncoder : Encoder
         BinaryPrimitives.WriteInt32BigEndian(x.AsSpan(28), Par.SampleRate * _channels * _bps);
         BinaryPrimitives.WriteInt32BigEndian(x.AsSpan(32), Par.SampleRate);
         if (_level > 0) (x[18], x[19], x[20]) = (HistoryMult, InitialHistory, KModifier);
+        if (Par.BitRate == 0) Par.BitRate = options.GetLong("b", 128000); // unused, but containers write it
         Par.ExtraData = x;
     }
 

@@ -220,7 +220,8 @@ internal sealed class RateControl
     private static void AddVarianceOffset(FrameState f, StateNode s, int x, int y)
     {
         int id = x + s.Tile.LcuX + (y + s.Tile.LcuY) * s.Tile.WidthInLcu;
-        s.Qp += (int)Math.Round(f.AqOffsets[id], MidpointRounding.AwayFromZero);
+        // The QP of C is a signed byte: the offset of a flat block, which is minus infinity, and so the smallest integer, changes nothing.
+        s.Qp = (sbyte)(s.Qp + (int)Math.Round(f.AqOffsets[id], MidpointRounding.AwayFromZero));
         s.Qp = ClipQp(Math.Clamp(s.Qp, f.Qp - 13, f.Qp + 25));
         s.Lambda = QpToLambda(s.Qp);
         s.LambdaSqrt = Math.Sqrt(s.Lambda);

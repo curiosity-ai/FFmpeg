@@ -29,7 +29,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
 
     private static CodecId IdForBits(int bps) => bps switch { <= 8 => CodecId.Pcm_s8, <= 16 => CodecId.Pcm_s16be, <= 24 => CodecId.Pcm_s24be, <= 32 => CodecId.Pcm_s32be, _ => CodecId.None };
 
-    private void ReadMeta(string key, long size) => Metadata[key] = RiffReader.CString(AudioFileTags.ReadChunk(IO, size));
+    private void ReadMeta(string key, long size) => Meta.Set(Metadata, key, RiffReader.CString(AudioFileTags.ReadChunk(IO, size)));
 
     /// <summary>get_aiff_header: the COMM chunk; returns the number of sound data frames.</summary>
     private int ReadCommon(long size, uint version)
@@ -113,7 +113,9 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                     break;
                 case 0x20334449: // ID3
                     long end = io.Position + size;
-                    Id3.Apply(Id3.ReadV2(io, Metadata), this, NewStream);
+                    var extra = Id3.ReadV2(io, Metadata, LegacyId3);
+                    extra.Private.Clear(); // not exported here
+                    Id3.Apply(extra, this, NewStream);
                     if (end > io.Position) io.Seek(end);
                     break;
                 case 0x52455646: version = io.ReadU32BE(); break; // FVER
@@ -127,9 +129,9 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                     offset = io.ReadU32BE();
                     io.ReadU32BE(); // block size
                     offset += io.Position;
-                    if (io.CanSeek) io.Skip(size - 8);
+                    if (io.CanSeek) io.TrySkip(size - 8);
                     else if (par.BlockAlign != 0) done = true;
-                    else throw SharpFFException.InvalidData("file is not seekable");
+                    else throw new SharpFFException(ErrorCode.Failed, "file is not seekable");
                     break;
                 case 0x65766177: // wave
                     ReadWave(par, size);
@@ -145,7 +147,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                     break;
                 case 0x4C505041: ReadApplication(par, size); break; // APPL
                 case 0 when offset > 0 && par.BlockAlign != 0: done = true; break;
-                default: io.Skip(size); break;
+                default: io.TrySkip(size); break;
             }
             if (pad != 0 && !done)
             {
@@ -153,6 +155,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                 io.Skip(1);
             }
         }
+        if (!done) Ogg.ReplayGain.Export(st, Metadata);
         if (par.BlockAlign == 0 && par.CodecId == CodecId.Qcelp) par.BlockAlign = 35;
         else if (par.BlockAlign <= 0) throw SharpFFException.InvalidData("could not find COMM tag or invalid block_align value");
         if (_blockDuration < 0) throw SharpFFException.InvalidData("invalid block duration");
@@ -203,7 +206,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                 }
             }
         }
-        IO.Skip(size);
+        IO.TrySkip(size);
     }
 
     public override bool ReadPacket(Packet pkt)
@@ -222,14 +225,17 @@ public sealed class AiffDemuxer : PcmDemuxerBase
 
 public sealed class AiffMuxer : Muxer
 {
+    internal override CodecTag[][] TagTables => [AudioFileTags.Aiff];
     public override bool TsNegative => false;
 
     private long _frames, _ssnd;
-    private int _audio;
+    private int _audio, _id3Version;
+    private readonly SortedDictionary<int, int> _pictureCounts = [];
+    private readonly List<(int Stream, byte[] Data)> _pictures = [];
 
     private void PutMeta(string key, string tag)
     {
-        if (!Metadata.TryGetValue(key, out var v)) return;
+        if (Meta.Get(Metadata, key) is not { } v) return;
         var b = Encoding.UTF8.GetBytes(v);
         IO.WriteTag(tag);
         IO.WriteU32BE((uint)(b.Length + 1 & ~1));
@@ -297,10 +303,40 @@ public sealed class AiffMuxer : Muxer
         _ssnd = io.Position;
         for (int i = 0; i < 3; i++) io.WriteU32BE(0);
         st.TimeBase = new(1, par.SampleRate);
-        if (Options.GetInt("write_id3v2", 0) != 0) Log.Warn("writing ID3 tags is not supported");
+        _id3Version = Options.GetInt("id3v2_version", 4, 3, 4);
+        if (Options.GetBool("write_id3v2", 0) == 0) _id3Version = 0;
     }
 
-    public override void WritePacket(Packet pkt) { if (pkt.StreamIndex == _audio) IO.Write(pkt.Data); }
+    public override void WritePacket(Packet pkt)
+    {
+        if (pkt.StreamIndex == _audio)
+        {
+            IO.Write(pkt.Data);
+            return;
+        }
+        int n = _pictureCounts.GetValueOrDefault(pkt.StreamIndex);
+        _pictureCounts[pkt.StreamIndex] = n + 1;
+        if (n == 1) Log.Warn($"Got more than one picture in stream {pkt.StreamIndex}, ignoring.");
+        if (n == 0) _pictures.Add((pkt.StreamIndex, pkt.Data.ToArray()));
+    }
+
+    /// <summary>put_id3v2_tags: an "ID3 " chunk behind the samples.</summary>
+    private void WriteId3()
+    {
+        if (Metadata.Count == 0 && Chapters.Count == 0 && _pictures.Count == 0) return;
+        IO.WriteTag("ID3 ");
+        IO.WriteU32BE(0);
+        long pos = IO.Position;
+        var tag = new Id3Writer(_id3Version);
+        tag.Metadata(this);
+        foreach (var (stream, data) in _pictures) tag.Picture(Streams[stream], data);
+        tag.Finish(IO, Options.GetInt("metadata_header_padding", -1));
+        long end = IO.Position;
+        IO.Seek(pos - 4);
+        IO.WriteU32BE((uint)(end - pos));
+        IO.Seek(end);
+        if ((end - pos & 1) != 0) IO.WriteByte(0);
+    }
 
     public override void WriteTrailer()
     {
@@ -308,6 +344,7 @@ public sealed class AiffMuxer : Muxer
         long end = io.Position;
         if ((end & 1) != 0) io.WriteByte(0);
         if (!io.CanSeek) return;
+        if (_id3Version != 0) WriteId3();
         long size = io.Position;
         io.Seek(4);
         io.WriteU32BE((uint)(size - 8));

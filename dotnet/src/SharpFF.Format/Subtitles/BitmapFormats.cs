@@ -40,7 +40,8 @@ internal sealed class SupDemuxer : Demuxer
         if (IO.ReadU16BE() != Magic) return IO.Eof ? false : throw SharpFFException.InvalidData("sup: segment without the PG signature");
         uint pts = IO.ReadU32BE(), dts = IO.ReadU32BE();
         var h = IO.Peek(3);
-        if (!IO.ReadPacket(pkt, h.Length < 3 ? 3 : 3 + BinaryPrimitives.ReadUInt16BigEndian(h[1..]))) return false;
+        int size = h.Length < 3 ? 3 : 3 + BinaryPrimitives.ReadUInt16BigEndian(h[1..]);
+        if (size > 3 && IO.Remaining(4) <= 3 || !IO.ReadPacket(pkt, size)) return false;
         (pkt.StreamIndex, pkt.Position, pkt.Pts) = (0, pos, pts);
         pkt.Dts = dts != 0 ? dts : FFConst.NoPts; // many files have a DTS of 0 in all packets
         pkt.Flags |= PacketFlags.Key;
@@ -144,7 +145,7 @@ internal sealed class VobSubDemuxer : Demuxer
             if (Url.Length < 4 || Url[^4] != '.') throw SharpFFException.InvalidData("The input index filename is too short to guess the associated .SUB file");
             name = Url[..^3] + (Url.EndsWith("IDX", StringComparison.Ordinal) ? "SUB" : "sub");
         }
-        _ps = new MpegPsDemuxer { IO = IOReader.OpenFile(name), Url = name };
+        _ps = new MpegPsDemuxer { IO = OpenUrl(name), Url = name, Lists = Lists };
         _ps.ReadHeader();
     }
 
@@ -187,8 +188,8 @@ internal sealed class VobSubDemuxer : Demuxer
                     _queues.Add(new SubtitleQueue { SortByPosition = true, KeepDuplicates = true });
                     (st.Id, st.Par.CodecType, st.Par.CodecId) = (id, MediaType.Subtitle, CodecId.Dvd_subtitle);
                     st.SetTimeBase(1, 1000);
-                    st.Metadata["language"] = language;
-                    if (alt.Length > 0) st.Metadata["title"] = alt;
+                    Meta.Set(st.Metadata, "language", language);
+                    if (alt.Length > 0) Meta.Set(st.Metadata, "title", alt);
                 }
                 if (CScan.Scan(line[10..], "%02d:%02d:%02d:%03d, filepos: %llx"u8, a) != 5) throw SharpFFException.InvalidData($"Unable to parse timestamp line '{Utf8Text.Decode(line)}', abort parsing");
                 var e = _queues[st.Index].Insert(default(ReadOnlySpan<byte>));

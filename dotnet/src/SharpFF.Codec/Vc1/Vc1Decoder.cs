@@ -139,18 +139,21 @@ internal sealed class Vc1Decoder : Decoder
     }
 
     private readonly VC1Context _v;
-    private readonly AvCtx _avctx = new();
+    private readonly AvCtx _avctx;
     private readonly bool _image, _advanced;
     private readonly List<Slice> _slices = [];
     private readonly bool _exportVectors;
     private byte[] _buf = [];
     private long _pts, _duration, _dts, _position;
+    private Packet? _packet;
     private int _size;
     private PtsCorrection _ptsCorrection = new();
 
+    protected override bool HandlesSkipFrame => true;
+
     public Vc1Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        var a = _avctx;
+        var a = _avctx = new AvCtx { SkipLoopFilter = options.Discard("skip_loop_filter") };
         a.CodecId = (int)par.CodecId;
         (a.Width, a.Height, a.CodedWidth, a.CodedHeight) = (par.Width, par.Height, par.Width, par.Height);
         a.SampleAspectRatio = par.SampleAspectRatio;
@@ -192,6 +195,7 @@ internal sealed class Vc1Decoder : Decoder
         Par.Profile = v.Profile;
         if (v.Profile == PROFILE_ADVANCED) Par.Level = v.Level;
         a.HasBFrames = a.MaxBFrames != 0 ? 1 : 0;
+        (v.S.MbWidth, v.S.MbHeight) = (a.CodedWidth + 15 >> 4, a.CodedHeight + 15 >> 4); // the first packet may split its fields by it
         if (v.ColorPrim is 1 or 5 or 6) Par.ColorPrimaries = v.ColorPrim;
         if (v.TransferChar is 1 or 7) Par.ColorTransfer = v.TransferChar;
         if (v.MatrixCoef is 1 or 6 or 7) Par.ColorSpace = v.MatrixCoef;
@@ -225,6 +229,8 @@ internal sealed class Vc1Decoder : Decoder
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
+        f.Flags = f.Flags & ~FrameFlags.Discard | PacketDiscardFlag;
+        if (_packet is not null) CopySideData(f, _packet);
     }
 
     private void Emit(Frame src, long dts, MpvPicture? p = null)
@@ -233,7 +239,7 @@ internal sealed class Vc1Decoder : Decoder
         f.Ref(src);
         if (p is not null) SideDataExport.Add(f, _v.S, p, _exportVectors, false);
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
     }
 
@@ -274,8 +280,10 @@ internal sealed class Vc1Decoder : Decoder
         var (v, a) = (_v, _avctx);
         var s = v.S;
         (_pts, _duration, _dts, _position, _size) = (packet.Pts, packet.Duration, packet.Dts, packet.Position, packet.Size);
+        _packet = packet;
         ReadOnlySpan<byte> buf = packet.Data;
         v.SecondField = 0;
+        if (Options.LowDelay) s.LowDelay = 1;
         if (buf.Length >= 4 && Rb32(buf[^4..]) == 0x10A) buf = buf[..^4];
         if (buf.Length == 0)
         {
@@ -381,6 +389,7 @@ internal sealed class Vc1Decoder : Decoder
         if (s.MbHeight >> v.FieldMode == 0) throw SharpFFException.InvalidData("image too short");
         if (!_image) SyncPar();
         if (s.LastPic.PtrOrNull is null && s.PictType == AV_PICTURE_TYPE_B) return;
+        if (Skips((PictureType)s.PictType)) return;
 
         s.FrameStart();
         var cur = s.CurPic.Ptr;
@@ -484,6 +493,7 @@ internal sealed class Vc1Decoder : Decoder
         a.Width = a.CodedWidth = v.OutputWidth;
         a.Height = a.CodedHeight = v.OutputHeight;
         SyncPar();
+        if (SkipFrame >= CodecOptions.DiscardNonRef) return;
         var sd = new SpriteData();
         Check(Vc1ParseSprites(v, v.Gb, sd), "invalid sprite data");
         if (s.CurPic.PtrOrNull is null) throw SharpFFException.InvalidData("got no sprites");
