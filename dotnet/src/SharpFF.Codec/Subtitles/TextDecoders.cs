@@ -69,7 +69,7 @@ internal abstract class TextToAssDecoder : SubtitleDecoder
 /// <summary>Plain text; VPlayer, STL, PJS and SubViewer 1 break lines at '|'.</summary>
 internal sealed class TextDecoder(CodecParameters par, CodecOptions o, int lineBreak = -1) : TextToAssDecoder(par, o)
 {
-    private readonly bool _keepMarkup = o.GetInt("keep_ass_markup", 0) != 0;
+    private readonly bool _keepMarkup = o.GetBool("keep_ass_markup", 0) != 0;
 
     /// <summary>ff_ass_bprint_text_event.</summary>
     protected override bool Convert(ReadOnlySpan<byte> s, Packet pkt)

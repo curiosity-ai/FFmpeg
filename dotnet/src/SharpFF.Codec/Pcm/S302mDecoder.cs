@@ -28,13 +28,7 @@ internal sealed class S302mDecoder : Decoder
 
     public S302mDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _mode = NonPcm.DecodeElseDrop;
-        if (options.TryGetValue("non_pcm_mode", out var mode))
-            _mode = mode switch
-            {
-                "copy" => NonPcm.Copy, "drop" => NonPcm.Drop, "decode_copy" => NonPcm.DecodeElseCopy, "decode_drop" => NonPcm.DecodeElseDrop,
-                _ => options.GetInt("non_pcm_mode", 3) is >= 0 and <= 3 and var m ? (NonPcm)m : throw SharpFFException.InvalidArgument("non_pcm_mode is out of range"),
-            };
+        _mode = (NonPcm)options.GetInt("non_pcm_mode", 3, 0, 3, "copy", "drop", "decode_copy", "decode_drop");
         if (options.TryGetValue("non_pcm_options", out var inner))
             foreach (var option in inner.Split(':', StringSplitOptions.RemoveEmptyEntries))
             {

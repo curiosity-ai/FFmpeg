@@ -135,7 +135,8 @@ decoded:
 MODULES['G7231']['ptrtables'] = ['dc_lsp']
 patch('G7231', {'            goto update;': '{ index = i; max_exp = exp; max_ccr = ccr; max_eng = eng; continue; }', 'update:\n': ''})
 MODULES['Ilbc']['ptrtables'] = ['lsf_weight_30ms']
-patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': ''})
+patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': 'c2cs_saturate(&s->adsp);',
+    'static av_cold int decoder_init(': 'void c2cs_saturate(AudioDSPContext *c);\nstatic av_cold int decoder_init('})
 patch('Bonk', {
     """    if (n > buf_size) {
 fail:
@@ -391,7 +392,7 @@ patch('Fmt_sacddec', {'    static const struct {\n        int offset;\n        c
 MODULES['Fmt_sacddec'].update(base='SmallBase', skip=['put_iso8859'])
 MODULES['Ftr'] = dict(src=c('ftr'), base='AacFixed', hook='MiscAudioC')
 patch('PcmDvda', {'const PCMDVDAHeader *header = (const PCMDVDAHeader *)avpkt->data;': 'PCMDVDAHeader hd, *header = &hd;',
-    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +'})
+    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +', 'sizeof(*header)': '11'})
 patch('DssMixed', {'av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0)': 'av_opt_set(sub, "codec_whitelist", NULL, 0)'})
 patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < KC * 4; i++) a->round_key[i >> 4].u8[i & 15] = key[i];',
     'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})

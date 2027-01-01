@@ -99,18 +99,21 @@ public sealed class SwapRectFilter : VideoFilter
     private readonly int[] _step = new int[4];
     private readonly double[] _vars = new double[7];
     private byte[] _temp = [];
+    private bool _parsed;
 
     protected internal override void QueryFormats() => SetFormats(FormatLists.Where(static d => (d.Flags & (PixFmtFlags.Palette | PixFmtFlags.Bitstream)) == 0));
 
     protected internal override void ConfigureInput(Link l)
     {
-        for (int i = 0; i < 6; i++) _exprs[i] = Expr.Parse(Options.Str(s_names[i]), ["w", "h", "a", "n", "t", "sar", "dar"]);
         FilterUtil.MaxPixelSteps(l.Desc, _step);
         _temp = new byte[l.Width * 16];
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
+        // only here, as in C: a wrong expression in a command ends the filter with the next frame
+        for (int i = 0; i < 6 && !_parsed; i++) _exprs[i] = Expr.Parse(Options.Str(s_names[i]), ["w", "h", "a", "n", "t", "sar", "dar"]);
+        _parsed = true;
         double a = (float)In.Width / In.Height, sar = In.Sar.Num != 0 ? In.Sar.ToDouble() : 1;
         (_vars[0], _vars[1], _vars[2], _vars[3], _vars[4], _vars[5], _vars[6]) = (In.Width, In.Height, a, In.FrameCount, Seconds(f.Pts, In.TimeBase), sar, a * sar);
         Span<int> v = stackalloc int[6];
@@ -144,7 +147,7 @@ public sealed class SwapRectFilter : VideoFilter
         Send(0, f);
     }
 
-    protected override void OnOptionsChanged() => ConfigureInput(In);
+    protected override void OnOptionsChanged() => _parsed = false;
 }
 
 public sealed class PixDescTestFilter : VideoFilter

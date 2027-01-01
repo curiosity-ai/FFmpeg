@@ -18,7 +18,7 @@ public sealed class FlacDecoder : Decoder
 
     public FlacDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _buggyLpc = options.GetInt("use_buggy_lpc", 0) != 0;
+        _buggyLpc = options.GetBool("use_buggy_lpc", 0) != 0;
         if (Par.ExtraData.Length == 0) return;
         var si = Flac.FindStreamInfo(Par.ExtraData);
         if (si.IsEmpty) throw SharpFFException.InvalidData("extradata too small");

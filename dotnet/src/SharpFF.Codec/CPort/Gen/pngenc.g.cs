@@ -24,7 +24,10 @@ internal partial class ApngEnc : ImgBase
     public const int AV_CODEC_ID_PNG = 61;
     public const int AV_CRC_32_IEEE_LE = 4;
     public const int AV_EXIF_TIFF_HEADER = 0;
+    public const int AV_FRAME_DATA_CONTENT_LIGHT_LEVEL = 14;
     public const int AV_FRAME_DATA_ICC_PROFILE = 15;
+    public const int AV_FRAME_DATA_MASTERING_DISPLAY_METADATA = 11;
+    public const int AV_FRAME_DATA_STEREO3D = 2;
     public const int AV_PIX_FMT_GRAY16BE = 29;
     public const int AV_PIX_FMT_GRAY8 = 8;
     public const int AV_PIX_FMT_GRAY8A = 56;
@@ -393,7 +396,7 @@ internal partial class ApngEnc : ImgBase
         start = s.bytestream + 8;
         buf = start;
         // profile description
-        entry = null;
+        entry = c2cs_profile_name(sd);
         name = entry != null && entry.value.V != 0 ? entry.value : S("icc");
         for (int i = 0; ; i++)
         {
@@ -448,7 +451,16 @@ internal partial class ApngEnc : ImgBase
         }
         png_write_chunk(ref s.bytestream, 1935231088u, s.buf, 9);
         // write stereoscopic information
-        // we checked for overflow when we attached the buffer to s->exif_data
+        if ((ret = c2cs_side_chunk(pict, AV_FRAME_DATA_STEREO3D, s.buf)) > 0)
+        {
+            png_write_chunk(ref s.bytestream, 1380275315u, s.buf, ret);
+        }
+        if (s.exif_data != null)
+        {
+            // we checked for overflow when we attached the buffer to s->exif_data
+            png_write_chunk(ref s.bytestream, 1716082789u, s.exif_data.data, (int)s.exif_data.size);
+            av_buffer_unref(ref s.exif_data);
+        }
         side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);
         if ((ret = png_write_iccp(s, side_data)) != 0)
         {
@@ -472,6 +484,14 @@ internal partial class ApngEnc : ImgBase
             s.buf[2] = 0;
             s.buf[3] = (byte)((uint)pict.color_range == (uint)AVCOL_RANGE_MPEG ? 0 : 1);
             png_write_chunk(ref s.bytestream, 1346586979u, s.buf, 4);
+        }
+        if ((ret = c2cs_side_chunk(pict, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, s.buf)) > 0)
+        {
+            png_write_chunk(ref s.bytestream, 1229737059u, s.buf, ret);
+        }
+        if ((ret = c2cs_side_chunk(pict, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, s.buf)) > 0)
+        {
+            png_write_chunk(ref s.bytestream, 1447249005u, s.buf, ret);
         }
         if (png_get_chrm(pict.color_primaries, s.buf) != 0)
         {

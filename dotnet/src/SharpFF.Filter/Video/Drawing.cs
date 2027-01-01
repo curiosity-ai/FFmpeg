@@ -39,7 +39,8 @@ public sealed class FadeFilter : Filter
 
     private bool _out, _alpha, _blackFade;
     private int _startFrame, _frames, _perFrame, _state, _factor;
-    private long _start, _duration, _startPts, _durationPts;
+    private long _start, _duration;
+    private ulong _startPts, _durationPts; // unsigned as in C: negative and missing timestamps are later than any other
     private uint _color, _black;
 
     protected override bool GenericTimeline => true;
@@ -67,21 +68,22 @@ public sealed class FadeFilter : Filter
     protected internal override void ConfigureInput(Link l)
     {
         _alpha &= l.Desc.Has(PixFmtFlags.Alpha);
-        if (_duration != 0) _durationPts = MathUtil.RescaleQ(_duration, Rational.TimeBaseQ, l.TimeBase);
-        if (_start != 0) _startPts = MathUtil.RescaleQ(_start, Rational.TimeBaseQ, l.TimeBase);
+        if (_duration != 0) _durationPts = (ulong)MathUtil.RescaleQ(_duration, Rational.TimeBaseQ, l.TimeBase);
+        if (_start != 0) _startPts = (ulong)MathUtil.RescaleQ(_start, Rational.TimeBaseQ, l.TimeBase);
         _black = Array.IndexOf(s_studio, l.PixelFormat) >= 0 && !_alpha ? 16u << (l.Desc.Comp[0].Depth - 8) : 0;
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
         long n = In.FrameCount;
+        ulong pts = (ulong)f.Pts;
         if (_state == 0)
         {
             _factor = 0;
-            if (f.Pts >= _startPts && n >= _startFrame)
+            if (pts >= _startPts && n >= _startFrame)
             {
                 _state = 1;
-                if (_startPts == 0 && _startFrame != 0) _startPts = f.Pts;
+                if (_startPts == 0 && _startFrame != 0) _startPts = pts;
                 if (_startPts != 0 && _startFrame == 0) _startFrame = (int)n;
             }
         }
@@ -94,8 +96,8 @@ public sealed class FadeFilter : Filter
             }
             else
             {
-                _factor = (int)((ulong)((f.Pts - _startPts) * 65535) / (ulong)_durationPts);
-                if (f.Pts > _startPts + _durationPts) _state = 2;
+                _factor = (int)((pts - _startPts) * 65535 / _durationPts);
+                if (pts > _startPts + _durationPts) _state = 2;
             }
         }
         if (_state == 2) _factor = 65535;
@@ -352,9 +354,9 @@ public sealed class DrawBoxFilter(bool grid) : Filter
             Init();
             ConfigureInput(In);
         }
-        catch (SharpFFException) when (old is not null)
+        catch (SharpFFException)
         {
-            Options.Set(Name, cmd, old);
+            if (old is not null) Options.Set(Name, cmd, old); else Options.Unset(cmd);
             Init();
             ConfigureInput(In);
             throw;

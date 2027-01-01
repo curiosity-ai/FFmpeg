@@ -20,7 +20,7 @@ internal sealed class DvdSubtitleDecoder : SubtitleDecoder
 
     public DvdSubtitleDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
-        _forcedOnly = o.GetInt("forced_subs_only", 0) != 0;
+        _forcedOnly = o.GetBool("forced_subs_only", 0) != 0;
         Span<long> size = stackalloc long[2];
         foreach (var range in par.ExtraData.AsSpan().CString().SplitAny((byte)'\n', (byte)'\r'))
         {
@@ -291,7 +291,7 @@ internal sealed class DvdSubtitleEncoder : SubtitleEncoder
 
     public DvdSubtitleEncoder(CodecParameters par, CodecOptions o) : base(par)
     {
-        _evenRows = o.GetInt("even_rows_fix", 0) != 0;
+        _evenRows = o.GetBool("even_rows_fix", 0) != 0;
         if (o.TryGetValue("palette", out var p)) DvdSubtitleDecoder.ParsePalette(_palette, System.Text.Encoding.UTF8.GetBytes(p));
         var b = new ByteBuilder(256);
         if (par.Width != 0 && par.Height != 0) b.Append($"size: {par.Width}x{par.Height}\n");

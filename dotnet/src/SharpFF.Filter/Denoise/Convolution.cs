@@ -29,6 +29,8 @@ public sealed class ConvolutionFilter : VideoFilter
         }
     }
 
+    protected override void OnOptionsChanged() => ConfigureInput(In);
+
     private Kernel Parse(int i)
     {
         Span<int> m = stackalloc int[49];

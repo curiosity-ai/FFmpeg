@@ -37,10 +37,7 @@ internal sealed class StatsFile : IDisposable
     {
         if (string.IsNullOrEmpty(name)) return null;
         try { return new(name == "-" ? Console.OpenStandardOutput() : File.Create(name)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            throw SharpFFException.InvalidArgument($"Could not open stats file {name}: {e.Message}");
-        }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"Could not open stats file {name}", e); }
     }
 
     public void Write(string s) => _w.Write(s);
@@ -69,6 +66,7 @@ public abstract class CompareFilter : SyncFilter
         CheckSize();
         SetUp(In.Desc);
         Sync.ConfigureDual(In, Inputs[1]!, Options);
+        if (this is not Ssim360Filter) o.TimeBase = Sync.TimeBase;
     }
 
     protected void CheckSize()

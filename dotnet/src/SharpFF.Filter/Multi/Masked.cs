@@ -208,6 +208,8 @@ public sealed class ThresholdFilter : RowSyncFilter
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector256<T> Do(Vector256<T> a, Vector256<T> b, Vector256<T> c, Vector256<T> d) => Vector256.ConditionalSelect(Vector256.Equals(Vector256.Min(a, b), a), c, d);
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class VideoMultiplyFilter : RowSyncFilter
@@ -285,6 +287,7 @@ public sealed class MidEqualizerFilter : SyncFilter
         (_hist[0], _hist[1], _change) = (new float[n], new float[n], new int[n]);
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()

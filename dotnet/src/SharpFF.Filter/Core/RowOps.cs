@@ -113,6 +113,7 @@ public abstract class RowSyncFilter : SyncFilter
         Max = Float ? 1 : (1 << Depth) - 1;
         ConfigureAll(SyncExtend.Stop, After);
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
         Ready();
     }
 

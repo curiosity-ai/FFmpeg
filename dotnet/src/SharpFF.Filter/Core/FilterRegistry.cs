@@ -63,7 +63,7 @@ public static partial class FilterRegistry
     }
     /// <summary>Adds a filter of the GPL package. It takes the place of the independent implementation of the same name, if there is one.</summary>
     internal static void AddOrReplace(string name, string? spec, Func<Filter> create) => s_filters[name] = (spec, create);
-    private static FilterOptions NewOptions(string name, string? spec) => spec is null ? new(FilterSpec.Get(name)) : new(spec + " enable");
+    private static FilterOptions NewOptions(string name, string? spec) => spec is null ? new(FilterSpec.Get(name)) : new(spec + " enable", FilterSpec.Find(name));
     public static IEnumerable<string> Names => s_filters.Keys;
 
     /// <summary>True when the filter has an option of that name.</summary>

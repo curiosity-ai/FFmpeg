@@ -25,6 +25,8 @@ internal sealed partial class MjpegDecoder : Decoder
     private bool _gotPicture, _firstPicture = true;
     private int _origHeight, _codedHeight;
     private bool _lossless, _progressive, _rgb, _rct, _pegasusRct, _interlaced, _bottomField, _interlacePolarity, _flipped, _ituRange;
+    /// <summary>The pictures are parts of a DNG image: Bayer samples in one component or two interleaved ones.</summary>
+    internal bool Bayer;
     private int _multiscope, _adobeTransform = -1;
     private int _width, _height, _bits, _hMax, _vMax, _restartInterval, _curScan;
     private int _components, _seqScans;
@@ -58,10 +60,18 @@ internal sealed partial class MjpegDecoder : Decoder
     {
         _idct = DecoderIdct.Select(options);
         SetScan();
-        _dc[0].Build(JpegTables.BitsDcLuma, JpegTables.ValDc, false);
-        _dc[1].Build(JpegTables.BitsDcChroma, JpegTables.ValDc, false);
-        _ac[0].Build(JpegTables.BitsAcLuma, JpegTables.ValAcLuma, true);
-        _ac[1].Build(JpegTables.BitsAcChroma, JpegTables.ValAcChroma, true);
+        DefaultTables();
+        if (par.CodecId == CodecId.Mjpeg && options.GetBool("extern_huff", 0) != 0 && Par.ExtraData.Length > 0)
+        {
+            _packet = Par.ExtraData;
+            try { DecodeDht(); }
+            catch (SharpFFException)
+            {
+                Log.Error("error using external huffman table, switching back to internal");
+                DefaultTables();
+            }
+            (_packet, _pos) = (default, 0);
+        }
         _origHeight = _codedHeight = Par.Height;
         Par.ChromaLocation = 2; // AVCHROMA_LOC_CENTER
         Par.ColorSpace = 5; // AVCOL_SPC_BT470BG
@@ -70,6 +80,14 @@ internal sealed partial class MjpegDecoder : Decoder
         InitVariant();
         ReadOnlySpan<byte> x = Par.ExtraData;
         if (x.Length > 8 && BinaryPrimitives.ReadUInt32LittleEndian(x) == 0x2C && BinaryPrimitives.ReadUInt32LittleEndian(x[4..]) == 0x18) ParseAvid(x);
+    }
+
+    private void DefaultTables()
+    {
+        _dc[0].Build(JpegTables.BitsDcLuma, JpegTables.ValDc, false);
+        _dc[1].Build(JpegTables.BitsDcChroma, JpegTables.ValDc, false);
+        _ac[0].Build(JpegTables.BitsAcLuma, JpegTables.ValAcLuma, true);
+        _ac[1].Build(JpegTables.BitsAcChroma, JpegTables.ValAcChroma, true);
     }
 
     private static uint Tag(ReadOnlySpan<byte> s) => BinaryPrimitives.ReadUInt32LittleEndian(s);
@@ -166,6 +184,7 @@ internal sealed partial class MjpegDecoder : Decoder
                 case 2: (rgb, rct) = (true, true); break;
                 default: Log.Error($"unknown colorspace {d[12]}"); break;
             }
+            if (Bayer) return;
             if (_gotPicture && (rgb != _rgb || rct != _pegasusRct)) Log.Warn("Mismatching LJIF tag");
             else (_rgb, _pegasusRct) = (rgb, rct);
         }
@@ -297,8 +316,10 @@ internal sealed partial class MjpegDecoder : Decoder
             }
             (Par.Width, Par.Height, _codedHeight) = (width, height, height);
             if (IsAvrn && _origHeight < height) Par.Height = _origHeight;
+            if (Bayer && nb == 2) Par.Width *= 2; // the header holds the width of a component
             _firstPicture = false;
         }
+        if (Bayer && _progressive) throw SharpFFException.InvalidData("progressively coded bayer picture");
         if (_smvFrames > 0 && (Par.Height = _codedHeight / _smvFrames) <= 0) throw SharpFFException.InvalidData("no lines for a SMV frame");
 
         if (_gotPicture && _interlaced && _bottomField == !_interlacePolarity)
@@ -334,6 +355,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (a == 1 && b == 2) ((i & 1) != 0 ? _upscaleH : _upscaleV)[j / 2] = 1;
         }
 
+        if (Bayer && id is not (0x11110000 or 0x11000000)) id = 0; // not supported
         bool low = _bits <= 8;
         PixelFormat Yuv(PixelFormat limited, PixelFormat full)
         {
@@ -343,6 +365,9 @@ internal sealed partial class MjpegDecoder : Decoder
         PixelFormat? format = null;
         switch (id)
         {
+            case 0x11110000 when Bayer && _lossless: // C also takes DCT coded ones, which it then decodes as 8 bit samples
+                format = PixelFormat.Gray16le;
+                break;
             case 0x11111100:
                 format = _rgb ? _bits <= 9 ? PixelFormat.Bgr24 : PixelFormat.Bgr48le
                     : _adobeTransform == 0 || IdIsRgb ? low ? PixelFormat.Gbrp : PixelFormat.Gbrp16le
@@ -553,7 +578,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if ((_seen >> c & 1) == 0) f.Data(_plane[c]).Clear(); // never decoded; C shows a fresh or reused buffer
         if (_lossless) f.Flags |= FrameFlags.Lossless;
         var desc = PixelFormats.Get(f.PixelFormat);
-        for (int p = 0; !_rgb && p < _components; p++)
+        for (int p = 0; !_rgb && !Bayer && p < _components; p++)
         {
             int w = p is 1 or 2 ? MathUtil.CeilRShift(_width, desc.Log2ChromaW) : _width, h = p is 1 or 2 ? MathUtil.CeilRShift(_height, desc.Log2ChromaH) : _height;
             var data = f.Data(_plane[p]);
@@ -561,7 +586,7 @@ internal sealed partial class MjpegDecoder : Decoder
             int rows = _upscaleV[p] == 1 ? (h + 1) >> 1 : h;
             for (int y = 0; y < rows; y++) UpscaleH(data.Slice(y * _stride[_plane[p]], w), _upscaleH[p]);
         }
-        for (int p = 0; !_rgb && p < _components; p++)
+        for (int p = 0; !_rgb && !Bayer && p < _components; p++)
         {
             int v = _upscaleV[p], stride = _stride[_plane[p]];
             if (v == 0) continue;

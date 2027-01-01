@@ -182,7 +182,7 @@ public sealed class FieldHintFilter : VideoFilter
         if (Options.Get("hint") is not { } path) throw Invalid("Hint file must be set.");
         _mode = Options.I("mode");
         try { _lines = File.ReadAllText(path, Encoding.Latin1).Split('\n'); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SharpFFException(ErrorCode.InvalidData, $"{path}: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(path, e); }
         if (_lines.Length > 0 && _lines[^1].Length == 0) Array.Resize(ref _lines, _lines.Length - 1);
     }
 

@@ -50,22 +50,29 @@ public sealed class HqHqaDecoder(CodecParameters par, CodecOptions o) : Decoder(
         {
             int start = next;
             next = tabH * (s + 1) / slices;
-            long from = Offset24(d, s), to = Offset24(d, s + 1);
+            uint from = Offset24(d, s), to = Offset24(d, s + 1);
             if (from < (slices + 1) * 3 || from >= to || to > d.Length)
             {
                 Log.Error($"Invalid slice size {d.Length}.");
                 break;
             }
-            var gb = new BitReader(d[(int)from..(int)to]);
+            var gb = Slice(d, from, to);
             for (int i = (next - start) * tabW; i > 0; i--, perm = perm[2..]) DecodeMb(f, ref gb, perm[0] * 16, perm[1] * 16);
         }
     }
 
-    /// <summary>Slice offsets are stored relative to the end of the four byte tag, in front of which C starts to count.</summary>
-    private static long Offset24(ReadOnlySpan<byte> d, int i)
+    /// <summary>Slice offsets are stored relative to the tag; C counts from the end of its four bytes, modulo 2^32.</summary>
+    private static uint Offset24(ReadOnlySpan<byte> d, int i)
     {
         var s = d.Slice(4 + 3 * i, 3);
-        return (s[0] << 16 | s[1] << 8 | s[2]);
+        return (uint)(s[0] << 16 | s[1] << 8 | s[2]) - 4;
+    }
+
+    /// <summary>The offsets may end up to four bytes behind the data, which read as zeros.</summary>
+    private static BitReader Slice(ReadOnlySpan<byte> d, uint from, uint to)
+    {
+        int start = (int)Math.Min(from + 4, (uint)d.Length);
+        return new BitReader(d[start..(int)Math.Min(to + 4, (uint)d.Length)]);
     }
 
     private void DecodeMb(Frame f, ref BitReader gb, int x, int y)
@@ -91,13 +98,13 @@ public sealed class HqHqaDecoder(CodecParameters par, CodecOptions o) : Decoder(
         Canopus.Allocate(f, Par, w, h, PixelFormat.Yuva422p, 8, Pictures);
         for (int s = 0; s < Slices; s++)
         {
-            uint from = BinaryPrimitives.ReadUInt32BigEndian(d[(12 + 4 * s)..]), to = BinaryPrimitives.ReadUInt32BigEndian(d[(16 + 4 * s)..]);
+            uint from = BinaryPrimitives.ReadUInt32BigEndian(d[(12 + 4 * s)..]) - 4, to = BinaryPrimitives.ReadUInt32BigEndian(d[(16 + 4 * s)..]) - 4;
             if (from < (Slices + 1) * 3 || from >= to || to > d.Length)
             {
                 Log.Error($"Invalid slice size {d.Length}.");
                 break;
             }
-            var gb = new BitReader(d[(int)from..(int)to]);
+            var gb = Slice(d, from, to);
             for (int y = 0; y < h; y += 16)
                 for (int x = (s * 16 + y * 3) & 0x70; x < w; x += 128) DecodeMbA(f, ref gb, quant, x, y);
         }

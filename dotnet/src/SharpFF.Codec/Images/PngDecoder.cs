@@ -13,6 +13,8 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
     private const int Ihdr = 1, Plte = 2, Idat = 1, AllImage = 2;
     private const int DisposeBackground = 1, DisposePrevious = 2, BlendOver = 1;
     private const int MaxInflatedChunk = 16 << 20;
+    /// <summary>AVFrameSideDataType.</summary>
+    internal const int Stereo3d = 2, MasteringDisplay = 11, ContentLight = 14;
 
     private readonly bool _apng = par.CodecId == CodecId.Apng;
     private readonly ZLibDecoder _inflate = new();
@@ -27,10 +29,15 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
     private bool _haveChrm, _haveSrgb, _haveCicp, _hasTrns, _streamEnd, _subframePacked;
     private readonly uint[] _chrm = new uint[8];
     private int _gamma, _cicpPrimaries, _cicpTrc, _cicpRange, _significantBits;
+    private readonly int _maxDamage = options.DiscardDamaged;
+    private readonly bool _strict = options.Strict > 0;
+    /// <summary>As in C, the light level and the mastering display stay for the pictures that follow.</summary>
+    private SideData? _stereo, _light, _mastering;
     private int _hdrState, _picState, _width, _height, _curW, _curH, _xOff, _yOff, _dispose, _blend;
     private int _bitDepth, _colorType, _interlace, _filterType, _channels, _bitsPerPixel, _bpp;
     private int _pass, _y, _rowSize, _passRowSize, _crowSize, _filled;
     private byte[]? _exif;
+    private List<Exif.Entry>? _tags;
     private byte[] _buffer = [], _lastRow = [], _tmpRow = [];
 
     protected override void Dispose(bool disposing)
@@ -58,13 +65,15 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         }
         finally { if (!ok) Recycle(f); }
         SetTiming(f, pkt);
-        if (_exif is not null) Exif.Attach(f, Exif.Parse(_exif), _exif);
+        if (_exif is not null) Exif.Attach(f, _tags, _exif);
+        if (_stereo is not null) (f.SideData ??= []).Add(_stereo);
         Output(f);
     }
 
     private void ClearMetadata()
     {
         _iccp = null;
+        _stereo = null;
         _haveChrm = _haveSrgb = _haveCicp = false;
         if (_metadata.Count > 0) _metadata = [];
     }
@@ -124,7 +133,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                     if ((_picState & Idat) == 0) return;
                     break;
                 }
-                if ((_picState & AllImage) != 0) break;
+                if ((_picState & AllImage) != 0 && !_strict) break;
                 throw SharpFFException.InvalidData("PNG: 0 bytes left");
             }
             uint length = gb.BE32();
@@ -184,6 +193,24 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                     _gamma = (int)c.BE32();
                     _metadata["gamma"] = $"{_gamma}/100000";
                     break;
+                case 0x73544552: // sTER
+                    int mode = c.U8();
+                    if (mode > 1) { Log.Warn($"Unknown value in sTER chunk ({mode})"); break; }
+                    var stereo = new byte[36]; // AVStereo3D: side by side, inverted for mode 0
+                    (stereo[0], stereo[4]) = (1, (byte)(1 - mode));
+                    _stereo = new(Stereo3d, stereo);
+                    break;
+                case 0x634C4C69 or 0x634C4C49: // cLLi, cLLI
+                    if (c.Left != 8) { Log.Warn($"Invalid cLLI chunk size: {c.Left}"); break; }
+                    var light = new byte[8];
+                    BinaryPrimitives.WriteUInt32LittleEndian(light, c.BE32() / 10000);
+                    BinaryPrimitives.WriteUInt32LittleEndian(light.AsSpan(4), c.BE32() / 10000);
+                    _light = new(ContentLight, light);
+                    break;
+                case 0x6D444376 or 0x6D444356: // mDCv, mDCV
+                    if (c.Left != 24) { Log.Warn($"Invalid mDCV chunk size: {c.Left}"); break; }
+                    _mastering = ReadMastering(ref c);
+                    break;
                 case 0x65584966: // eXIf
                     if ((_hdrState & Ihdr) == 0) throw SharpFFException.InvalidData("eXIf before IHDR");
                     _exif = c.Rest.ToArray();
@@ -197,8 +224,9 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
     exit:
         if (p is null) throw SharpFFException.InvalidData("image data in APNG extradata");
         int missing = _interlace != 0 ? 100 - 100 * _pass / (PngDsp.Passes - 1) : (int)(100 - 100L * _y / _curH);
-        if (missing > 95) throw SharpFFException.InvalidData("too much of the picture is missing");
+        if (missing > _maxDamage) throw SharpFFException.InvalidData("too much of the picture is missing");
         if (!p.HasBuffers) throw SharpFFException.InvalidData("no picture");
+        if (_exif is not null && (_tags = Exif.Parse(_exif)) is null) throw SharpFFException.InvalidData("unable to attach EXIF buffer");
         Finish(p, key);
     }
 
@@ -230,7 +258,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             }
         if (_hasTrns && _colorType != 3) ApplyTransparency(p);
 
-        if (_lastPicture.HasBuffers && !key && _lastPicture.Width == p.Width && _lastPicture.Height == p.Height && _lastPicture.PixelFormat == p.PixelFormat)
+        if (_lastPicture.HasBuffers && !key && Par.CodecTag != 0x474E504D && _lastPicture.Width == p.Width && _lastPicture.Height == p.Height && _lastPicture.PixelFormat == p.PixelFormat)
         {
             if (!_apng)
             {
@@ -319,6 +347,22 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         _hasTrns = true;
     }
 
+    /// <summary>AVMasteringDisplayMetadata: red, green, blue, white point, minimum, maximum and the two flags.</summary>
+    private static SideData ReadMastering(ref ByteReader c)
+    {
+        var m = new byte[88];
+        void Put(int i, uint v, uint den)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(m.AsSpan(8 * i), v);
+            BinaryPrimitives.WriteUInt32LittleEndian(m.AsSpan(8 * i + 4), den);
+        }
+        for (int i = 0; i < 8; i++) Put(i, (uint)c.BE16(), 50000);
+        Put(9, c.BE32(), 10000);
+        Put(8, c.BE32(), 10000);
+        Put(10, 1, 1);
+        return new(MasteringDisplay, m);
+    }
+
     private void ReadSbit(ref ByteReader c)
     {
         if ((_hdrState & Ihdr) == 0) throw SharpFFException.InvalidData("sBIT before IHDR");
@@ -386,8 +430,8 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             }
             int end = text.IndexOf((byte)0);
             text = end < 0 ? text : text[..end];
-            if (d[..z].SequenceEqual("Raw profile type exif"u8) && TextToExif(text) is { } exif) _exif = exif;
-            else _metadata[Encoding.Latin1.GetString(d[..z])] = Encoding.Latin1.GetString(text);
+            if (d[..z].SequenceEqual("Raw profile type exif"u8) && (_exif = TextToExif(text)) is not null) return;
+            _metadata[Encoding.Latin1.GetString(d[..z])] = Encoding.Latin1.GetString(text);
         }
         catch (SharpFFException) { Log.Warn(compressed ? "Broken zTXt chunk" : "Broken tEXt chunk"); }
     }
@@ -455,6 +499,8 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         _colorsSet = true;
         if (!_hasTrns && _significantBits > 0) Par.BitsPerRawSample = _significantBits;
         ImageUtil.SetProps(f, Par);
+        if (_light is not null) (f.SideData ??= []).Add(_light);
+        if (_mastering is not null) (f.SideData ??= []).Add(_mastering);
         if (_colorType is 4 or 6) f.AlphaMode = Par.AlphaMode = 2; // straight
     }
 
@@ -575,7 +621,6 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         while (src.Length > 0 && !_streamEnd)
         {
             var st = _inflate.Decompress(src, _buffer.AsSpan(_filled), out int used, out int written);
-            if (st == OperationStatus.InvalidData) throw SharpFFException.InvalidData("PNG: inflate returned an error");
             src = src[used..];
             _filled += written;
             int pos = 0;
@@ -592,6 +637,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                 _buffer.AsSpan(pos, _filled - pos).CopyTo(_buffer);
                 _filled -= pos;
             }
+            if (st == OperationStatus.InvalidData) throw SharpFFException.InvalidData("PNG: inflate returned an error"); // after the complete rows before it
             if (st == OperationStatus.Done) _streamEnd = true;
             else if (used == 0 && written == 0) break;
         }

@@ -128,7 +128,7 @@ internal sealed class TargaEncoder : Encoder
     public TargaEncoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         if (par.Width > 0xffff || par.Height > 0xffff) throw SharpFFException.InvalidArgument("image dimensions too large");
-        _rle = o.GetInt("rle", 1) != 0;
+        _rle = o.GetInt("rle", 1, 0, 1) != 0;
     }
 
     protected override void Encode(Frame f)

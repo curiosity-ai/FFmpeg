@@ -398,7 +398,7 @@ internal partial class ImgBase
             {
                 return -ENOMEM;
             }
-            if ((ulong)reslevel.num_precincts_x * (ulong)reslevel.num_precincts_y * reslevel.nbands > (ulong)avctx.max_pixels / 1UL)
+            if ((ulong)reslevel.num_precincts_x * (ulong)reslevel.num_precincts_y * reslevel.nbands > (ulong)(avctx.max_pixels / 56L))
             {
                 return -ENOMEM;
             }

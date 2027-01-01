@@ -67,7 +67,7 @@ public sealed class RawVideoDecoder : Decoder
         _pal8 = Par.PixelFormat == PixelFormat.Pal8;
         _nutMono = tag == Bytes.Tag("B1W0") || tag == Bytes.Tag("B0W1");
         _nutPal8 = !_nutMono && tag == Bytes.Tag("PAL\x08");
-        _tff = o.GetInt("top", -1);
+        _tff = o.GetBool("top", -1, true);
         if (tag == Bytes.Tag("yuv2") && Par.PixelFormat == PixelFormat.Yuyv422)
         {   // QuickTime Component Video is full range BT.601
             if (Par.ColorRange == ColorRange.Unspecified) Par.ColorRange = ColorRange.Jpeg;
@@ -183,7 +183,7 @@ public sealed class RawVideoDecoder : Decoder
             share = false;
         }
         if (fmt is PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Gray or PixelFormat.Rgb555le or PixelFormat.Rgb555be or PixelFormat.Rgb565le or
-            PixelFormat.Monow or PixelFormat.Monob or PixelFormat.Pal8 && tag != Bytes.Tag("uncv") && (long)Align(ls[0], 4) * h <= size) ls[0] = Align(ls[0], 4);
+            PixelFormat.Monow or PixelFormat.Monob or PixelFormat.Pal8 && (tag != Bytes.Tag("uncv") || fmt == PixelFormat.Bgr24) && (long)Align(ls[0], 4) * h <= size) ls[0] = Align(ls[0], 4);
         if (fmt == PixelFormat.Nv12 && tag == Bytes.Tag("NV12") && (long)Align(ls[0], 4) * h + (long)Align(ls[1], 4) * ((h + 1) / 2) <= size)
         {
             off[1] += (Align(ls[0], 4) - ls[0]) * h;

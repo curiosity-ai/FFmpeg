@@ -439,7 +439,7 @@ public sealed class IlFilter : VideoFilter
         var d = In.Desc;
         for (int p = 0; p < d.PlaneCount; p++)
         {
-            string c = d.Has(PixFmtFlags.Alpha) && p == d.PlaneCount - 1 && p > 0 ? "alpha" : p == 0 ? "luma" : "chroma";
+            string c = d.Has(PixFmtFlags.Alpha) && p == d.PlaneCount - 1 ? "alpha" : p == 0 ? "luma" : "chroma";
             int mode = Options.I(c + "_mode"), n = d.LineSize(p, In.Width), h = c == "chroma" ? MathUtil.CeilRShift(In.Height, d.Log2ChromaH) : In.Height, m = h >> 1, a = Options.I(c + "_swap");
             for (int y = 0; y < m; y++)
                 for (int k = 0; k < 2; k++)

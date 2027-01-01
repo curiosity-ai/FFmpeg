@@ -53,12 +53,12 @@ public sealed class VectorscopeFilter : VideoScopeFilter
     private bool _yuv;
     private byte[] _peak = [];
 
+    protected internal override int[]? KnownInputFormats => List(Options.I("x") + Options.I("y") == 3 && Options.I("x") is 1 or 2 ? "vectorscope.in2_pix_fmts" : "vectorscope.in1_pix_fmts");
     protected internal override bool FormatsReady => Uniform(In.Out.Formats, out _, out int bits) && bits is 8 or 9 or 10 or 12;
 
     protected internal override void QueryFormats()
     {
         (_x, _y) = (Options.I("x"), Options.I("y"));
-        In.In.Formats = ValueSet<int>.Of(List(_x + _y == 3 && _x != _y ? "vectorscope.in2_pix_fmts" : "vectorscope.in1_pix_fmts"));
         Uniform(In.Out.Formats, out bool rgb, out int bits);
         Out.Out.Formats = ValueSet<int>.Of(List($"vectorscope.out_{(rgb ? "rgb" : "yuv")}{bits}_pix_fmts"));
     }

@@ -129,7 +129,8 @@ public abstract class SyncFilter : VideoFilter
     protected override void OnEof(int pad, long pts) => Sync.PushEof(pad, pts);
     protected internal override bool Request() => !Sync.Finished && Sync.Request();
 
-    protected long SyncPts => Rescale(Sync.Pts, Sync.TimeBase, Out.TimeBase);
+    /// <summary>The time of the event for the output: av_rescale_q, so an event without a time gets a very early one, which -t does not take for the end.</summary>
+    protected long SyncPts => MathUtil.RescaleQ(Sync.Pts, Sync.TimeBase, Out.TimeBase);
 
     /// <summary>ff_framesync_dualinput_get: the second frame is null while the filter is disabled.</summary>
     protected Frame DualGet(out Frame? second)

@@ -52,7 +52,7 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             {
                 v = Parse(table, o, s);
                 double n = o.Type == "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
-                if (o.Type is not ("STRING" or "BINARY" or "COLOR" or "IMAGE_SIZE" or "FLAGS") && !(n >= o.Min && n <= o.Max)) throw new SharpFFException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR" or "IMAGE_SIZE" or "FLAGS" or "BOOL") && !(n >= o.Min && n <= o.Max)) throw new SharpFFException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
             }
             else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
@@ -118,7 +118,7 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
         foreach (var c in table)
         {
             if (c.Set is not null || o.Unit is null || c.Unit != o.Unit) continue;
-            if (c.Name == s) return Convert.ToDouble(c.Default);
+            if (c.Name == s) return Convert.ToDouble(c.Default); // also a name that is a number: codec2 has modes such as 1300
             names.Add(c.Name);
             values.Add(Convert.ToDouble(c.Default));
         }

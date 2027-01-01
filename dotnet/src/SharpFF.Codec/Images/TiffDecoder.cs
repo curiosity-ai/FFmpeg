@@ -1,4 +1,4 @@
-// Port of libavcodec/tiff.c (LGPL-2.1-or-later), without DNG / Bayer images, LZMA and metadata.
+// Port of libavcodec/tiff.c (LGPL-2.1-or-later), without LZMA. DNG and Bayer images are in TiffDng.cs, GeoTIFF keys in TiffGeo.cs.
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -6,7 +6,7 @@ using SharpFF.Util;
 
 namespace SharpFF.Codec.Images;
 
-internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDecoder(par, o)
+internal sealed partial class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDecoder(par, o)
 {
     private const int WhiteIsZero = 0, BlackIsZero = 1, Separated = 5, YCbCr = 6, LinearRaw = 34892, Cfa = 32803;
     private const int Raw = 1, Lzw = 5, Jpeg = 6, NewJpeg = 7, AdobeDeflate = 8, PackBits = 0x8005, Deflate = 0x80B2, Lzma = 0x886D;
@@ -32,10 +32,13 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
         public uint U8() => Take(1) is { Length: 1 } s ? s[0] : 0u;
         public uint U16() => Take(2) is { Length: 2 } s ? _le ? BinaryPrimitives.ReadUInt16LittleEndian(s) : BinaryPrimitives.ReadUInt16BigEndian(s) : 0u;
         public uint U32() => Take(4) is { Length: 4 } s ? _le ? BinaryPrimitives.ReadUInt32LittleEndian(s) : BinaryPrimitives.ReadUInt32BigEndian(s) : 0u;
+        public double Double() => Take(8) is { Length: 8 } s ? _le ? BinaryPrimitives.ReadDoubleLittleEndian(s) : BinaryPrimitives.ReadDoubleBigEndian(s) : 0;
         public uint Get(uint type) => type switch { 1 => U8(), 3 => U16(), 4 => U32(), _ => uint.MaxValue };
     }
 
-    private bool _le, _planar, _thumbnail, _tiled, _paletteSet;
+    private readonly bool _getThumbnail = o.GetBool("thumbnail", 0) != 0, _getSub = o.GetBool("subimage", 0) != 0;
+    private readonly uint _getPage = (uint)o.GetInt("page", 0, 0, 65535);
+    private bool _le, _planar, _thumbnail, _tiled, _paletteSet, _isJpeg;
     private int _width, _height, _bpp, _bppCount, _photometric, _compression, _fillOrder, _faxOptions, _predictor;
     private int _strips, _rps, _tileW, _tileH;
     private uint _stripSizesPos, _stripSize, _stripPos, _stripOffset, _offsetType, _sizeType, _lastTag, _subIfd, _page;
@@ -50,19 +53,19 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
     {
         ReadOnlySpan<byte> d = pkt.Data;
         _tags = null;
+        _iccs = null;
+        _dng = _useMatrix = false;
         if (d.Length < 8 || d[0] != d[1] || d[0] != 'I' && d[0] != 'M') throw SharpFFException.InvalidData("Invalid TIFF header");
         _le = d[0] == 'I';
         var gb = new Reader(d, _le) { Pos = 2 };
         if (gb.U16() != 42) throw SharpFFException.InvalidData("Invalid TIFF header");
         uint off = gb.U32(), lastOff = 0;
         CheckIfd(off, d.Length);
-        bool getThumbnail = Options.GetInt("thumbnail", 0) != 0, getSub = Options.GetInt("subimage", 0) != 0;
-        uint getPage = (uint)Options.GetInt("page", 0);
         while (true)
         {
             ReadIfd(ref gb, off);
-            if (getThumbnail && !_thumbnail) { Log.Write(LogLevel.Info, "No embedded thumbnail present"); return false; }
-            bool retrySub = _subIfd != 0 && (getSub || !getThumbnail && _thumbnail), retryPage = getPage != 0 && _page + 1 < getPage;
+            if (_getThumbnail && !_thumbnail) { Log.Write(LogLevel.Info, "No embedded thumbnail present"); return false; }
+            bool retrySub = _subIfd != 0 && (_getSub || !_getThumbnail && _thumbnail), retryPage = _getPage != 0 && _page + 1 < _getPage;
             if (!retrySub && !retryPage) break;
             off = retryPage ? gb.U32() : _subIfd;
             if (off == 0) throw SharpFFException.InvalidData("Requested entry not found");
@@ -72,16 +75,28 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             _subIfd = 0;
         }
 
+        AddGeoTags();
+        if (_dng) PrepareDng();
         if (!_tiled && _stripPos == 0 && _stripOffset == 0) throw SharpFFException.InvalidData("Image data is missing");
         bool strips = _stripPos != 0 || _strips != 0 || _stripOffset != 0 || _rps != 0 || _offsetType != 0 || _sizeType != 0 || _stripSize != 0 || _stripSizesPos != 0;
-        if ((_tiled || _tileCounts != 0 || _tileOffsets != 0 || _tileW != 0 || _tileH != 0) && strips)
+        if ((_tiled || _tileCounts != 0 || _tileOffsets != 0 || _tileW != 0 || _tileH != 0) && strips && !(_tiled && _dng))
             throw SharpFFException.InvalidData("Tiled TIFF is not allowed to strip");
         InitImage(f);
-        if (!strips) throw SharpFFException.NotSupported("tiled TIFF"); // C outputs an unset picture
-        if (_compression is Jpeg or NewJpeg) throw SharpFFException.NotSupported("JPEG in TIFF"); // same here
-        DecodeStrips(d, f);
+        if (_dng && _tiled)
+        {
+            if (strips) PrepareStrips(d);
+            DecodeTiles(d, f);
+        }
+        else
+        {
+            if (!strips) throw SharpFFException.NotSupported("tiled TIFF"); // C outputs an unset picture
+            if (_compression == Jpeg || _compression == NewJpeg && !_dng) throw SharpFFException.NotSupported("JPEG in TIFF"); // same here
+            DecodeStrips(d, f);
+            ScaleWhite(f);
+        }
+        if (_iccs is not null) (f.SideData ??= []).AddRange(_iccs);
         f.Metadata = _tags;
-        Exif.Attach(f, Exif.Parse(d));
+        if (!(_dng && _tiled)) Exif.Attach(f, Exif.Parse(d));
         return true;
     }
 
@@ -94,7 +109,9 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
 
     private void ReadIfd(ref Reader gb, uint off)
     {
-        _thumbnail = _tiled = false;
+        _thumbnail = _tiled = _isJpeg = false;
+        _geo = [];
+        ResetDng();
         (_bpp, _bppCount, _photometric, _compression, _fillOrder, _page, _lastTag) = (1, 1, -1, Raw, 0, 0, 0);
         _stripSizesPos = _stripPos = 0;
         gb.Seek(off);
@@ -162,6 +179,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             case 0x103:
                 _compression = (int)value;
                 _predictor = 0;
+                if (value is Jpeg or NewJpeg) _isJpeg = true;
                 if (value is 3 or 4) _faxOptions = 0;
                 if (value is not (>= 1 and <= 8 or PackBits or Deflate or Lzma)) throw SharpFFException.InvalidData($"Unknown compression method {value}");
                 break;
@@ -191,12 +209,36 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             case 0x14A:
                 if (count == 1) _subIfd = value; else if (count > 1) _subIfd = gb.U32();
                 break;
-            case 0x123 or 0xC618:
-                if (count is < 1 or > 65536) throw SharpFFException.InvalidData("invalid TIFF response curve");
+            case 0x123 or 0xC618: ReadLut(ref gb, type, count); break;
+            case 0xC61A: ReadBlackLevel(ref gb, type, count, value, den); break;
+            case 0xC61D: _whiteLevel = value; break;
+            case 0x828D:
+                if (count != 2 || gb.Get(type) != 2 && gb.Get(type) != 2) throw SharpFFException.InvalidData("CFA Pattern dimensions are not 2x2");
                 break;
-            case 0x828E: throw SharpFFException.NotSupported("Bayer pattern TIFF");
-            case 0xC612 when count == 4: throw SharpFFException.NotSupported("DNG");
-            case 0xC763 or 0xC764 or 0xC772 or 0xC789 or 0xC7A1: throw SharpFFException.NotSupported("CinemaDNG");
+            case 0x828E:
+                (_bayer, _pattern) = (true, 0);
+                for (int i = 0; i < 4; i++) _pattern |= (gb.Get(type) & 255) << 8 * i;
+                break;
+            case 0xC612 when count == 4: _dng = true; break;
+            case 0xC627 when type == 5:
+                for (int i = 0; i < 3; i++) _analogBalance[i] = Unsigned(ref gb);
+                break;
+            case 0xC629 when type == 5: ReadAsShotWhite(ref gb); break;
+            case 0xC621 or 0xC622:
+                ReadMatrix(ref gb, _colorMatrix);
+                _useMatrix = true;
+                break;
+            case 0xC623 or 0xC624: ReadMatrix(ref gb, _calibration); break;
+            case 0xC763 or 0xC764 or 0xC772 or 0xC789 or 0xC7A1: _dng = true; break;
+            case 0x830E: AddTag(ref gb, "ModelPixelScaleTag", type, count); break;
+            case 0x8480: AddTag(ref gb, "ModelTransformationTag", type, count); break;
+            case 0x8482: AddTag(ref gb, "ModelTiepointTag", type, count); break;
+            case 0x87AF: ReadGeoDirectory(ref gb, type, count); break;
+            case 0x87B0 or 0x87B1: ReadGeoValues(ref gb, (int)tag, count); break;
+            case 0x8773:
+                if ((uint)(gb.Data.Length - off) < count) throw SharpFFException.InvalidData("ICC profile outside of the file");
+                (_iccs ??= []).Add(new SideData(15, gb.Data.Slice((int)off, (int)count).ToArray()));
+                break;
             case 0x106:
                 if (value is not (<= 3 or Separated or YCbCr or Cfa or LinearRaw)) throw SharpFFException.InvalidData($"PhotometricInterpretation {value}");
                 _photometric = (int)value;
@@ -216,10 +258,18 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             case 0x125 when _compression == FaxDecoder.G4: _faxOptions = Positive(value); break;
             case 0x129:
                 var again = gb;
-                AddTag(ref gb, tag, type, count);
-                _page = again.U16();
+                if (AddTag(ref gb, "page_number", type, count, " / ")) _page = again.U16();
                 break;
-            case 0x10d or 0x10e or 0x10f or 0x110 or 0x11d or 0x131 or 0x132 or 0x13b or 0x13c or 0x8298: AddTag(ref gb, tag, type, count); break;
+            case 0x10D: AddTag(ref gb, "document_name", type, count); break;
+            case 0x10E: AddTag(ref gb, "description", type, count); break;
+            case 0x10F: AddTag(ref gb, "make", type, count); break;
+            case 0x110: AddTag(ref gb, "model", type, count); break;
+            case 0x11D: AddTag(ref gb, "page_name", type, count); break;
+            case 0x131: AddTag(ref gb, "software", type, count); break;
+            case 0x132: AddTag(ref gb, "date", type, count); break;
+            case 0x13B: AddTag(ref gb, "artist", type, count); break;
+            case 0x13C: AddTag(ref gb, "computer", type, count); break;
+            case 0x8298: AddTag(ref gb, "copyright", type, count); break;
             default:
                 if (Explode && !KnownTags.Contains((ushort)tag)) throw SharpFFException.InvalidData($"Unknown or unsupported tag {tag}/0x{tag:X}");
                 break;
@@ -227,28 +277,34 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
     }
 
     private Dictionary<string, string>? _tags;
+    private List<SideData>? _iccs;
 
-    /// <summary>add_metadata.</summary>
-    private void AddTag(ref Reader gb, uint tag, uint type, uint count)
+    /// <summary>add_metadata; false for an invalid tag, which C ignores after a message.</summary>
+    private bool AddTag(ref Reader gb, string name, uint type, uint count, string? separator = null)
     {
-        if (type is not (2 or 3 or 12) || count > int.MaxValue / 8 || type != 2 && count == 0 || (uint)gb.Left < count * (type == 2 ? 1 : TypeSizes[(int)type])) throw SharpFFException.InvalidData("invalid TIFF text");
-        if (type == 12) return; // no sample stores these as floating point numbers
-        string name = tag switch
+        if (type is not (2 or 3 or 12) || count > int.MaxValue / 8 || type != 2 && count == 0 || (uint)gb.Left < count * (type == 2 ? 1 : TypeSizes[(int)type]))
         {
-            0x10d => "document_name", 0x10e => "description", 0x10f => "make", 0x110 => "model", 0x11d => "page_name", 0x129 => "page_number",
-            0x131 => "software", 0x132 => "date", 0x13b => "artist", 0x13c => "computer", _ => "copyright",
-        };
+            Log.Error($"Invalid metadata tag {name}");
+            return false;
+        }
         var sb = new System.Text.StringBuilder();
         if (type == 2)
         {
-            var s = gb.Data.Slice(gb.Pos, (int)count);
-            int end = s.IndexOf((byte)0);
-            sb.Append(System.Text.Encoding.UTF8.GetString(end < 0 ? s : s[..end]));
+            sb.Append(Text(gb.Data.Slice(gb.Pos, (int)count)));
+            gb.Pos += (int)count;
         }
         else
+        {
+            int columns = type == 12 ? 4 : 8;
             for (uint i = 0; i < count; i++)
-                sb.Append(tag == 0x129 ? i > 0 ? " / " : "" : i % 8 != 0 ? ", " : count > 8 ? "\n" : "").Append(System.Globalization.CultureInfo.InvariantCulture, $"{gb.U16(),5}");
+            {
+                sb.Append(separator is not null ? i > 0 ? separator : "" : i % columns != 0 ? ", " : count > columns ? "\n" : "");
+                if (type == 12) sb.Append(Exif.ShortReal(gb.Double()));
+                else sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"{gb.U16(),5}");
+            }
+        }
         (_tags ??= [])[name] = sb.ToString();
+        return true;
     }
 
     /// <summary>The tags with a case in tiff_decode_tag.</summary>
@@ -293,7 +349,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
         bool gray = false, le = _le;
         PixelFormat Pick(PixelFormat l, PixelFormat b) => le ? l : b;
         int key = (_planar ? 10000 : 0) + _bpp * 10 + _bppCount;
-        Par.PixelFormat = key switch
+        Par.PixelFormat = _bayer ? BayerFormat() : key switch
         {
             11 when !_paletteSet => PixelFormat.Monob,
             11 or 21 or 41 => PixelFormat.Pal8,
@@ -340,11 +396,16 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
 
     private bool IsYuv => _photometric == YCbCr && Par.PixelFormat is PixelFormat.Yuv444p or PixelFormat.Yuv422p or PixelFormat.Yuv411p or PixelFormat.Yuv440p or PixelFormat.Yuv420p or PixelFormat.Yuv410p;
 
-    private void DecodeStrips(ReadOnlySpan<byte> d, Frame f)
+    private void PrepareStrips(ReadOnlySpan<byte> d)
     {
-        uint stripSize = _strips == 1 && _stripSize == 0 ? (uint)d.Length - _stripOffset : _stripSize;
+        if (_strips == 1 && _stripSize == 0) _stripSize = (uint)d.Length - _stripOffset;
         if (_stripSizesPos >= (uint)d.Length || _stripPos >= (uint)d.Length) throw SharpFFException.InvalidData("invalid TIFF strip table");
         if (_rps <= 0 || _rps % _sub[1] != 0) throw SharpFFException.InvalidData($"rps {_rps} invalid");
+    }
+
+    private void DecodeStrips(ReadOnlySpan<byte> d, Frame f)
+    {
+        PrepareStrips(d);
         if (_predictor == 2 && _photometric == YCbCr) throw SharpFFException.NotSupported("predictor == 2 with YUV");
         var sizes = new Reader(d, _le) { Pos = (int)_stripSizesPos };
         var offsets = new Reader(d, _le) { Pos = (int)_stripPos };
@@ -363,7 +424,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             int y = 0;
             for (; y < _height; y += _rps)
             {
-                uint size = _stripSizesPos != 0 ? sizes.Get(_sizeType) : stripSize, off = _stripPos != 0 ? offsets.Get(_offsetType) : _stripOffset;
+                uint size = _stripSizesPos != 0 ? sizes.Get(_sizeType) : _stripSize, off = _stripPos != 0 ? offsets.Get(_offsetType) : _stripOffset;
                 if (off > (uint)d.Length || size > (uint)d.Length - off || size > remaining) throw SharpFFException.InvalidData("Invalid strip size/offset");
                 remaining -= size;
                 if (Unpack(f, target, d.Slice((int)off, (int)size), y, Math.Min(_rps, _height - y), width)) continue;
@@ -420,6 +481,14 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             Reverse(src, inv);
             src = inv;
         }
+        if (_dng && _compression == NewJpeg)
+        {
+            if (_strips > 1 || !_bayer) return false;
+            try { DecodeJpeg(f, src[..(int)Math.Min(_stripSize, (uint)src.Length)], 0, 0, _width, _height); }
+            catch (SharpFFException e) { Log.Error(e.Message); return false; }
+            return true;
+        }
+        if (_dng && _compression is not (Lzw or AdobeDeflate or Deflate or FaxDecoder.Rle or FaxDecoder.G3 or FaxDecoder.G4) && (yuv || gray12)) return false;
         int have;
         ReadOnlySpan<byte> data;
         bool complete;
@@ -435,17 +504,22 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
                     {
                         var r = Buffer(ref _line, width);
                         Reverse(s, r);
-                        if (!yuv && !gray12) { r.CopyTo(Target(f, plane, y + i, width)); continue; } // no palette expansion in C
-                        s = r;
+                        if (yuv || gray12) Emit(f, plane, y + i * step, r);
+                        else r.CopyTo(Target(f, plane, y + i, width)); // neither palette expansion nor unpacking in C
                     }
-                    Emit(f, plane, y + i * step, s);
+                    else if (_bayer && _bpp is 10 or 12 or 14) UnpackBayer(s, f.Row(0, y + i, 2 * _width));
+                    else Emit(f, plane, y + i * step, s);
+                    if (_dng) BlitRaw(Target(f, plane, y + i, _bayer && _bpp > 8 ? 2 * _width : width), y + i, width);
                 }
                 return complete;
             case Lzw:
                 var dst = Buffer(ref _strip, checked(width * rows));
-                have = _lzw.Decode(src, 8, true, dst) / width;
+                int got = _lzw.Decode(src, 8, true, dst), rest = got % width;
+                have = got / width;
                 data = dst;
                 complete = have == rows;
+                // C decodes into the picture, where the start of a line stays
+                if (rest != 0 && !yuv && !gray12) dst.Slice(have * width, rest).CopyTo(Target(f, plane, y + have, width));
                 break;
             case AdobeDeflate or Deflate:
                 dst = Buffer(ref _strip, checked(width * rows));
