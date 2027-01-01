@@ -86,4 +86,34 @@ public class VpxTests
     [InlineData("flash-vp6/clip1024.flv", "298:172 2989:59 4875:20", "-frames:v 20 -f framecrc")]
     [InlineData("vp6/interlaced32x32.avi", "8214:8", "-max_error_rate 1 -f framecrc")]
     public void DamagedVp6(string file, string errors, string args) => Reference.AssertDamagedSame(file, errors, args);
+
+    /// <summary>A lossless picture with an unknown version, whose size still counts.</summary>
+    [Fact]
+    public void DamagedWebp() => Reference.AssertDamagedSame("webp/rgb_lena_lossless.webp", "24:32", "-max_error_rate 1 -f framecrc");
+
+    /// <summary>A canvas with an invalid size: no frame can be decoded, which fails the command.</summary>
+    [Fact]
+    public void WebpInvalidCanvas()
+    {
+        byte[] d = File.ReadAllBytes(Reference.Fate("webp/anim_yuv_rgb.webp"));
+        (d[25], d[28]) = ((byte)(d[25] ^ 224), (byte)(d[28] ^ 160));
+        string tmp = Path.Combine(Path.GetTempPath(), $"sff-canvas-{Environment.ProcessId}.webp");
+        File.WriteAllBytes(tmp, d);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => Reference.Ref(tmp, Hash));
+            Assert.ThrowsAny<Exception>(() => Reference.Net(tmp, Hash));
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    /// <summary>40x1 pixels with predictor mode 20: the first row never uses the coded modes.</summary>
+    [Fact]
+    public void WebpInvalidModeInFirstRow()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"sff-mode-{Environment.ProcessId}.webp");
+        File.WriteAllBytes(tmp, Convert.FromHexString("5249464620000000574542505650384C140000002F27000010815214A0000528002A539E1A15B900"));
+        try { Reference.AssertSame(tmp, Hash); }
+        finally { File.Delete(tmp); }
+    }
 }
