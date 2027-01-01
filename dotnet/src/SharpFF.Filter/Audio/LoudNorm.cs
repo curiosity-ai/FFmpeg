@@ -455,10 +455,11 @@ public sealed class LoudNormFilter : Filter
 
     public override void Dispose()
     {
+        base.Dispose();
         if (_print == 0 || _in is null) return;
         string s = Statistics();
         _print = 0;
-        Console.Error.Write("\n" + s);
+        Info("\n" + s.TrimEnd('\n'));
         if (_statsFile == "-") Console.Out.Write(s);
         else if (_statsFile is not null) File.WriteAllText(_statsFile, s);
     }

@@ -487,10 +487,12 @@ public sealed class CompandFilter : AudioFilter
 
     private static string[] Items(string s) => s.Split([' ', '|'], StringSplitOptions.RemoveEmptyEntries);
 
+    private int Count(string option) => 1 + Options.Str(option).Count(static c => c is ' ' or '|');
+
     private double[] Times(string option, int channels, out int parsed)
     {
         string s = Options.Str(option);
-        int count = Math.Min(1 + s.Count(static c => c is ' ' or '|'), channels);
+        int count = Math.Min(Count(option), channels);
         var items = Items(s);
         if (items.Length < count) throw SharpFFException.InvalidArgument($"compand: invalid {option}");
         var r = new double[channels];
@@ -513,6 +515,7 @@ public sealed class CompandFilter : AudioFilter
         _attack = Times("attacks", ch, out int na);
         _decay = Times("decays", ch, out int nd);
         if (na != nd) throw SharpFFException.InvalidArgument($"Number of attacks {na} differs from number of decays {nd}.");
+        if (Count("attacks") > ch || Count("decays") > ch) Warn("Number of attacks/decays bigger than number of channels. Ignoring rest of entries.");
         for (int i = nd; i < ch; i++) (_attack[i], _decay[i]) = nd > 0 ? (_attack[nd - 1], _decay[nd - 1]) : default;
         _curve = new(Options.Str("points"), [' ', '|'], curve, radius, Options.D("gain"));
         _volume = new double[ch];

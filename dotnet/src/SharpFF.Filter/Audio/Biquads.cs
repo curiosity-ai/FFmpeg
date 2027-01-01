@@ -111,6 +111,7 @@ public sealed class BiquadFilter : Filter
         bool valid = !(w0 > Math.PI || w0 <= 0) || _type == BiquadType.Biquad;
         _bypass = (!valid && (reset || _section is null) || _width <= 0) && _type != BiquadType.Biquad;
         _section?.SetMix(_mix);
+        if (_bypass) Log.Warn($"[{Instance} @ 0x0] Invalid frequency and/or width!");
         if (_bypass || !valid) return;
         double alpha = _widthType switch
         {

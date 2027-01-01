@@ -64,6 +64,9 @@ public sealed class AEchoFilter : Filter
             _max = Math.Max(_max, _samples[i]);
         }
         if (_max <= 0) throw SharpFFException.InvalidArgument("Nothing to echo - missing delay samples.");
+        float volume = 1;
+        foreach (float d in _decay) volume += d;
+        if (volume * (float)_inGain * (float)_outGain > 1) Log.Warn($"[{Instance} @ 0x0] out_gain {CFormat.F(_outGain)} can cause saturation of output");
         bool dbl = o.SampleFormat == SampleFormat.DblP;
         _history = new float[o.Layout.Channels][];
         _historyDbl = new double[o.Layout.Channels][];

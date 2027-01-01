@@ -81,6 +81,8 @@ public abstract class AudioFilter : Filter
         OutputTypes = [MediaType.Audio];
     }
 
+    protected void Warn(string s) => Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] {s}");
+
     protected int Channels => Outputs.Length > 0 && Outputs[0]!.Type == MediaType.Audio ? Outputs[0]!.Layout.Channels : In.Layout.Channels;
 
     /// <summary>A frame with the properties of <paramref name="f"/> whose samples may be overwritten: f itself if possible, else f is recycled.</summary>

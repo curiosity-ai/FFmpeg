@@ -226,6 +226,7 @@ public sealed class AMergeFilter : ActivateAudioFilter
             case 0:
                 if (System.Numerics.BitOperations.PopCount(mask) != n)
                 {
+                    Log.Warn($"[{Instance} @ 0x0] Input channel layouts overlap: output layout will be determined by the number of distinct input channels");
                     o = ChannelLayout.Default(n);
                     if (o.Order == ChannelOrder.Unspecified) o = ChannelLayout.FromMask(ulong.MaxValue >> 64 - n);
                     break;
@@ -388,6 +389,7 @@ public sealed class JoinFilter : ActivateAudioFilter
             if (e.Input < 0) throw SharpFFException.InvalidArgument($"Could not find input channel for output channel '{ChannelLayout.ChannelName(e.Out)}'.");
             if (e.In >= 0) e.Index = Inputs[e.Input]!.Layout.IndexOf(e.In);
         }
+        for (int i = 0; i < unused.Length; i++) if (unused[i].Count == Inputs[i]!.Layout.Channels) Log.Warn($"[{Instance} @ 0x0] No channels are used from input stream {i}.");
     }
 
     protected override bool Activate()
@@ -543,6 +545,7 @@ public sealed class SetRateFilter : AudioFilter
     {
         _rescale = !(In.TimeBase.Num == 1 && In.TimeBase.Den == In.SampleRate);
         o.TimeBase = _rescale ? In.TimeBase : new(1, o.SampleRate);
+        if (_rescale && In.TimeBase.ToDouble() > 1.0 / Math.Max(In.SampleRate, o.SampleRate)) Warn("Time base is inaccurate");
     }
 
     protected override void OnFrame(int pad, Frame f)
