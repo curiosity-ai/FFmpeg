@@ -46,6 +46,8 @@ public sealed class H264Parser : Parser
         if (_recoveryFrame == frame && refIdc != 0) (_recovered, _recoveryFrame) = (1, -1);
     }
 
+    internal void SetOptions(CodecOptions options) => (_ps.IgnoreCrop, _ps.Strict) = (options.IgnoreCrop, options.Strict >= 1);
+
     public H264Parser() => Par = new() { CodecType = MediaType.Video };
 
     public override void Configure(CodecParameters par)
@@ -133,7 +135,7 @@ public sealed class H264Parser : Parser
             else
             {
                 _history[_historyCount++] = buf[i];
-                var gb = new H264Bits(_history, 0, 8 * _historyCount);
+                var gb = new H264Bits(_history, 0, 8 * _historyCount, false);
                 uint last = _lastMb, mb = gb.UeLong();
                 if (gb.Left <= 0 && _historyCount <= 5) continue;
                 _lastMb = mb;
@@ -197,8 +199,8 @@ public sealed class H264Parser : Parser
             _rbsp.AsSpan(unescaped, 64).Clear();
             if (consumed == length && length < nextAvc - pos) pos = _isAvc ? nextAvc : pos + consumed - 3;
             else pos += consumed;
-            var gb = new H264Bits(_rbsp, 1, unescaped * 8 - 8);
             int refIdc = _rbsp[0] >> 5 & 3, type = _rbsp[0] & 31;
+            var gb = new H264Bits(_rbsp, 1, unescaped * 8 - 8, type is not (NalType.Sps or NalType.Pps or NalType.Sei));
 
             if (firstField)
             {
@@ -221,12 +223,8 @@ public sealed class H264Parser : Parser
                     _ps.DecodeSps(ref gb, false);
                     break;
                 case NalType.Pps:
-                    var pkt = gb;
-                    // nal.size_bits excludes the trailing bits
-                    int n = unescaped;
-                    while (n > 1 && _rbsp[n - 1] == 0) n--;
-                    if (n > 1) pkt.End -= (unescaped - n) * 8 + System.Numerics.BitOperations.TrailingZeroCount(_rbsp[n - 1]) + 1;
-                    _ps.DecodePps(ref pkt);
+                    // size_bits is 0 in the C parser, which so never reads the extension
+                    _ps.DecodePps(ref gb, false);
                     break;
                 case NalType.Sei:
                     _sei.Decode(ref gb, _ps);
@@ -278,7 +276,7 @@ public sealed class H264Parser : Parser
     {
         gb.UeLong();
         int sliceType = gb.Ue31();
-        PictureType = (uint)sliceType > 9 ? PictureType.None : (sliceType % 5) switch
+        PictureType = (sliceType % 5) switch
         {
             0 => PictureType.P,
             1 => PictureType.B,
