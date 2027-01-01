@@ -427,6 +427,8 @@ internal sealed class CEncoder : Encoder
         static long Bits(string v) => v.EndsWith('k') ? (long)(double.Parse(v[..^1]) * 1000) : v.EndsWith('M') ? (long)(double.Parse(v[..^1]) * 1000000) : (long)double.Parse(v);
     }
 
+    internal override void SetSampleAspectRatio(Rational sar) => _c.sample_aspect_ratio = Par.SampleAspectRatio = sar;
+
     protected override void Encode(Frame f)
     {
         using var heap = _heap.Enter();
