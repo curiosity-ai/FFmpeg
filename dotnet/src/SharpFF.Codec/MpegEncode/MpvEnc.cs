@@ -425,7 +425,9 @@ internal abstract partial class MpvEnc : Encoder
             }
         }
         for (int i = 0; i < _recon.Length; i++) _recon[i] = NewPicture(true);
-        int n = Math.Clamp(!CanSlice ? 1 : Opt.Slices != 0 ? Opt.Slices : Math.Max(Opt.Threads, 1), 1, Math.Min(32, s.MbHeight));
+        // the MJPEG encoder uses its threads for whole frames unless told otherwise
+        int threads = Id == CodecId.Mjpeg && Opt.FrameThreads ? 1 : Math.Max(Opt.Threads, 1);
+        int n = Math.Clamp(!CanSlice ? 1 : Opt.Slices != 0 ? Opt.Slices : threads, 1, Math.Min(32, s.MbHeight));
         if (n > 1)
         {
             RtpMode = true;
