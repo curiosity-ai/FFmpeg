@@ -242,7 +242,7 @@ internal sealed partial class MatroskaDemuxer
         SetCoded(st, PacketSideDataType.Displaymatrix, d);
     }
 
-    private static void ParseBlockAdditionMappings(MediaStream st, MkvTrack t)
+    private void ParseBlockAdditionMappings(MediaStream st, MkvTrack t)
     {
         int t35 = 0;
         foreach (var m in t.Mappings)
@@ -250,12 +250,19 @@ internal sealed partial class MatroskaDemuxer
         foreach (var m in t.Mappings)
             switch (m.Type)
             {
+                case 0 or 1:
+                    if (_strict && m.Value != 1) throw SharpFFException.InvalidData("Invalid Block Addition Value");
+                    break;
+                case 4: break;
                 case 0x64766343 or 0x64767643: // dvcC, dvvC
                     SetCoded(st, PacketSideDataType.DoviConf, MovDemuxer.DoviConfig(m.ExtraData.AsSpan(0, Math.Min(m.ExtraData?.Length ?? 0, 24))));
                     break;
                 case 0x68766345: // hvcE
                     if (m.ExtraData is not { Length: >= 23 }) throw SharpFFException.InvalidData("Invalid hvcE size");
                     SetCoded(st, PacketSideDataType.HevcConf, m.ExtraData);
+                    break;
+                default:
+                    if (_strict && m.Value < 2) throw SharpFFException.InvalidData("Invalid Block Addition value");
                     break;
             }
     }
@@ -328,7 +335,7 @@ internal sealed partial class MatroskaDemuxer
                 t.Private.CopyTo(extra.AsSpan(12));
                 break;
             case CodecId.Tta:
-                if (a.Channels > ushort.MaxValue || a.BitDepth > ushort.MaxValue) return false;
+                if (a.Channels > ushort.MaxValue || a.BitDepth > ushort.MaxValue) return Explode ? throw SharpFFException.InvalidData("Too large audio channel number or bitdepth") : false;
                 if (!(a.OutSampleRate is >= 0 and <= int.MaxValue)) throw SharpFFException.InvalidData("invalid TTA sample rate");
                 extra = new byte[22];
                 "TTA1"u8.CopyTo(extra);
@@ -596,7 +603,7 @@ internal sealed partial class MatroskaDemuxer
             if (d is <= ulong.MaxValue and >= 0) t.DefaultDuration = (ulong)d;
         }
         ulong none = v.PixelWidth != 0 || v.PixelHeight != 0 ? 0u : 1;
-        if (v.CropL >= int.MaxValue - v.CropR || v.CropT >= int.MaxValue - v.CropB || v.CropL + v.CropR >= v.PixelWidth + none || v.CropT + v.CropB >= v.PixelHeight + none)
+        if (_strict && (v.PixelWidth == 0 || v.PixelHeight == 0) || v.CropL >= int.MaxValue - v.CropR || v.CropT >= int.MaxValue - v.CropB || v.CropL + v.CropR >= v.PixelWidth + none || v.CropT + v.CropB >= v.PixelHeight + none)
             throw SharpFFException.InvalidData($"Invalid coded dimensions {v.PixelWidth}x{v.PixelHeight} [{v.CropL}, {v.CropR}, {v.CropT}, {v.CropB}].");
         v.CroppedWidth = v.PixelWidth - v.CropL - v.CropR;
         v.CroppedHeight = v.PixelHeight - v.CropT - v.CropB;

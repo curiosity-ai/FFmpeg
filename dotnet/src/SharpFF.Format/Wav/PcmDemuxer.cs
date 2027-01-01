@@ -62,7 +62,7 @@ public sealed class RawPcmDemuxer(CodecId id, int defaultRate = 44100) : PcmDemu
         var par = NewStream().Par;
         par.CodecType = MediaType.Audio;
         par.CodecId = id;
-        par.SampleRate = Options.GetInt("sample_rate", defaultRate);
+        par.SampleRate = Options.GetInt("sample_rate", defaultRate, 0, int.MaxValue);
         par.ChannelLayout = ChannelLayout.Mono;
         if (Options.TryGetValue("ch_layout", out var s) || Options.TryGetValue("channel_layout", out s))
         {
@@ -97,14 +97,14 @@ public sealed class RawG72xDemuxer(CodecId id) : Demuxer
             st.SetTimeBase(1, 16000);
             return;
         }
-        int size = Options.GetInt("code_size", 4);
+        int size = Options.GetInt("code_size", 4, 2, 5);
         if (size is < 2 or > 5) throw SharpFFException.InvalidArgument("code_size must be 2 to 5");
-        (par.SampleRate, par.BitsPerCodedSample, par.BitRate, par.ChannelLayout) = (Options.GetInt("sample_rate", 8000), size, size * 8000, ChannelLayout.Unspecified(1));
+        (par.SampleRate, par.BitsPerCodedSample, par.BitRate, par.ChannelLayout) = (Options.GetInt("sample_rate", 8000, 0, int.MaxValue), size, size * 8000, ChannelLayout.Unspecified(1));
     }
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, IsG722 ? 1024 : 1020)) return false;
+        if (!IO.ReadPacket(pkt, IsG722 ? Options.GetInt("raw_packet_size", 1024, 1, int.MaxValue) : 1020)) return false;
         if (IsG722) pkt.Flags &= ~PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
         return true;

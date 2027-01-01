@@ -163,7 +163,7 @@ public sealed partial class MxfDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        _eia608 = Options.GetInt("eia608_extract", 0) != 0;
+        _eia608 = Options.GetBool("eia608_extract", 0) != 0;
         if (Options.TryGetValue("cryptokey", out var hex) && hex.Length == 32 && hex.All(char.IsAsciiHexDigit))
         {
             _aes = Aes.Create();

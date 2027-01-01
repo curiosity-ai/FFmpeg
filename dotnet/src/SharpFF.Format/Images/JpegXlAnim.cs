@@ -71,14 +71,16 @@ internal sealed class JpegXlAnimDemuxer : Demuxer
         {
             Span<byte> box = stackalloc byte[12];
             start.CopyTo(box);
-            if (IO.ReadExact(box[2..]) != 10 || !IsContainer(box)) throw SharpFFException.InvalidData("not a JPEG XL file");
+            bool cut = IO.ReadExact(box[2..]) != 10;
+            if (!IsContainer(box)) throw SharpFFException.InvalidData("not a JPEG XL file");
+            if (cut) throw new SharpFFException(ErrorCode.EndOfFile, "no JPEG XL header");
             _initial = [0, 0, 0, 12, (byte)'J', (byte)'X', (byte)'L', (byte)' ', 0x0D, 0x0A, 0x87, 0x0A];
             _initialSize = 12;
             var buf = new byte[4096];
             while (true)
             {
                 int n = IO.ReadExact(buf);
-                if (n == 0) throw SharpFFException.InvalidData("no JPEG XL header");
+                if (n == 0) throw new SharpFFException(ErrorCode.EndOfFile, "no JPEG XL header");
                 if (_initial.Length < _initialSize + n) Array.Resize(ref _initial, 2 * _initialSize + n);
                 buf.AsSpan(0, n).CopyTo(_initial.AsSpan(_initialSize));
                 _initialSize += n;
@@ -110,7 +112,11 @@ internal sealed class JpegXlAnimDemuxer : Demuxer
         _initial.AsSpan(0, have).CopyTo(d);
         _initial = null;
         int n = IO.ReadExact(d[have..]);
-        if (have + n == 0) return false;
+        if (n == 0 && IO.Eof)
+        {
+            pkt.Unref(); // C loses a file that is no longer than what the header took
+            return false;
+        }
         pkt.Shrink(have + n);
         (pkt.Position, pkt.StreamIndex) = (pos - have, 0);
         return true;

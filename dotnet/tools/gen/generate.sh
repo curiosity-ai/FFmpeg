@@ -41,3 +41,4 @@ python3 -I "$here/tiff_geo_tables.py" "$root" > "$dn/src/SharpFF.Codec/Images/Ti
 python3 -I "$here/hdcd_tables.py" "$root" > "$dn/src/SharpFF.Filter/Audio/HdcdTables.g.cs"
 python3 -I "$here/wavelet_tables.py" "$root" > "$dn/src/SharpFF.Filter/Audio/WaveletTables.g.cs"
 python3 -I "$here/spectrum_colors.py" "$root" > "$dn/src/SharpFF.Filter/Show/SpectrumColors.g.cs"
+python3 -I "$here/option_limits.py" "$ref/ffmpeg" "$dn/src/SharpFF.Format/Core/OptionLimits.g.cs"

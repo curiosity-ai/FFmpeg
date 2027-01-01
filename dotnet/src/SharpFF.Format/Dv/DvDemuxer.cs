@@ -72,7 +72,7 @@ internal sealed class DvDemuxer : Demuxer
                 if (state is 0x003f0700 or 0xff3f0700) markerPos = IO.Position;
                 if (state == 0xff3f0701 && IO.Position - markerPos == 80)
                 {
-                    IO.Skip(-163);
+                    if (IO.Position >= 163) IO.Skip(-163); // C ignores that this can fail
                     state = IO.ReadU32BE();
                     break;
                 }

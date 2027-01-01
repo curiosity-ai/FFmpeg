@@ -139,7 +139,7 @@ internal sealed class RawDataDemuxer(MediaType type, CodecId id) : Demuxer
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024))) return false;
+        if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024, 1, int.MaxValue))) return false;
         pkt.Flags &= ~PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
         return true;
@@ -156,7 +156,7 @@ internal sealed class DfpwmDemuxer : PcmDemuxerBase
     public override void ReadHeader()
     {
         var par = NewStream().Par;
-        (par.CodecType, par.CodecId, par.SampleRate, par.ChannelLayout) = (MediaType.Audio, CodecId.Dfpwm, Options.GetInt("sample_rate", 48000), ChannelLayout.Mono);
+        (par.CodecType, par.CodecId, par.SampleRate, par.ChannelLayout) = (MediaType.Audio, CodecId.Dfpwm, Options.GetInt("sample_rate", 48000, 0, int.MaxValue), ChannelLayout.Mono);
         if (Options.TryGetValue("ch_layout", out var s) && !ChannelLayout.TryParse(s, out par.ChannelLayout)) throw SharpFFException.InvalidArgument($"invalid channel layout '{s}'");
         if (par.SampleRate <= 0) throw SharpFFException.InvalidArgument("invalid sample rate");
         (par.BitsPerCodedSample, par.BlockAlign) = (1, 1);

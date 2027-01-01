@@ -119,8 +119,8 @@ internal abstract partial class MpvDecoder
     {
         (Width, Height, MbWidth, MbHeight, MbStride, HEdgePos, VEdgePos, LineSize, UvLineSize)
             = (s.Width, s.Height, s.MbWidth, s.MbHeight, s.MbStride, s.HEdgePos, s.VEdgePos, s.LineSize, s.UvLineSize);
-        (PictType, NoRounding, QuarterSample, WorkaroundBugs, Mpeg2UnquantIntra, UnquantInter, XvidTransform)
-            = (s.PictType, s.NoRounding, s.QuarterSample, s.WorkaroundBugs, s.Mpeg2UnquantIntra, s.UnquantInter, s.XvidTransform);
+        (PictType, NoRounding, QuarterSample, WorkaroundBugs, Mpeg2UnquantIntra, UnquantInter, Idct)
+            = (s.PictType, s.NoRounding, s.QuarterSample, s.WorkaroundBugs, s.Mpeg2UnquantIntra, s.UnquantInter, s.Idct);
         s.IntraMatrix.CopyTo(IntraMatrix, 0);
         s.InterMatrix.CopyTo(InterMatrix, 0);
         s.IntraRasterEnd.CopyTo(IntraRasterEnd, 0);

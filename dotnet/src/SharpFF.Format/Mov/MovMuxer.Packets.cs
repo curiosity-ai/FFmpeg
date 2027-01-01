@@ -381,7 +381,7 @@ internal sealed partial class MovMuxer
         if (id == CodecId.Vorbis && (t.SampleCount == 0 || previousStsd != t.StsdIndex)) t.Vorbis = VorbisPacketParser.Create(t.Vos);
         if (id == CodecId.Aac && IsAdts(pkt.Data))
         {
-            if (t.Frames == 0) throw SharpFFException.InvalidData("Malformed AAC bitstream detected: use the audio bitstream filter 'aac_adtstoasc' to fix it ('-bsf:a aac_adtstoasc' option with ffmpeg)");
+            if (t.Frames == 0) throw new SharpFFException(ErrorCode.Failed, "Malformed AAC bitstream detected: use the audio bitstream filter 'aac_adtstoasc' to fix it ('-bsf:a aac_adtstoasc' option with ffmpeg)");
             Log.Warn("aac bitstream error");
         }
 

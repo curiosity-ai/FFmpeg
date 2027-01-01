@@ -190,7 +190,7 @@ internal sealed partial class MpvContext
         {
             if (ildct)
             {
-                int cmp = M.Opt.IldctCmp;
+                int cmp = M.Opt.IldctCmp & 0xFF;
                 InterlacedDct = false;
                 int prog = CompareIntra(cmp, src, py, wrapY, 8) + CompareIntra(cmp, src, py + wrapY * 8, wrapY, 8) - 400;
                 if (prog > 0 && prog > CompareIntra(cmp, src, py, wrapY * 2, 8) + CompareIntra(cmp, src, py + wrapY, wrapY * 2, 8))
@@ -221,10 +221,10 @@ internal sealed partial class MpvContext
             int d0 = Dest0, d1 = Dest1, d2 = Dest2;
             if (ildct)
             {
-                int cmp = M.Opt.IldctCmp;
+                int cmp = M.Opt.IldctCmp & 0xFF;
                 InterlacedDct = false;
                 int prog = Compare(cmp, 0, d, d0, src, py, wrapY, 8) + Compare(cmp, 0, d, d0 + wrapY * 8, src, py + wrapY * 8, wrapY, 8) - 400;
-                if (cmp == Cmp.Vsse) prog -= 400;
+                if (M.Opt.IldctCmp == Cmp.Vsse) prog -= 400;
                 if (prog > 0 && prog > Compare(cmp, 0, d, d0, src, py, wrapY * 2, 8) + Compare(cmp, 0, d, d0 + wrapY, src, py + wrapY, wrapY * 2, 8))
                 {
                     InterlacedDct = true;
@@ -598,6 +598,8 @@ internal sealed partial class MpvContext
     {
         int xy = Xy();
         MvType = Mv16x16;
+        // no candidate, which happens with intra_penalty: undefined in C (av_unreachable); keep the mode of the macroblock before
+        if (type == 0) return (0, 0);
         MbIntra = false;
         switch (type)
         {
@@ -858,6 +860,7 @@ internal sealed partial class MpvContext
         if (M.Opt.ErrorRate != 0 && ResyncMbX + ResyncMbY > 0)
         {
             int r = Pb.Bytes + PictureNumber + 16 + MbX + MbY, d = 100 / M.Opt.ErrorRate;
+            if (d == 0) throw SharpFFException.InvalidArgument("error_rate above 100"); // C divides by zero
             if (r % d == 0)
             {
                 size = 0;
@@ -930,7 +933,7 @@ internal sealed partial class MpvContext
                 else
                 {
                     var (mx, my) = SetupType(type);
-                    if (MbIntra) MbIntraTable[xy] = 1;
+                    if (MbIntra && type != 0) MbIntraTable[xy] = 1;
                     EncodeMb(mx, my);
                     LastMvDir = MvDir;
                     if (M.Format == OutFormat.H263 && PictType != PictureType.B) H263UpdateMb();

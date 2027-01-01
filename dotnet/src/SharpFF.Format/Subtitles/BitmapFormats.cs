@@ -40,7 +40,8 @@ internal sealed class SupDemuxer : Demuxer
         if (IO.ReadU16BE() != Magic) return IO.Eof ? false : throw SharpFFException.InvalidData("sup: segment without the PG signature");
         uint pts = IO.ReadU32BE(), dts = IO.ReadU32BE();
         var h = IO.Peek(3);
-        if (!IO.ReadPacket(pkt, h.Length < 3 ? 3 : 3 + BinaryPrimitives.ReadUInt16BigEndian(h[1..]))) return false;
+        int size = h.Length < 3 ? 3 : 3 + BinaryPrimitives.ReadUInt16BigEndian(h[1..]);
+        if (size > 3 && IO.Remaining(4) <= 3 || !IO.ReadPacket(pkt, size)) return false;
         (pkt.StreamIndex, pkt.Position, pkt.Pts) = (0, pos, pts);
         pkt.Dts = dts != 0 ? dts : FFConst.NoPts; // many files have a DTS of 0 in all packets
         pkt.Flags |= PacketFlags.Key;

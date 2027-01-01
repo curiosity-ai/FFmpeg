@@ -138,7 +138,7 @@ internal sealed class MpegPsDemuxer : Demuxer
     {
         long start = IO.Position;
         int len = IO.ReadU16BE();
-        if (_sofdec > 0)
+        if (_sofdec != 0) // the first packet decides
         {
             if (_dvd)
             {
@@ -171,8 +171,8 @@ internal sealed class MpegPsDemuxer : Demuxer
         return false;
     }
 
-    /// <summary>mpegps_read_pes_header: returns the payload size, -1 at the end of the file.</summary>
-    internal int ReadPesHeader(out long position, out int startCode, out long pts, out long dts)
+    /// <summary>mpegps_read_pes_header: returns the payload size, -1 at the end of the file, or also where no start code is near unless <paramref name="patient"/>.</summary>
+    internal int ReadPesHeader(out long position, out int startCode, out long pts, out long dts, bool patient = true)
     {
         long lastSync = IO.Position;
         position = 0;
@@ -186,7 +186,7 @@ internal sealed class MpegPsDemuxer : Demuxer
             lastSync = IO.Position;
             if (startCode < 0)
             {
-                if (IO.Eof) return -1;
+                if (IO.Eof || !patient) return -1;
                 continue;
             }
             if (startCode is PackStart or SystemHeader) continue;
@@ -369,6 +369,7 @@ internal sealed class MpegPsDemuxer : Demuxer
                     case >= 0x1e0 and <= 0x1ef:
                         type = MediaType.Video;
                         var b = IO.Peek(8);
+                        if (b.Length < 8) throw SharpFFException.InvalidData("truncated video packet");
                         if (b is [0, 0, 1, 0xb0, _, _, _, _] && (b[6] != 0 || b[7] != 1)) id = CodecId.Cavs;
                         else probe = 1;
                         break;
@@ -390,7 +391,7 @@ internal sealed class MpegPsDemuxer : Demuxer
                 }
                 break;
         }
-        var st = NewStream();
+        if (TryNewStream() is not { } st) return null;
         st.Id = code;
         (st.Par.CodecType, st.Par.CodecId) = (type, id);
         if (id is CodecId.Pcm_alaw or CodecId.Pcm_mulaw)
@@ -409,7 +410,7 @@ internal sealed class MpegPsDemuxer : Demuxer
         IO.Seek(pos);
         while (true)
         {
-            int len = ReadPesHeader(out long p, out int code, out _, out long dts);
+            int len = ReadPesHeader(out long p, out int code, out _, out long dts, false);
             if (len < 0) return FFConst.NoPts;
             if (code == Streams[streamIndex].Id && dts != FFConst.NoPts)
             {

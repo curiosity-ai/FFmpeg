@@ -314,7 +314,8 @@ public sealed class WtvDemuxer : Demuxer
             int len = (int)pb.ReadU32LE();
             if (len is < 32 or > int.MaxValue - 7)
             {
-                if (pb.Eof || !Recover(pb.Position - 20)) return false;
+                if (pb.Eof) return false;
+                if (!Recover(pb.Position - 20)) return Invalid();
                 continue;
             }
             int sid = (int)pb.ReadU32LE() & 0x7FFF, consumed = 32;
@@ -328,7 +329,7 @@ public sealed class WtvDemuxer : Demuxer
                 pb.Skip(12);
                 var format = pb.ReadGuid();
                 int size = (int)pb.ReadU32LE();
-                if (size < 0 || size > int.MaxValue - skip - 64 - consumed) return false;
+                if (size < 0 || size > int.MaxValue - skip - 64 - consumed) return Invalid();
                 ParseMediaType(st, sid, media, subtype, format, size);
                 consumed += skip + 64 + size;
             }
@@ -340,7 +341,7 @@ public sealed class WtvDemuxer : Demuxer
                 consumed += skip;
                 int n = Math.Min(len - consumed, buf.Length);
                 buf.Clear();
-                if (n < 0 || pb.ReadExact(buf[..n]) != n) return false;
+                if (n < 0 || pb.ReadExact(buf[..n]) != n) return Invalid();
                 consumed += n;
                 (_descriptors ??= new()).ParseSingleDescriptor(st, buf[..n]);
             }
@@ -361,7 +362,7 @@ public sealed class WtvDemuxer : Demuxer
             else if (g == s_evLanguage)
             {
                 pb.Skip(12);
-                if (pb.ReadExact(buf[..3]) != 3) return false;
+                if (pb.ReadExact(buf[..3]) != 3) return Invalid();
                 if (buf[0] != 0)
                 {
                     string language = RiffReader.CString(buf[..3]);
@@ -399,6 +400,14 @@ public sealed class WtvDemuxer : Demuxer
         return false;
     }
 
+    private bool _invalid;
+    /// <summary>The chunks end because of damaged data, not because of the end of the file.</summary>
+    private bool Invalid()
+    {
+        _invalid = true;
+        return false;
+    }
+
     public override void ReadHeader()
     {
         IO.Skip(0x30);
@@ -409,7 +418,7 @@ public sealed class WtvDemuxer : Demuxer
         var root = new byte[rootSize];
         root = root[..IO.ReadExact(root)];
         _pb = OpenFile(root, "timeline") ?? throw SharpFFException.InvalidData("timeline data missing");
-        if (!ParseChunks(null, out _, out _)) throw SharpFFException.InvalidData("no data in the timeline");
+        if (!ParseChunks(null, out _, out _)) throw new SharpFFException(_invalid ? ErrorCode.InvalidData : ErrorCode.EndOfFile, "no data in the timeline");
         _pb.Skip(-32);
         if (OpenFile(root, "table.0.entries.legacy_attrib") is { } attributes) ReadLegacyAttributes(attributes);
         if (Streams.Count == 0 || OpenFile(root, "table.0.entries.time") is not { } times) return;

@@ -57,7 +57,7 @@ internal sealed class DashMuxer : Muxer
     private Output[] _out = [];
     private int _window, _extraWindow, _segmentType, _masterRate, _profile, _toFlush, _flushed, _latencyRef = -1, _writePrft;
     private long _segDuration, _fragDuration, _lastDuration, _totalDuration, _startSeconds, _maxGop, _maxSegment, _targetLatency, _updatePeriod, _availabilityMs, _presentationDelay;
-    private bool _removeAtExit, _template, _timeline, _singleFile, _hasVideo, _hls, _masterCreated, _streaming, _indexCorrection, _globalSidx, _lhls, _ldash;
+    private bool _removeAtExit, _template, _timeline, _singleFile, _hasVideo, _hls, _masterCreated, _streaming, _indexCorrection, _globalSidx, _lhls, _ldash, _ignoreIo;
     private string _availabilityStart = "", _dir = "", _hlsMaster = "master.m3u8";
     private string? _utcUrl;
     private FragType _frag;
@@ -129,18 +129,20 @@ internal sealed class DashMuxer : Muxer
     {
         var o = Options;
         (_segmentType, _window, _extraWindow) = (o.Enum("dash_segment_type", 0, ("auto", 0), ("mp4", 1), ("webm", 2)), o.Int("window_size", 0, 0), o.Int("extra_window_size", 5, 0));
-        (_segDuration, _fragDuration) = (o.Duration("seg_duration", 5000000), o.Duration("frag_duration", 0));
+        (_segDuration, _fragDuration) = (o.Duration("seg_duration", 5000000, 0, int.MaxValue), o.Duration("frag_duration", 0, 0, int.MaxValue));
         _frag = (FragType)o.Enum("frag_type", 0, ("none", 0), ("every_frame", 1), ("duration", 2), ("pframes", 3));
         (_globalSidx, _hlsMaster, _hls, _indexCorrection) = (o.Bool("global_sidx"), o.GetValueOrDefault("hls_master_name", _hlsMaster), o.Bool("hls_playlist"), o.Bool("index_correction"));
         (_ldash, _lhls, _masterRate) = (o.Bool("ldash"), o.Bool("lhls"), o.Int("master_m3u8_publish_rate", 0, 0));
         (_minRate, _maxRate) = (Rate("min_playback_rate"), Rate("max_playback_rate"));
         _profile = o.Flags("mpd_profile", 1, ("dash", 1), ("dvb_dash", 2));
         (_removeAtExit, _singleFile, _streaming) = (o.Bool("remove_at_exit"), o.Bool("single_file") || o.Text("single_file_name") is not null, o.Bool("streaming"));
-        (_availabilityMs, _presentationDelay, _targetLatency) = (o.Long("availability_start_time_ms", 0, 0), o.Duration("suggested_presentation_delay", 0), o.Duration("target_latency", 0));
+        (_availabilityMs, _presentationDelay, _targetLatency) = (o.Long("availability_start_time_ms", 0, 0, long.MaxValue / 1000),
+            o.Duration("suggested_presentation_delay", 0, 0, int.MaxValue * 1000000L + 999999), o.Duration("target_latency", 0, 0, int.MaxValue));
         (_updatePeriod, _template, _timeline, _utcUrl) = (o.Long("update_period", 0, 0), o.Bool("use_template", true) && !_singleFile, o.Bool("use_timeline", true), o.Text("utc_timing_url"));
-        _writePrft = o.Bool("write_prft", false) ? 1 : o.ContainsKey("write_prft") && o["write_prft"] != "-1" ? 0 : -1;
+        _writePrft = o.Bool("write_prft", false, true) ? 1 : o.ContainsKey("write_prft") && o["write_prft"] is not ("-1" or "auto") ? 0 : -1;
+        _ignoreIo = o.Bool("ignore_io_errors");
         if (_profile == 0) throw Invalid("At least one profile must be enabled.");
-        if (_lhls && FormatUtil.Strictness(o) > -2) throw Invalid("LHLS is experimental, Please set -strict experimental in order to enable it.");
+        if (_lhls && FormatUtil.Strictness(o) > -2) throw new SharpFFException(ErrorCode.Experimental, "LHLS is experimental, Please set -strict experimental in order to enable it.");
         _streaming |= _lhls || _ldash;
         _hls |= _lhls;
         if (!_streaming) _targetLatency = 0;
@@ -423,10 +425,12 @@ internal sealed class DashMuxer : Muxer
         o.Segments.RemoveRange(0, n);
     }
 
+    private static bool IsIo(Exception e) => e is IOException or UnauthorizedAccessException;
+
     private static void Delete(string path)
     {
         try { File.Delete(path); }
-        catch (IOException e) { Log.Error($"failed to delete {path}: {e.Message}"); }
+        catch (Exception e) when (IsIo(e)) { Log.Error($"failed to delete {path}: {e.Message}"); }
     }
 
     private int IndexLength(Output o)
@@ -610,8 +614,15 @@ internal sealed class DashMuxer : Muxer
         o.FileName = FillTemplate(o.MediaName, i, o.Index, o.BitRate, o.StartPts);
         o.FullPath = _dir + o.FileName;
         if (o.FullPath.StartsWith("file:")) o.FullPath = o.FullPath[5..];
-        o.Out = Open(o.FullPath + ".tmp");
-        if (_streaming) WriteManifest(false);
+        try { o.Out = Open(o.FullPath + ".tmp"); }
+        catch (Exception e) when (_ignoreIo && IsIo(e))
+        {
+            Log.Warn($"Unable to open {o.FullPath}.tmp for writing: {e.Message}");
+            return;
+        }
+        if (_streaming)
+            try { WriteManifest(false); }
+            catch (Exception e) when (IsIo(e)) { Log.Error(e.Message); } // not checked in C either
         if (_lhls) WriteMedia(o, i, false);
     }
 
@@ -623,7 +634,8 @@ internal sealed class DashMuxer : Muxer
             if (_lastDuration == 0) _lastDuration = MathUtil.RescaleQ(o.MaxPts - o.StartPts, tb, s_us);
             _totalDuration = MathUtil.RescaleQ(o.MaxPts - o.FirstPts, tb, s_us);
         }
-        FlushSegments(true, -1);
+        try { FlushSegments(true, -1); }
+        catch (Exception e) when (IsIo(e)) { Log.Error(e.Message); } // dash_write_trailer returns 0 whatever happens
         if (!_removeAtExit) return;
         for (int i = 0; i < _out.Length; i++)
         {
@@ -667,7 +679,8 @@ internal sealed class DashMuxer : Muxer
             s.Entry(false, _singleFile, (double)e.Duration / scale, false, e.Length, e.StartPos, null, _singleFile ? o.InitFile : e.File, ref date);
         }
         if (final) s.Append("#EXT-X-ENDLIST\n");
-        WriteText($"{_dir}media_{id}.m3u8", s);
+        try { WriteText($"{_dir}media_{id}.m3u8", s); }
+        catch (Exception e) when (IsIo(e)) { Log.Warn($"Unable to open {_dir}media_{id}.m3u8.tmp for writing: {e.Message}"); }
     }
 
     /// <summary>output_segment_list.</summary>
@@ -802,7 +815,12 @@ internal sealed class DashMuxer : Muxer
         s.Append("\t</Period>\n");
         if (_utcUrl is not null) s.Append($"\t<UTCTiming schemeIdUri=\"urn:mpeg:dash:utc:http-xsdate:2014\" value=\"{_utcUrl}\"/>\n");
         s.Append("</MPD>\n");
-        WriteText(Url, s);
+        try { WriteText(Url, s); }
+        catch (Exception e) when (_ignoreIo && IsIo(e))
+        {
+            Log.Warn($"Unable to open {Url}.tmp for writing: {e.Message}");
+            return;
+        }
         if (!_hls || _masterCreated && (_masterRate == 0 || _out[0].Index % _masterRate != 0)) return;
         WriteMaster(final);
     }
@@ -829,7 +847,12 @@ internal sealed class DashMuxer : Muxer
             int rate = o.Overhead + (o.BitRate > 0 ? o.BitRate : final && _totalDuration != 0 ? (int)(o.Pos * 8000000 / _totalDuration) : o.FirstBitRate > 0 ? o.FirstBitRate : 0);
             s.StreamInfo(st, rate + audio, 0, $"media_{i}.m3u8", audio != 0 ? "A1" : null, audio != 0 ? o.CodecString + "," + codecs : o.CodecString, null, null);
         }
-        WriteText(_dir + _hlsMaster, s);
+        try { WriteText(_dir + _hlsMaster, s); }
+        catch (Exception e) when (_ignoreIo && IsIo(e))
+        {
+            Log.Warn($"Unable to open {_dir}{_hlsMaster}.tmp for writing: {e.Message}");
+            return;
+        }
         _masterCreated = true;
     }
 

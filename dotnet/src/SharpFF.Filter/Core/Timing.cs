@@ -311,7 +311,7 @@ public sealed class ATrimFilter : Filter, ITrim
 
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
-    private long _startSample, _endSample, _n, _next = FFConst.NoPts;
+    private long _startSample, _endSample, _n, _next; // as in C, 0 when the first frame has no timestamp
 
     public ATrimFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 

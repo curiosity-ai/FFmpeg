@@ -82,7 +82,7 @@ public abstract class HashBase(string defaultHash) : FrameHashBase
     private protected void Init()
     {
         Context = new(HashName = Options.GetValueOrDefault("hash", defaultHash));
-        if ((Version = Options.GetInt("format_version", 2)) is < 1 or > 2) throw SharpFFException.InvalidArgument("format_version must be 1 or 2");
+        Version = Options.GetInt("format_version", 2, 1, 2);
     }
 
     private protected string Hash(ReadOnlySpan<byte> d)

@@ -109,6 +109,11 @@ internal partial class SmallBase
                 's' => a is PS8 p ? Latin1(p, precision) : (string)a,
                 _ => throw new NotSupportedException($"printf conversion {f[i]}"),
             };
+            if (precision >= 0 && f[i] is ('d' or 'i' or 'u' or 'x' or 'X'))
+            {   // the precision of an integer is its least number of digits
+                s = s.StartsWith('-') ? '-' + s[1..].PadLeft(precision, '0') : s.PadLeft(precision, '0');
+                zero = false;
+            }
             if (left) b.Append(s.PadRight(width));
             else if (zero && s.StartsWith('-')) b.Append('-').Append(s[1..].PadLeft(width - 1, '0'));
             else b.Append(s.PadLeft(width, zero ? '0' : ' '));
@@ -211,12 +216,12 @@ internal partial class SmallBase
         int k = snprintf(d, n, "%d-%02d-%02d %02d:%02d:%02d", t.tm_year + 1900L, t.tm_mon + 1L, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
         return (ulong)k < n ? (ulong)k : 0;
     }
-    /// <summary>av_parse_time for dates.</summary>
+    /// <summary>av_parse_time.</summary>
     public static int av_parse_time(ref long t, PS8 s, int duration)
     {
-        if (FormatUtil.ParseDate(Str(s)) is not { } v) return -22;
-        t = v;
-        return 0;
+        string v = Str(s);
+        try { t = duration != 0 ? ParseUtils.Duration(v) : ParseUtils.Time(v); return 0; }
+        catch (SharpFFException e) { return e.Code == ErrorCode.OutOfRange ? -34 : -22; }
     }
     public static int av_parse_video_rate(ref AVRational r, PS8 s)
     {

@@ -14,7 +14,7 @@ internal sealed class LatmMuxer : Muxer
     public override void WriteHeader()
     {
         if (Streams.Count != 1 || Streams[0].Par.CodecId is not (CodecId.Aac or CodecId.Aac_latm or CodecId.Mp4als)) throw SharpFFException.InvalidArgument("Only AAC, LATM and ALS are supported");
-        _packer = new(Streams[0].Par, Options.GetInt("smc-interval", 0x14));
+        _packer = new(Streams[0].Par, Options.GetInt("smc-interval", 0x14, 1, 0xffff));
     }
 
     public override void WritePacket(Packet pkt) => IO.Write(_packer!.Pack(pkt));

@@ -168,7 +168,7 @@ public sealed class AsfMuxer(bool streamed) : Muxer
         if (fileSize == 0)
         {
             if (FormatUtil.CreationTime(Metadata) is { } time) _creationTime = time;
-            Meta.Remove(Metadata, "creation_time");
+            Meta.Remove(Metadata, "creation_time"); // it has a field of its own
         }
         int bitRate = 0, aspects = 0;
         var audioCounts = new int[128];
@@ -331,8 +331,7 @@ public sealed class AsfMuxer(bool streamed) : Muxer
 
     public override void WriteHeader()
     {
-        _packetSize = Options.GetInt("packet_size", 3200);
-        if (_packetSize is < 100 or > 65536) throw SharpFFException.InvalidArgument("packet_size out of range");
+        _packetSize = Options.GetInt("packet_size", 3200, 100, 65536);
         if (Streams.Count > 127) throw SharpFFException.InvalidArgument("ASF can only handle 127 streams");
         MaxInterleaveDelta = 0;
         _buf = new byte[_packetSize];

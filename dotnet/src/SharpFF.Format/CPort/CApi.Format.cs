@@ -161,6 +161,8 @@ internal class AVFormatContext
 {
     /// <summary>Opened by another demuxer: its streams do not go to the user.</summary>
     internal bool Nested;
+    /// <summary>FFRawDemuxerContext.raw_packet_size</summary>
+    internal int RawPacketSize = 1024;
     internal CDemuxer Demuxer;
     internal CMuxer Muxer;
     public object priv_data;

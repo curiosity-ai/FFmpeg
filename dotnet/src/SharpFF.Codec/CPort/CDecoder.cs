@@ -39,6 +39,7 @@ internal sealed class CDecoder : Decoder
         c.flags = o.GetFlags("flags", 0, GenericOptions.Flags);
         c.flags2 = o.GetFlags("flags2", 0, GenericOptions.Flags2);
         if (o.BitExact) c.flags |= 1 << 23;
+        (c.skip_frame, c.skip_loop_filter, c.skip_idct) = (SkipFrame, o.Discard("skip_loop_filter"), o.Discard("skip_idct"));
         (c.err_recognition, c.strict_std_compliance) = ((int)Detect, o.Strict);
         if (!_audio)
         {
@@ -59,11 +60,13 @@ internal sealed class CDecoder : Decoder
         Sync();
     }
 
+    protected override bool HandlesSkipFrame => true;
+
     public override bool ParametersOnly
     {
         set
         {
-            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : 0;
+            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : SkipFrame;
         }
     }
 

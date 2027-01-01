@@ -97,7 +97,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
         if (For("q") is { } qs && !(double.TryParse(qs, CultureInfo.InvariantCulture, out double quality) && quality < 0)) Options["q"] = qs; // a negative value is the default, no quality scale
         if (For("profile") is { } profile) Options["profile"] = profile;
-        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix"])
+        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "rc_override"])
             if (For(name) is { } v) Options[name] = v;
         if (For("bits_per_raw_sample") is { } bits) _bitsPerRawSample = ToolOptions.ParseInt(bits);
         if (type == MediaType.Video && For("aspect") is { } aspect)
@@ -191,7 +191,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         {
             var format = o.FormatOptions();
             foreach (var x in Options) format.TryAdd(x.Key, x.Value);
-            string resample = string.Join(':', format.Where(static x => x.Key != "flags" && FilterRegistry.IsOption("aresample", x.Key)).Select(static x => $"{x.Key}={x.Value}"));
+            string resample = string.Join(':', format.Where(static x => x.Key is not ("flags" or "cutoff") && FilterRegistry.IsOption("aresample", x.Key)).Select(static x => $"{x.Key}={x.Value}"));
             _runner = new(For("filter") ?? (Type == MediaType.Video ? "null" : "anull"), true, resample);
             graph = _runner.Outputs[0];
             if (_runner.Inputs[0].Type != Type || graph.Type != Type) throw SharpFFException.InvalidArgument($"Media type mismatch between the filtergraph and the {Type} stream");

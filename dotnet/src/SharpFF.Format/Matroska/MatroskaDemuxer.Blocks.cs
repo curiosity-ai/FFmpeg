@@ -224,8 +224,9 @@ internal sealed partial class MatroskaDemuxer
     }
 
     /// <summary>matroska_parse_block_additional.</summary>
-    private void ParseBlockAdditional(MkvTrack t, ReadOnlySpan<byte> d, ulong id)
+    private int ParseBlockAdditional(MkvTrack t, ReadOnlySpan<byte> d, ulong id)
     {
+        if (!_isWebM && t.MaxBlockAdditionalId != 0 && id > t.MaxBlockAdditionalId && _strict) return ErrInvalid;
         MkvBlockAddMapping? mapping = null;
         foreach (var m in t.Mappings)
             if (m.Value == id)
@@ -233,24 +234,32 @@ internal sealed partial class MatroskaDemuxer
                 mapping = m;
                 break;
             }
-        if (id != 1 && !_isWebM && mapping is null) return;
+        if (id != 1 && !_isWebM && mapping is null) return 0;
         if (mapping is { Type: not 0 }) id = mapping.Type;
         if (id == 4)
         {   // ITU-T T.35 metadata
-            if (d.Length < 6) return;
+            if (d.Length < 6) return 0;
             if (d[0] == 0xB4 && BinaryPrimitives.ReadUInt16BigEndian(d[2..]) == 0x5000) _pkt.SetSideData(PacketSideDataType.Lcevc, d[4..].ToArray());
             else if (d[0] == 0xB5 && BinaryPrimitives.ReadUInt16BigEndian(d[3..]) == 1)
             {
                 int provider = BinaryPrimitives.ReadUInt16BigEndian(d[1..]);
-                if (provider == 0x3C && d[5] == 4) _pkt.SetSideData(PacketSideDataType.DynamicHdr10Plus, HdrPlus.Parse(d[6..]));
-                else if (provider == 0x90) _pkt.SetSideData(PacketSideDataType.DynamicHdrSmpte2094App5, HdrApp5.Parse(d[5..]));
+                try
+                {
+                    if (provider == 0x3C && d[5] == 4) _pkt.SetSideData(PacketSideDataType.DynamicHdr10Plus, HdrPlus.Parse(d[6..]));
+                    else if (provider == 0x90) _pkt.SetSideData(PacketSideDataType.DynamicHdrSmpte2094App5, HdrApp5.Parse(d[5..]));
+                }
+                catch (SharpFFException)
+                {
+                    return ErrInvalid; // the block is dropped, and reading goes on with the next element
+                }
             }
-            return;
+            return 0;
         }
         var sd = new byte[d.Length + 8];
         BinaryPrimitives.WriteUInt64BigEndian(sd, id);
         d.CopyTo(sd.AsSpan(8));
         _pkt.SetSideData(PacketSideDataType.MatroskaBlockadditional, sd);
+        return 0;
     }
 
     private static uint PaddingSamples(long ns, int rate)
@@ -296,8 +305,14 @@ internal sealed partial class MatroskaDemuxer
             _pkt.RefTail(p, 0);
         }
         if (_pkt.Size == 0 && more.Count == 0) return 0;
+        if (!_isWebM && more.Count != 0 && t.MaxBlockAdditionalId == 0 && _strict) return ErrInvalid;
         (_pkt.Flags, _pkt.StreamIndex) = (flags, track);
-        foreach (var m in more) if (m.Data is { Length: > 0 } d) ParseBlockAdditional(t, d, m.Id);
+        foreach (var m in more)
+            if (m.Data is { Length: > 0 } d && ParseBlockAdditional(t, d, m.Id) is not 0 and var error)
+            {
+                _pkt.Unref();
+                return error;
+            }
 
         long discard = _cluster.DiscardPadding;
         if (discard != 0)

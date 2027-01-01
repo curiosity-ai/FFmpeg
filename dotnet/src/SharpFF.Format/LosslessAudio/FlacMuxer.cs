@@ -15,7 +15,7 @@ public sealed class FlacMuxer : Muxer
 
     public override void WriteHeader()
     {
-        _writeHeader = Options.GetInt("write_header", 1) != 0;
+        _writeHeader = Options.GetBool("write_header", 1) != 0;
         foreach (var st in Streams)
         {
             if (st.Par.CodecType == MediaType.Audio)

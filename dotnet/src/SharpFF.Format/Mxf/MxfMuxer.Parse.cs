@@ -13,7 +13,7 @@ internal sealed partial class MxfMuxer
     private void ParseProres(CodecParameters par, Track t, ReadOnlySpan<byte> d)
     {
         if (_written) return;
-        if (par.Profile is < 0 or > 5) throw Bad($"unsupported prores profile {par.Profile}");
+        if (par.Profile is < 0 or > 5) throw Fail($"unsupported prores profile {par.Profile}");
         t.Codec = new UInt128(0x060e2b340401010d, 0x0401020203060100 + ((ulong)par.Profile << 8));
         if (d.Length >= 25 && d.Slice(4, 4).SequenceEqual("icpf"u8))
         {
@@ -29,10 +29,10 @@ internal sealed partial class MxfMuxer
     private void ParseDnxhd(CodecParameters par, Track t, ReadOnlySpan<byte> d)
     {
         if (_written) return;
-        if (d.Length < 0x2d) throw Bad("dnxhd frame too small");
+        if (d.Length < 0x2d) throw Fail("dnxhd frame too small");
         t.Cid = BinaryPrimitives.ReadInt32BigEndian(d[0x28..]);
         int i = Array.FindIndex(MxfTables.Dnxhd, x => x.Cid == t.Cid);
-        if (i < 0) throw Bad($"unsupported dnxhd frame, compression id {t.Cid}");
+        if (i < 0) throw Fail($"unsupported dnxhd frame, compression id {t.Cid}");
         (t.Codec, t.Interlaced) = (MxfTables.Dnxhd[i].Codec, MxfTables.Dnxhd[i].Interlaced);
         t.Aspect = t.Cid >= 1270 ? Rational.Reduce(par.Width, par.Height, int.MaxValue) : new(16, 9);
         t.FrameSize = d.Length;
@@ -48,7 +48,7 @@ internal sealed partial class MxfMuxer
     private void ParseDv(CodecParameters par, Track t, ReadOnlySpan<byte> d)
     {
         if (_written) return;
-        if (d.Length < 120000) throw Bad("DV frame too small");
+        if (d.Length < 120000) throw Fail("DV frame too small");
         int apt = d[4] & 7, pal = d[448 + 3] >> 5 & 1, stype = d[448 + 3] & 0x1f;
         var vsc = d[Offset(0)..];
         for (int i = 1; vsc[0] != 0x61; i++)
@@ -140,7 +140,7 @@ internal sealed partial class MxfMuxer
             codec = x.Codec;
             (par.Profile, par.Level) = (sps.ProfileIdc, sps.LevelIdc);
         }
-        if (codec == 0) throw Bad("h264 profile not supported");
+        if (codec == 0) throw Fail("h264 profile not supported");
         t.Codec = codec;
         if (avcIntra)
         {
@@ -217,7 +217,7 @@ internal sealed partial class MxfMuxer
         (4, 6) => MxfTables.Mpeg2Codec[9],
         (0, 5) => MxfTables.Mpeg2Codec[3],
         (0, 2) => MxfTables.Mpeg2Codec[7],
-        _ => throw SharpFFException.InvalidData("MPEG-2 profile and level are not supported in MXF"),
+        _ => throw Fail("MPEG-2 profile and level are not supported in MXF"),
     };
 
     private void ParseMpeg2(CodecParameters par, Track t, ReadOnlySpan<byte> d, ref IndexItem e)
@@ -268,7 +268,7 @@ internal sealed partial class MxfMuxer
                     e.TemporalRef = (ushort)(d[i + 1] << 2 | d[i + 2] >> 6);
                     switch (d[i + 2] >> 3 & 7)
                     {
-                        case 0: throw Bad("invalid MPEG-2 picture type");
+                        case 0: throw Fail("invalid MPEG-2 picture type");
                         case 2:
                             e.Flags |= 0x22;
                             t.ClosedGop = false;

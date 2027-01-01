@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using SharpFF.Codec.Dsp;
+using SharpFF.Codec.MpegEncode;
 using SharpFF.Util;
 
 namespace SharpFF.Codec.Dnxhd;
@@ -11,7 +12,8 @@ internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : 
 {
     public override (int Width, int Height) CodedSize => (MathUtil.Align(Par.Width, 16), MathUtil.Align(Par.Height, 16));
 
-    private readonly byte[] _scan = MakeScan();
+    private readonly IdctKind _idct = DecoderIdct.Select(options); // for 8 bits
+    private readonly byte[] _scan = MakeScan(IdctKind.Simple), _scan8 = MakeScan(DecoderIdct.Select(options));
     private readonly short[] _block = new short[64];
     // dequantisation: (level * scale + add) >> shift, for luma and chroma
     private readonly int[] _lumaScale = new int[64], _chromaScale = new int[64], _lumaAdd = new int[64], _chromaAdd = new int[64];
@@ -26,10 +28,10 @@ internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : 
     private PixelFormat _format;
     private Rational _sar = par.SampleAspectRatio;
 
-    private static byte[] MakeScan()
+    private static byte[] MakeScan(IdctKind kind)
     {
         var s = new byte[64];
-        SimpleIdct.TransposeScan(MpegVideo.Mpeg12Data.ZigZag, s);
+        DecoderIdct.PermuteScan(kind, MpegVideo.Mpeg12Data.ZigZag, s);
         return s;
     }
 
@@ -152,7 +154,7 @@ internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : 
         Span<short> block = _block;
         ReadOnlySpan<int> scale = component != 0 ? _chromaScale : _lumaScale, add = component != 0 ? _chromaAdd : _lumaAdd;
         ReadOnlySpan<int> ac = _cid!.Ac, runs = _cid.Run;
-        ReadOnlySpan<byte> scan = _scan;
+        ReadOnlySpan<byte> scan = _bitDepth == 8 ? _scan8 : _scan;
         block = block[..64];
         scale = scale[..64];
         add = add[..64];
@@ -208,7 +210,8 @@ internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : 
     {
         if (_bitDepth == 8)
         {
-            SimpleIdct.PutTransposed(_block, dst, stride);
+            if (_idct == IdctKind.Simple) SimpleIdct.PutTransposed(_block, dst, stride);
+            else DecoderIdct.Put(_idct, _block, dst, stride);
         }
         else if (last == 0)
         {

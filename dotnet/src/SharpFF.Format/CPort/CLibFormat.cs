@@ -61,12 +61,7 @@ internal abstract partial class CLibFormat : CLib
         if (offset < 0) return EInval;
         if (s.W is not null) { s.W.Seek(offset); return offset; }
         if (!s.R.CanSeek && offset < pos) return -29;
-        // A short step beyond the end reads the rest of the file, finds the end and stays where it was.
-        if (offset > pos && s.R.Remaining(offset - pos) is var left && left < offset - pos && s.R.CanSeek && offset - pos - Math.Max(left, 0) <= 32768 && left <= 32768)
-        {
-            s.R.HitEnd();
-            return Eof;
-        }
+        if (offset > pos && s.R.ShortSeekFails(offset)) return Eof;
         return s.R.Seek(offset);
     }
     public static long avio_skip(AVIOContext s, long offset) => avio_seek(s, offset, 1);
@@ -304,6 +299,7 @@ internal abstract partial class CLibFormat : CLib
 
     public static int av_add_index_entry(AVStream st, long pos, long ts, int size, int distance, int flags)
     {
+        if (ts == FFConst.NoPts || size is < 0 or > 0x3FFFFFFF) return EInval;
         ((FFStream)st).StoreIndex();
         return st.M.State.Index.Add(pos, Demuxer.WrapTimestamp(st.M, ts), size, distance, (IndexFlags)flags);
     }
@@ -391,7 +387,8 @@ internal abstract partial class CLibFormat : CLib
     public static int ff_dict_set_timestamp(ref AVDictionary d, string key, long us) => Set(ref d, key, IsoTime(us), 0);
     public static int ff_standardize_creation_time(AVFormatContext s)
     {
-        if (av_dict_get(s.metadata, "creation_time", null, 0) is { } e && FormatUtil.ParseDate(Text(e.value)) is { } t) Set(ref s.metadata, "creation_time", IsoTime(t), 0);
+        if (av_dict_get(s.metadata, "creation_time", null, 0) is { } e && SharpFF.Format.FormatUtil.CreationTime(new() { ["creation_time"] = Text(e.value) }) is { } t)
+            Set(ref s.metadata, "creation_time", IsoTime(t), 0);
         return 0;
     }
     public static void ff_metadata_conv_ctx(AVFormatContext s, SPtr<AVMetadataConv> dst, SPtr<AVMetadataConv> src)
@@ -407,21 +404,21 @@ internal abstract partial class CLibFormat : CLib
         d.Version++;
     }
 
-    /// <summary>ff_raw_read_partial_packet with the default raw_packet_size</summary>
+    /// <summary>ff_raw_read_partial_packet</summary>
     public static int ff_raw_read_partial_packet(AVFormatContext s, AVPacket pkt)
     {
         int ret;
-        if ((ret = av_new_packet(pkt, 1024)) < 0) return ret;
+        if ((ret = av_new_packet(pkt, s.RawPacketSize)) < 0) return ret;
         pkt.pos = avio_tell(s.pb);
         pkt.stream_index = 0;
-        ret = avio_read(s.pb, pkt.data, (int)Math.Min(1024, 32768 - (pkt.pos & 32767))); // avio_read_partial stops at the end of the I/O buffer
+        ret = avio_read(s.pb, pkt.data, (int)Math.Min(s.RawPacketSize, 32768 - (pkt.pos & 32767))); // avio_read_partial stops at the end of the I/O buffer
         if (ret < 0) { av_packet_unref(pkt); return ret; }
         av_shrink_packet(pkt, ret);
         return ret;
     }
 
     /// <summary>Value of a binary option.</summary>
-    public static PU8 Hex(string? s) { if (s is null) return default; var b = Convert.FromHexString(s); var p = PU8.Alloc(b.Length); b.CopyTo(p.A, 0); return p; }
+    public static PU8 Hex(string? s) { if (s is null) return default; if ((s.Length & 1) != 0 || !s.All(char.IsAsciiHexDigit)) throw SharpFFException.InvalidArgument($"'{s}' is not a hexadecimal value"); var b = Convert.FromHexString(s); var p = PU8.Alloc(b.Length); b.CopyTo(p.A, 0); return p; }
 
     /// <summary>ff_raw_write_packet</summary>
     public static int ff_raw_write_packet(AVFormatContext s, AVPacket pkt) { avio_write(s.pb, pkt.data, pkt.size); return 0; }

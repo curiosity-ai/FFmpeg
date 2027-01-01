@@ -24,17 +24,12 @@ public sealed class ApeDemuxer : Demuxer
     /// <summary>ape_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
     {
-        int id3 = FlacDemuxer.Id3v2Size(b);
-        if (id3 + 6 > b.Length) return 0;
-        b = b[id3..];
-        return !b.StartsWith("MAC "u8) ? 0 : BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is >= MinVersion and <= MaxVersion ? 100 : 25;
+        return !b.StartsWith("MAC "u8) ? 0 : b.Length >= 6 && BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is >= MinVersion and <= MaxVersion ? 100 : 25;
     }
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata, LegacyId3);
-        Id3.ReadV1(IO, Metadata);
-        uint junk = (uint)IO.Position;
+        uint junk = (uint)IO.Position; // a leading ID3v2 tag is an error here, as in C
         if (!IO.ReadBytes(4).AsSpan().SequenceEqual("MAC "u8)) throw SharpFFException.InvalidData("not a Monkey's Audio file");
         int version = (short)IO.ReadU16LE();
         if (version is < MinVersion or > MaxVersion) throw SharpFFException.NotSupported($"Unsupported file version - {version / 1000}.{version % 1000 / 10:00}");
@@ -75,8 +70,8 @@ public sealed class ApeDemuxer : Demuxer
         }
         if (total == 0 || IO.Eof) throw SharpFFException.InvalidArgument("No frames in the file!");
         if (seekTable / 4 < total) throw SharpFFException.InvalidData($"Number of seek entries is less than number of frames: {seekTable / 4} vs. {total}");
-        // C allocates first and then finds the table truncated
-        if (total > int.MaxValue / 64 || IO.CanSeek && total * 4L > IO.Length - IO.Position) throw SharpFFException.InvalidData("seektable truncated");
+        // C allocates first and then finds the table truncated, except with a single frame
+        if (total > int.MaxValue / 64 || total > 1 && IO.CanSeek && total * 4L > IO.Length - IO.Position) throw SharpFFException.InvalidData("seektable truncated");
 
         var frames = _frames = new Frame[total];
         uint first = junk + descriptor + header + seekTable + wavHeader;
@@ -131,7 +126,6 @@ public sealed class ApeDemuxer : Demuxer
             Id3.ReadApe(IO, Metadata, NewStream);
             IO.Seek(0);
         }
-        Id3.Apply(extra, this, NewStream);
     }
 
     public override bool ReadPacket(Packet pkt)

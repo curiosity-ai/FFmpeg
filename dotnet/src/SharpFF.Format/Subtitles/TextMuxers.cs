@@ -82,7 +82,7 @@ internal sealed class AssMuxer() : SubtitleMuxer(CodecId.Ass)
 
     protected override void Header(MediaStream st)
     {
-        _ignoreOrder = Options.GetInt("ignore_readorder", 0) != 0;
+        _ignoreOrder = Options.GetBool("ignore_readorder", 0) != 0;
         st.SetTimeBase(1, 100);
         ReadOnlySpan<byte> x = st.Par.ExtraData;
         if (x.IsEmpty) return;
@@ -202,8 +202,7 @@ internal sealed class LrcMuxer() : SubtitleMuxer(CodecId.Subrip, CodecId.Text)
 
     protected override void Header(MediaStream st)
     {
-        _precision = Options.GetInt("precision", 2);
-        if (_precision is < 1 or > 6) throw SharpFFException.InvalidArgument("lrc: precision must be 1 to 6");
+        _precision = Options.GetInt("precision", 2, 1, 6);
         for (int i = 0; i < _precision; i++) _fraction *= 10;
         st.SetTimeBase(1, 1000000);
         FormatUtil.StandardizeCreationTime(Metadata);

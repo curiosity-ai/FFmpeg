@@ -118,7 +118,11 @@ internal ref struct ObuReader(ReadOnlySpan<byte> data)
     public int S16() => (short)U16();
     public uint U32() => (uint)(U16() << 16 | U16());
     public Rational Q8() => new(S16(), 256);
-    public void Skip(uint n) => Position = (int)Math.Min(_d.Length, Position + (long)n);
+    /// <summary>avio_skip, which fails and stays where it is when the target is beyond the end of the buffer.</summary>
+    public void Skip(uint n)
+    {
+        if (n <= Left) Position += (int)n;
+    }
     public ReadOnlySpan<byte> Take(int n)
     {
         if (n > Left) throw SharpFFException.InvalidData("IAMF OBU is too short");

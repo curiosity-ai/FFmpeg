@@ -27,9 +27,9 @@ internal sealed class ApngDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        _ignoreLoop = Options.GetInt("ignore_loop", 1) != 0;
-        _maxFps = Options.GetInt("max_fps", 0);
-        _defaultFps = Options.GetInt("default_fps", 15);
+        _ignoreLoop = Options.GetBool("ignore_loop", 1) != 0;
+        _maxFps = Options.GetInt("max_fps", 0, 0, int.MaxValue);
+        _defaultFps = Options.GetInt("default_fps", 15, 0, int.MaxValue);
         if (IO.ReadU64BE() != 0x89504e470d0a1a0a || !PeekChunk(out uint len, out uint tag) || len != 13 || tag != 0x49484452)
             throw SharpFFException.InvalidData("not an APNG file");
         var extra = new List<byte>(IO.ReadBytes(25));
@@ -38,7 +38,7 @@ internal sealed class ApngDemuxer : Demuxer
         st.SetTimeBase(1, 100000);
         var ihdr = extra.ToArray().AsSpan();
         (st.Par.CodecType, st.Par.CodecId, st.Par.Width, st.Par.Height) = (MediaType.Video, CodecId.Apng, (int)BE(ihdr[8..]), (int)BE(ihdr[12..]));
-        if (st.Par.Width <= 0 || st.Par.Height <= 0) throw SharpFFException.InvalidData("invalid APNG size");
+        if (st.Par.Width <= 0 || st.Par.Height <= 0) throw SharpFFException.InvalidArgument("invalid APNG size");
         bool found = false;
         while (true)
         {

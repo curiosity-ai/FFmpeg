@@ -373,11 +373,7 @@ public sealed class FilterGraph : IDisposable
     /// <summary>avfilter_insert_filter with the merging of the lists that the converter is for.</summary>
     private Filter Insert(Link l, string name, string options)
     {
-        if (l.Type == MediaType.Audio)
-        {
-            ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
-            ValueSet<int>.MergeOpen(l.Out.SampleRates!, l.In.SampleRates!);
-        }
+        if (l.Type == MediaType.Audio) ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
         if (!AutoConvert) throw Impossible(l);
         var conv = Create(name, options, $"auto_{name}_{_autoCount++}");
         var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);

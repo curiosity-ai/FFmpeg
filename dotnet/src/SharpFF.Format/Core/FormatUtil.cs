@@ -164,93 +164,19 @@ internal static class FormatUtil
     /// <summary>ff_parse_creation_time_metadata: microseconds since 1970, or null.</summary>
     public static long? CreationTime(Dictionary<string, string> d)
     {
-        if (Meta.Get(d, "creation_time") is not { } text) return null;
-        if (ParseDate(text) is { } time) return time;
-        Log.Warn($"Failed to parse creation_time {text}");
-        return null;
+        if (Meta.Get(d, "creation_time") is not { } time) return null;
+        try { return ParseUtils.Time(time); }
+        catch (SharpFFException)
+        {
+            Log.Warn($"Failed to parse creation_time {time}");
+            return null;
+        }
     }
 
     /// <summary>ff_standardize_creation_time.</summary>
     public static void StandardizeCreationTime(Dictionary<string, string> d)
     {
         if (CreationTime(d) is { } time) SetTimestamp(d, "creation_time", time);
-    }
-
-    /// <summary>av_parse_time for dates: microseconds since 1970, or null. A missing date is today; without a time zone it is local time.</summary>
-    public static long? ParseDate(string text)
-    {
-        if (text.Equals("now", StringComparison.OrdinalIgnoreCase)) return (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10;
-        int p = 0, year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-        bool today = !(Year(0) && Separator() && Number(1, 12, 2, out month) && Separator() && Number(1, 31, 2, out day)
-            || Year(0) && Number(1, 12, 2, out month) && Number(1, 31, 2, out day));
-        if (today) p = 0;
-        if (At('T') || At('t')) p++;
-        else SkipSpace();
-        int start = p;
-        if (!Time(':') && !(Back(start) && Time('\0'))) return null;
-        int micro = 0;
-        if (At('.'))
-        {
-            p++;
-            for (int n = 100000; n >= 1 && IsDigit(); n /= 10, p++) micro += n * (text[p] - '0');
-            while (IsDigit()) p++;
-        }
-        bool utc = At('Z') || At('z');
-        if (utc) p++;
-        long offset = 0;
-        if (!today && !utc && (At('+') || At('-')))
-        {
-            int sign = text[p++] == '+' ? -1 : 1;
-            start = p;
-            if (!(Number(0, 23, 2, out int h) && At(':') && Number(0, 59, 2, out int m, 1)) && !(Back(start) && Number(0, 23, 2, out h) && Number(0, 59, 2, out m)))
-            {
-                m = 0;
-                if (!Back(start) || !Number(0, 23, 2, out h)) return null;
-            }
-            (offset, utc) = (sign * (h * 60 + m) * 60L, true);
-        }
-        if (today)
-        {
-            var now = utc ? DateTime.UtcNow : DateTime.Now;
-            (year, month, day) = (now.Year, now.Month, now.Day);
-        }
-        if (p != text.Length) return null;
-        // av_timegm, which takes days that a month does not have as days of the next one
-        int y = month < 3 ? year - 1 : year, mon = month < 3 ? month + 12 : month;
-        long t = 86400L * (day + (153 * mon - 457) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 719469) + 3600 * hour + 60 * minute + second + offset;
-        if (!utc && t > -62135596800 + 86400 && t < 253402300800 - 86400)
-            t -= (long)TimeZoneInfo.Local.GetUtcOffset(DateTime.SpecifyKind(DateTime.UnixEpoch.AddSeconds(t), DateTimeKind.Unspecified)).TotalSeconds;
-        return t * 1000000 + micro;
-
-        bool At(char c) => p < text.Length && text[p] == c;
-        bool IsDigit() => p < text.Length && char.IsAsciiDigit(text[p]);
-        bool Back(int to) { p = to; return true; }
-        bool SkipSpace()
-        {
-            while (p < text.Length && text[p] is ' ' or (>= '\t' and <= '\r')) p++;
-            return true;
-        }
-        bool Year(int from) => Back(from) && Number(0, 9999, 4, out year);
-        bool Separator()
-        {
-            SkipSpace();
-            if (!At('-')) return false;
-            p++;
-            return SkipSpace();
-        }
-        bool Number(int min, int max, int digits, out int value, int skip = 0)
-        {
-            value = 0;
-            p += skip;
-            int from = p;
-            for (; p - from < digits && IsDigit(); p++) value = value * 10 + text[p] - '0';
-            return p > from && value >= min && value <= max;
-        }
-        bool Time(char separator)
-        {
-            int skip = separator == 0 ? 0 : 1;
-            return Number(0, 23, 2, out hour) && (skip == 0 || At(separator)) && Number(0, 59, 2, out minute, skip) && (skip == 0 || At(separator)) && Number(0, 59, 2, out second, skip);
-        }
     }
 
     /// <summary>-strict: 2 very ... -2 experimental.</summary>

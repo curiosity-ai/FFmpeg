@@ -126,36 +126,108 @@ public static class ParseUtils
     public static long Duration(string s)
     {
         var bad = SharpFFException.InvalidArgument($"invalid duration '{s}'");
-        int i = 0;
-        bool negative = s.StartsWith('-');
-        if (negative) i++;
-        if (i < s.Length && s[i] == '+' && !s.Contains(':')) i++; // strtoll takes a sign
-        long Number()
+        ReadOnlySpan<char> p = s;
+        bool negative = p.StartsWith("-");
+        if (negative) p = p[1..];
+        Span<int> f = stackalloc int[6];
+        long t;
+        var q = p;
+        if (Scan(ref q, "J:M:S", f)) t = f[3] * 3600L + f[4] * 60 + f[5];
+        else if (Scan(ref q, "M:S", f)) t = f[4] * 60 + f[5];
+        else
         {
-            int b = i;
-            while (i < s.Length && char.IsAsciiDigit(s[i])) i++;
-            return i > b && long.TryParse(s.AsSpan(b, i - b), out long v) ? v : throw bad;
+            int i = 0;
+            while (i < p.Length && p[i] is ' ' or (>= '\t' and <= '\r')) i++;
+            int first = i;
+            if (i < p.Length && p[i] is '+' or '-') i++;
+            int digits = i;
+            while (i < p.Length && char.IsAsciiDigit(p[i])) i++;
+            if (i == digits) throw bad;
+            if (!long.TryParse(p[first..i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out t)) throw SharpFFException.OutOfRange($"duration '{s}' is out of range");
+            q = p[i..];
         }
-        long t = Number();
-        for (int parts = 0; parts < 2 && i < s.Length && s[i] == ':'; parts++)
+        long micro = Micros(ref q), suffix = 1000000;
+        if (q.StartsWith("ms")) { (suffix, micro) = (1000, micro / 1000); q = q[2..]; }
+        else if (q.StartsWith("us")) { (suffix, micro) = (1, 0); q = q[2..]; }
+        else if (q.StartsWith("s")) q = q[1..];
+        if (!q.IsEmpty) throw bad;
+        return Scale(s, t, suffix, micro) * (negative ? -1 : 1);
+    }
+
+    /// <summary>av_parse_time with duration = 0: a date and time, or "now"; microseconds since 1970.</summary>
+    public static long Time(string s)
+    {
+        var bad = SharpFFException.InvalidArgument($"invalid date '{s}'");
+        if (s.Equals("now", StringComparison.OrdinalIgnoreCase)) return (DateTime.UtcNow - DateTime.UnixEpoch).Ticks / 10;
+        Span<int> f = stackalloc int[6]; // what a pattern that fails has read stays, as in C
+        ReadOnlySpan<char> q = s;
+        bool today = !Scan(ref q, "Y - m - d", f) && !Scan(ref q, "Ymd", f);
+        if (q.StartsWith("T") || q.StartsWith("t")) q = q[1..];
+        else while (!q.IsEmpty && q[0] is ' ' or (>= '\t' and <= '\r')) q = q[1..];
+        if (!Scan(ref q, "H:M:S", f) && !Scan(ref q, "HMS", f)) throw bad;
+        long micro = Micros(ref q), offset = 0;
+        bool utc = q.StartsWith("Z") || q.StartsWith("z");
+        if (utc) q = q[1..];
+        if (!today && !utc && (q.StartsWith("+") || q.StartsWith("-")))
         {
-            i++;
-            long v = Number();
-            if (v > 60) throw bad;
-            t = t * 60 + v;
+            int sign = q[0] == '+' ? -60 : 60;
+            q = q[1..];
+            Span<int> zone = stackalloc int[6];
+            if (!Scan(ref q, "H:M", zone) && !Scan(ref q, "HM", zone) && !Scan(ref q, "H", zone)) throw bad;
+            offset = sign * (zone[3] * 60 + zone[4]);
+            utc = true;
         }
-        long micro = 0, suffix = 1000000;
-        if (i < s.Length && s[i] == '.')
+        if (!q.IsEmpty) throw bad;
+        if (today)
         {
-            i++;
-            for (int n = 100000; i < s.Length && char.IsAsciiDigit(s[i]); i++, n /= 10) micro += n * (s[i] - '0');
+            var now = utc ? DateTime.UtcNow : DateTime.Now;
+            (f[0], f[1], f[2]) = (now.Year, now.Month, now.Day);
         }
-        var rest = s.AsSpan(i);
-        if (rest.SequenceEqual("ms")) (suffix, micro) = (1000, micro / 1000);
-        else if (rest.SequenceEqual("us")) (suffix, micro) = (1, 0);
-        else if (!rest.IsEmpty && !rest.SequenceEqual("s")) throw bad;
-        if (t > (long.MaxValue - micro) / suffix) throw bad;
-        t = t * suffix + micro;
-        return negative ? -t : t;
+        long y = f[0], m = f[1];
+        if (m < 3) (y, m) = (y - 1, m + 12);
+        long t = 86400 * (f[2] + (153 * m - 457) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 719469) + 3600L * f[3] + 60 * f[4] + f[5];
+        if (!utc && t > -62135596800 && t < 253402300799) t -= (long)TimeZoneInfo.Local.GetUtcOffset(DateTime.SpecifyKind(DateTime.UnixEpoch.AddSeconds(t), DateTimeKind.Unspecified)).TotalSeconds;
+        return Scale(s, t + offset, 1000000, micro);
+    }
+
+    private static long Scale(string s, long t, long suffix, long micro) =>
+        long.MaxValue / suffix < t || t < long.MinValue / suffix || long.MaxValue - micro < t * suffix ? throw SharpFFException.OutOfRange($"time '{s}' is out of range") : t * suffix + micro;
+
+    /// <summary>The ".m..." part: at most six digits count.</summary>
+    private static long Micros(ref ReadOnlySpan<char> q)
+    {
+        if (!q.StartsWith(".")) return 0;
+        q = q[1..];
+        long r = 0;
+        for (int n = 100000; !q.IsEmpty && char.IsAsciiDigit(q[0]); n /= 10, q = q[1..]) r += n * (q[0] - '0');
+        return r;
+    }
+
+    /// <summary>av_small_strptime: Y m d H (J: any number of hours) M S go to f[0..5]; other characters stand for themselves, a space for any number of them.</summary>
+    private static bool Scan(ref ReadOnlySpan<char> text, string pattern, scoped Span<int> f)
+    {
+        var p = text;
+        foreach (char c in pattern)
+        {
+            if (c == ' ')
+            {
+                while (!p.IsEmpty && p[0] is ' ' or (>= '\t' and <= '\r')) p = p[1..];
+                continue;
+            }
+            var (at, min, max, digits) = c switch { 'Y' => (0, 0, 9999, 4), 'm' => (1, 1, 12, 2), 'd' => (2, 1, 31, 2), 'H' => (3, 0, 23, 2), 'J' => (3, 0, 9999, 4), 'M' => (4, 0, 59, 2), 'S' => (5, 0, 59, 2), _ => (-1, 0, 0, 0) };
+            if (at < 0)
+            {
+                if (p.IsEmpty || p[0] != c) return false;
+                p = p[1..];
+                continue;
+            }
+            int n = 0, v = 0;
+            for (; n < digits && n < p.Length && char.IsAsciiDigit(p[n]); n++) v = v * 10 + p[n] - '0';
+            if (n == 0 || v < min || v > max) return false;
+            f[at] = v;
+            p = p[n..];
+        }
+        text = p;
+        return true;
     }
 }

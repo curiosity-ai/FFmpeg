@@ -51,8 +51,8 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             if (given.TryGetValue(o.Name, out var s))
             {
                 v = Parse(table, o, s);
-                double n = o.Type is "RATIONAL" or "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
-                if (o.Type is not ("STRING" or "BINARY" or "COLOR" or "IMAGE_SIZE" or "FLAGS" or "BOOL") && (n < o.Min || n > o.Max)) throw new SharpFFException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+                double n = o.Type == "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR" or "IMAGE_SIZE" or "FLAGS" or "BOOL") && !(n >= o.Min && n <= o.Max)) throw new SharpFFException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
             }
             else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
@@ -67,10 +67,17 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             case "STRING" or "BINARY" or "COLOR" or "CHLAYOUT": return new() { str = s };
             case "IMAGE_SIZE": return new() { q = ParseUtils.VideoSize(s) is var (w, h) ? new(w, h) : default };
             case "VIDEO_RATE": return new() { q = (AVRational)ParseUtils.VideoRate(s) };
+            case "RATIONAL" when s.AsSpan().IndexOfAny('/', ':') is > 0 and var at && int.TryParse(s.AsSpan(0, at), out int n) && int.TryParse(s.AsSpan(at + 1), out int m):
+                return new() { q = new(n, m), dbl = m == 0 ? double.NaN : (double)n / m };
             case "RATIONAL":
             {
-                var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
-                return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
+                double d = Number(table, o, s);
+                return new() { dbl = d, q = (int)d == d ? new((int)d, 1) : Rational.FromDouble(d, 1 << 24) is { Num: not 0, Den: not 0 } q ? (AVRational)q : (AVRational)Rational.FromDouble(d, int.MaxValue) };
+            }
+            case "DURATION":
+            {
+                long us = ParseUtils.Duration(s);
+                return new() { i64 = us, dbl = us };
             }
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
@@ -80,35 +87,45 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             int b = new CodecOptions { [o.Name] = s }.GetBool(o.Name, 0, o.Min < 0);
             return new() { i64 = b, dbl = b };
         }
-        if (o.Type == "DURATION") return ParseUtils.Duration(s) is var t ? new() { i64 = t, dbl = t } : default;
-        if (o.Type == "FLAGS")
+        if (o.Type != "FLAGS")
         {
-            uint flags = s.Length > 0 && s[0] is '+' or '-' ? (uint)Convert.ToInt64(o.Default ?? 0L) : 0;
-            for (int i = 0; i < s.Length;)
-            {
-                bool remove = s[i] == '-';
-                if (s[i] is '+' or '-') i++;
-                int end = s.AsSpan(i).IndexOfAny('+', '-') is >= 0 and var n ? i + n : s.Length;
-                double v = Value(table, o, s[i..end]);
-                if (!(v is >= -1.5 and <= uint.MaxValue + 0.5) || (Math.Round(v * 256) % 256) != 0) throw SharpFFException.OutOfRange($"Value {s} for parameter '{o.Name}' is not a valid set of 32bit integer flags");
-                uint bits = (uint)(long)v;
-                flags = remove ? flags & ~bits : flags | bits;
-                i = end;
-            }
-            return new() { i64 = flags, dbl = flags };
+            if (o.Type == "INT64" && long.TryParse(s, out long exact)) return new() { i64 = exact, dbl = exact };
+            double d = Number(table, o, s);
+            return new() { i64 = (long)Math.Round(d), dbl = d };
         }
-        if (Named(table, o, s) is null && long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long whole)) return new() { i64 = whole, dbl = whole };
-        double d = Value(table, o, s);
-        return new() { i64 = (long)Math.Round(d), dbl = d };
+        // a list: "a+b-c", and "+a" or "-a" change the default
+        long flags = o.Default is string ? 0 : Convert.ToInt64(o.Default ?? 0);
+        for (int i = 0; i < s.Length;)
+        {
+            char cmd = s[i] is '+' or '-' ? s[i++] : '\0';
+            int n = s.AsSpan(i).IndexOfAny('+', '-');
+            var item = n < 0 ? s[i..] : s.Substring(i, n);
+            i += item.Length;
+            double d = Number(table, o, item);
+            if (!(d >= -1.5 && d <= uint.MaxValue + 0.5) || ((long)Math.Round(d * 256) & 255) != 0)
+                throw new SharpFFException(ErrorCode.OutOfRange, $"Value {item} for parameter '{o.Name}' is not a valid set of 32bit integer flags");
+            long bits = (uint)(long)Math.Round(d);
+            flags = cmd == '+' ? flags | bits : cmd == '-' ? flags & ~bits : bits;
+        }
+        return new() { i64 = flags, dbl = flags };
     }
 
-    /// <summary>The constant of that name, which can be a number: codec2 has modes such as 1300.</summary>
-    private static AVOption? Named(AVOption[] table, AVOption o, string s) =>
-        o.Unit is null ? null : Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s);
-
-    /// <summary>A name of the option's unit, a number or an expression.</summary>
-    private static double Value(AVOption[] table, AVOption o, string s) =>
-        Named(table, o, s) is { } named ? Convert.ToDouble(named.Default) : CodecOptions.Number(o.Name, s, o.Default is null or string ? 0 : Convert.ToDouble(o.Default), o.Min, o.Max);
+    /// <summary>A name of the unit or an expression of them, as set_string_number.</summary>
+    private static double Number(AVOption[] table, AVOption o, string s)
+    {
+        var names = new List<string>();
+        var values = new List<double>();
+        foreach (var c in table)
+        {
+            if (c.Set is not null || o.Unit is null || c.Unit != o.Unit) continue;
+            if (c.Name == s) return Convert.ToDouble(c.Default); // also a name that is a number: codec2 has modes such as 1300
+            names.Add(c.Name);
+            values.Add(Convert.ToDouble(c.Default));
+        }
+        names.AddRange("default", "max", "min", "none", "all");
+        values.AddRange(o.Default is string or null ? 0 : Convert.ToDouble(o.Default), o.Max, o.Min, 0, -1);
+        return Expr.Evaluate(s, names.ToArray(), values.ToArray());
+    }
 }
 
 internal sealed class AVChannelLayout_u { public ulong mask; }

@@ -21,8 +21,8 @@ internal sealed class OggFlac : OggMapping
         int type = p.IsEmpty ? 0 : p[0] & 0x7f;
         if (type == 0x7f)
         {
-            if (p.Length - 1 < 4 + 4 + 4 + 4 + StreamInfoSize || p[5] != 1 || BinaryPrimitives.ReadUInt32BigEndian(p[13..]) != StreamInfoSize)
-                throw SharpFFException.InvalidData("invalid FLAC header");
+            if (p.Length - 1 < 4 + 4 + 4 + 4 + StreamInfoSize) throw SharpFFException.InvalidData("short FLAC header");
+            if (p[5] != 1 || BinaryPrimitives.ReadUInt32BigEndian(p[13..]) != StreamInfoSize) throw new SharpFFException(ErrorCode.Failed, "invalid FLAC header");
             (st.Par.CodecType, st.Par.CodecId, st.NeedParsing) = (MediaType.Audio, CodecId.Flac, ParseMode.Headers);
             st.Par.ExtraData = p.Slice(StreamInfoOffset, StreamInfoSize).ToArray();
             uint rate = BinaryPrimitives.ReadUInt32BigEndian(st.Par.ExtraData.AsSpan(10)) >> 12;

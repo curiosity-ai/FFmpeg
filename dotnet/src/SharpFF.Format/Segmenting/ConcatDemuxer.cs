@@ -97,11 +97,23 @@ internal sealed class ConcatDemuxer : Demuxer
         return [.. b];
     }
 
+    private byte[] ReadAll()
+    {
+        if (IO.Length >= 0) return IO.ReadBytes((int)Math.Min(IO.Length - IO.Position, int.MaxValue));
+        using var all = new MemoryStream();
+        for (var b = new byte[4096]; ;)
+        {
+            int n = IO.ReadExact(b);
+            all.Write(b, 0, n);
+            if (n < b.Length) return all.ToArray();
+        }
+    }
+
     private void ParseScript()
     {
         Entry? file = null;
         MediaStream? st = null;
-        foreach (string line in Utf8Text.Decode(IO.ReadBytes((int)Math.Min(IO.Length - IO.Position, int.MaxValue))).Split('\n', '\r', '\0'))
+        foreach (string line in Utf8Text.Decode(ReadAll()).Split('\n', '\r', '\0'))
         {
             int p = 0;
             string word = Keyword(line, ref p);
@@ -153,8 +165,10 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "stream_extradata": Stream().Par.ExtraData = Hex(Keyword(line, ref p)); break;
                 case "chapter":
                     long id = Number(Keyword(line, ref p)), start = Time(), end = Time();
-                    if (NewChapter(id, Rational.TimeBaseQ, start, end, null) is null) throw SharpFFException.InvalidData("invalid chapter");
-                    break;
+                    if (NewChapter(id, Rational.TimeBaseQ, start, end, null) is not null) break;
+                    Log.Error("invalid chapter");
+                    if (file is null) throw SharpFFException.InvalidData("no files");
+                    return; // as in C: what follows is not read
                 default: throw SharpFFException.InvalidData($"unknown keyword '{word}'");
             }
         }
@@ -298,7 +312,14 @@ internal sealed class ConcatDemuxer : Demuxer
             _eof = true;
             return false;
         }
-        OpenFile(n);
+        try { OpenFile(n); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException)
+        {
+            // as in C the output ends here, without an error
+            Log.Error($"Error during demuxing: {e.Message}");
+            EndedWithError = true;
+            return false;
+        }
         return true;
     }
 

@@ -141,6 +141,17 @@ public static class Id3
         return extra;
     }
 
+    /// <summary>
+    /// The end of avformat_open_input for formats with FF_INFMT_FLAG_ID3V2_AUTO: the text of the leading tag is only used when
+    /// the demuxer found no metadata, its pictures, chapters and private frames always.
+    /// </summary>
+    public static void ApplyLeading(Extra extra, Dictionary<string, string> leading, Demuxer d, Func<MediaStream> newStream)
+    {
+        if (d.Metadata.Count == 0) foreach (var (k, v) in leading) d.Metadata[k] = v;
+        else if (leading.Count > 0) Log.Warn("Discarding ID3 tags because more suitable tags were found.");
+        Apply(extra, d, newStream);
+    }
+
     /// <summary>ff_id3v2_parse_apic, _parse_chapters and _parse_priv.</summary>
     public static void Apply(Extra extra, Demuxer d, Func<MediaStream> newStream)
     {

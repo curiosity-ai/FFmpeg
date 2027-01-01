@@ -77,7 +77,7 @@ internal sealed class DvEncoder : Encoder
         }
         _sys = Profile(par, tb) ?? throw Invalid($"Found no DV profile for {par.Width}x{par.Height} {par.PixelFormat} video");
         _hd = _sys.IsHd;
-        _ildct = (opt.Flags & Flag.IlDct) != 0;
+        _ildct = (opt.Flags & Flag.IlDct) != 0 && opt.IldctCmp != Cmp.Zero; // a difference of 0 never selects the field transform
         if (_ildct && opt.IldctCmp is not (Cmp.Vsad or Cmp.Vsse)) throw SharpFFException.NotSupported("this ildct_cmp for DV");
         _vsse = opt.IldctCmp == Cmp.Vsse;
         _dct = opt.DctAlgo;

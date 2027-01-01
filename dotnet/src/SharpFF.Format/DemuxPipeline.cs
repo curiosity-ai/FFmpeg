@@ -971,10 +971,10 @@ public abstract partial class Demuxer
 public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxer
 {
     public override DemuxerFlags Flags => DemuxerFlags.NoTimestamps | DemuxerFlags.GenericIndex | (Name == "m4v" ? DemuxerFlags.TsDiscont : 0);
+    private int _size;
 
     public override void ReadHeader()
     {
-        chunk = Options.Int("raw_packet_size", chunk, 1);
         var st = NewStream();
         (st.Par.CodecType, st.Par.CodecId, st.NeedParsing) = (type, id, ParseMode.FullRaw);
         if (type == MediaType.Audio) st.StartTime = 0;
@@ -987,7 +987,8 @@ public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxe
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (!IO.ReadPacket(pkt, chunk)) return false;
+        if (_size == 0) _size = Options.Int("raw_packet_size", chunk, 1);
+        if (!IO.ReadPacket(pkt, _size)) return false;
         pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not mark short reads
         pkt.StreamIndex = 0;
         return true;

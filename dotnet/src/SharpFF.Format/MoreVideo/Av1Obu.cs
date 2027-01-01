@@ -422,7 +422,7 @@ internal sealed class ObuDemuxer : Av1RawDemuxer
             if (n < 0 || size <= 0) return 0;
             int score = Score(type, ref sequence);
             if (score >= 0) return score;
-            if (n >= d.Length) return 0;
+            if (n >= d.Length) return DemuxerInfo.Undecided;
         }
     }
 

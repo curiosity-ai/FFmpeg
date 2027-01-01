@@ -32,7 +32,7 @@ internal sealed partial class FlvMuxer : Muxer
     private readonly List<(long Position, double Time)> _keyframes = [];
     private CodecParameters? _audio, _video, _data;
     private long[] _lastTs = [];
-    private bool[] _metadataWritten = [], _adtsDone = [];
+    private bool[] _metadataWritten = [], _adtsDone = [], _checked = [], _extract = [];
     private int[] _track = [];
     private byte[] _nalBuffer = [];
 
@@ -128,18 +128,10 @@ internal sealed partial class FlvMuxer : Muxer
 
     private void Init()
     {
-        foreach (var name in (Options.TryGetValue("flvflags", out var f) ? f : "").Split(['+', '|', ','], StringSplitOptions.RemoveEmptyEntries))
-            _flags |= name switch
-            {
-                "aac_seq_header_detect" => FlagAacDetect,
-                "no_sequence_end" => FlagNoSequenceEnd,
-                "no_metadata" => FlagNoMetadata,
-                "no_duration_filesize" => FlagNoDurationFilesize,
-                "add_keyframe_index" => FlagKeyframeIndex,
-                _ => throw SharpFFException.InvalidArgument($"unknown flvflags value '{name}'"),
-            };
+        _flags = Options.Flags("flvflags", 0, ("aac_seq_header_detect", FlagAacDetect), ("no_sequence_end", FlagNoSequenceEnd), ("no_metadata", FlagNoMetadata),
+            ("no_duration_filesize", FlagNoDurationFilesize), ("add_keyframe_index", FlagKeyframeIndex));
         int n = Streams.Count, videos = 0, audios = 0;
-        (_lastTs, _metadataWritten, _adtsDone, _track) = (new long[n], new bool[n], new bool[n], new int[n]);
+        (_lastTs, _metadataWritten, _adtsDone, _checked, _extract, _track) = (new long[n], new bool[n], new bool[n], new bool[n], new bool[n], new int[n]);
         foreach (var st in Streams)
         {
             var par = st.Par;
@@ -168,14 +160,17 @@ internal sealed partial class FlvMuxer : Muxer
                         throw SharpFFException.InvalidArgument("Unsupported multi-track audio codec.");
                     _track[st.Index] = audios++;
                     _audio ??= par;
-                    AudioFlags(par);
+                    try { AudioFlags(par); }
+                    catch (SharpFFException e) { throw new SharpFFException(ErrorCode.NotImplemented, e.Message); }
                     par.CodecTag = AudioTag(par.CodecId);
                     break;
                 case MediaType.Data when par.CodecId is CodecId.Text or CodecId.None:
                 case MediaType.Subtitle when par.CodecId == CodecId.Text:
                     _data = par;
                     break;
-                default: throw SharpFFException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' for stream {st.Index} is not compatible with FLV");
+                default:
+                    throw new SharpFFException(par.CodecType switch { MediaType.Data => ErrorCode.NotImplemented, MediaType.Subtitle => ErrorCode.InvalidData, _ => ErrorCode.InvalidArgument },
+                        $"Codec '{CodecDescriptors.GetName(par.CodecId)}' for stream {st.Index} is not compatible with FLV");
             }
             st.SetTimeBase(1, 1000, 32);
             _lastTs[st.Index] = -1;
@@ -373,7 +368,12 @@ internal sealed partial class FlvMuxer : Muxer
         if (id is CodecId.Aac or CodecId.H264 or CodecId.Mpeg4 or CodecId.Hevc or CodecId.Vvc or CodecId.Av1 or CodecId.Vp9 or CodecId.Opus or CodecId.Flac)
         {
             if (id == CodecId.Aac && data.Length > 2 && data[0] == 0xff && (data[1] & 0xf0) == 0xf0) data = StripAdts(data, par, pkt);
-            else if (id is CodecId.H264 or CodecId.Mpeg4 or CodecId.Hevc or CodecId.Vvc or CodecId.Av1 && par.ExtraData.Length == 0 && ExtractExtradata.Extract(id, data) is { } found) UpdateExtradata(par, found, pkt);
+            if (!_checked[pkt.StreamIndex])
+            {   // flv_check_bitstream: the first packet decides whether extract_extradata runs for the stream
+                _checked[pkt.StreamIndex] = true;
+                _extract[pkt.StreamIndex] = id is CodecId.H264 or CodecId.Mpeg4 or CodecId.Hevc or CodecId.Vvc or CodecId.Av1 && par.ExtraData.Length == 0;
+            }
+            if (_extract[pkt.StreamIndex] && ExtractExtradata.Extract(id, data) is { } found) UpdateExtradata(par, found, pkt);
             if (pkt.GetSideData(PacketSideDataType.NewExtradata) is { } extra) UpdateExtradata(par, extra, pkt);
             WriteMetadataPacket(par, pkt.Dts, pkt.StreamIndex);
         }
@@ -469,6 +469,11 @@ internal sealed partial class FlvMuxer : Muxer
     public override void WriteTrailer()
     {
         bool index = (_flags & FlagKeyframeIndex) != 0;
+        if (index && !IO.CanSeek)
+        {   // C ends with success as well (after some bytes that belong into the header)
+            Log.Warn("The keyframe index needs a seekable output");
+            index = false;
+        }
         if (index)
         {
             long pos = IO.Position;

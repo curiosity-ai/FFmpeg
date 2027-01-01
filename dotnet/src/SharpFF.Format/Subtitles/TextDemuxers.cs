@@ -16,15 +16,17 @@ internal sealed class SrtDemuxer : SubtitleDemuxer
     public static int Probe(ReadOnlySpan<byte> p)
     {
         var t = Decode(p, stackalloc byte[512], true);
-        // at most 63 bytes of each line count, the rest would be the next line
+        // at most 63 bytes of each line count, the rest would be the next line; a zero byte means binary data
         int n = Math.Min(63, t.Span("\r\n"u8));
+        if (t[..n].Contains((byte)0)) return 0;
         if (CScan.Strtol(t[..n], 10, out int used) < 0 || used == 0) return 0;
-        if (n < 63) t = t[n..].TrimStart((byte)'\r');
-        else t = t[n..];
-        if (n < 63 && t.At(0) == '\n') t = t[1..];
+        // ends the line, and then any '\r' and one '\n' more, so that an empty line after '\n' is skipped
+        t = t.From(n < 63 ? n + 1 : n).TrimStart((byte)'\r');
+        if (t.At(0) == '\n') t = t[1..];
         t = t[..Math.Min(63, t.Span("\r\n"u8))];
+        if (t.Contains((byte)0)) return 0;
         Span<long> a = stackalloc long[1];
-        return CScan.IsDigit(t.At(t.At(0) == '-' ? 1 : 0)) && CScan.Scan(t, "%*d:%*d:%*d%*1[,.]%*d --> %*d:%*d:%*d%*1[,.]%d"u8, a) == 1 ? 100 : 0;
+        return CScan.IsDigit(t.At(t.At(0) == '-' ? 1 : 0)) && t.IndexOf(" --> "u8) >= 0 && CScan.Scan(t, "%*d:%*d:%*d%*1[,.]%*d --> %*d:%*d:%*d%*1[,.]%d"u8, a) == 1 ? 100 : 0;
     }
 
     private static bool ParseTimes(ReadOnlySpan<byte> line, out EventInfo e)
@@ -187,12 +189,12 @@ internal sealed class WebVttDemuxer : SubtitleDemuxer
 
     public override void ReadHeader()
     {
-        bool map = Options.GetInt("timestamp_map", 0) != 0;
+        bool map = Options.GetBool("timestamp_map", 0) != 0;
         var st = AddSubtitles(CodecId.Webvtt, 1, map ? 90000 : 1000);
         st.Disposition |= Options.GetValueOrDefault("kind", "0") switch
         {
             "subtitles" => 0, "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata,
-            var k => (Disposition)CScan.Strtol(System.Text.Encoding.ASCII.GetBytes(k)),
+            _ => (Disposition)Options.GetInt("kind", 0, 0, int.MaxValue),
         };
         var reader = new TextReader(IO, detect: false);
         var cue = new ByteBuilder();
@@ -450,7 +452,7 @@ internal sealed class JacosubDemuxer : SubtitleDemuxer
             else _timeRes = 30;
         }
         if (!header.IsComplete) throw SharpFFException.InvalidData("jacosub: header too long");
-        st.Par.ExtraData = header.ToArray();
+        st.Par.ExtraData = header.Length == 0 ? new byte[0] : header.ToArray(); // not null in C
         foreach (var e in Queue.Events) SetTimes(e); // SHIFT and TIMERES may follow the events
         Queue.Finish();
     }
@@ -631,10 +633,11 @@ internal sealed class RcwtDemuxer : SubtitleDemuxer
             if (size == 0) continue;
             var data = new ByteBuilder(size);
             int n = IO.ReadExact(data.Take(size));
-            if (n == 0) throw SharpFFException.InvalidData("rcwt: truncated file");
+            if (n == 0) throw new SharpFFException(ErrorCode.EndOfFile, "rcwt: truncated file");
             data.Truncate(n);
             var e = Queue.Insert(data);
             (e.Position, e.Pts) = (pos, pts);
+            if (n < size) e.Flags |= PacketFlags.Corrupt;
         }
         Queue.Finish();
     }

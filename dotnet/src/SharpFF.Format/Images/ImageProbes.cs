@@ -124,15 +124,16 @@ internal static class ImageProbes
         int state = 0;
         while (true)
         {
-            if (d.Length - pos < 8) return 0; // undecided
+            if (d.Length - pos < 8) return DemuxerInfo.Undecided;
             uint len = BE32(d, pos), tag = BE32(d, pos + 4);
             if (len > 0x7fffffff) return 0;
             pos += 8;
-            if (tag != 0x49444154 && len + 4 > (uint)(d.Length - pos)) return 0;
+            if (tag != 0x49444154 && len + 4 > (uint)(d.Length - pos))
+                return (tag & 0x20000000) != 0 || tag == 0x504C5445 ? DemuxerInfo.Undecided : 0; // ancillary chunks and PLTE may be large
             switch (tag)
             {
                 case 0x49484452:
-                    if (len != 13 || BE32(d, pos) is 0 or > int.MaxValue || BE32(d, pos + 4) is 0 or > int.MaxValue) return 0;
+                    if (len != 13 || BE32(d, pos) is 0 or > int.MaxValue || BE32(d, pos + 4) is 0 or > int.MaxValue || (BE32(d, pos) + 128UL) * 8 * (BE32(d, pos + 4) + 128UL) >= int.MaxValue) return 0;
                     state++;
                     break;
                 case 0x6163544C:

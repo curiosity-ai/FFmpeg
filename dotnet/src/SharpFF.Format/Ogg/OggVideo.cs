@@ -1,6 +1,8 @@
-// Ports of libavformat/ogg/demuxer/{theora,vp8}.c and the old Dirac mapping of dirac.c (LGPL-2.1-or-later).
+// Ports of libavformat/ogg/demuxer/{theora,vp8,dirac}.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using SharpFF.Codec;
+using SharpFF.Codec.Dirac;
+using SharpFF.Codec.LosslessVideo;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Ogg;
@@ -43,7 +45,7 @@ internal sealed class OggTheora : OggMapping
         var gb = new BitReader(p);
         gb.Skip(7 * 8);
         priv.Version = gb.Read(24);
-        if (priv.Version < 0x030100) throw SharpFFException.NotSupported($"Too old or unsupported Theora ({priv.Version:x})");
+        if (priv.Version < 0x030100) throw new SharpFFException(ErrorCode.NotImplemented, $"Too old or unsupported Theora ({priv.Version:x})");
         int w = (int)gb.Read(16) << 4, h = (int)gb.Read(16) << 4;
         if (priv.Version >= 0x030400) gb.Skip(100);
         if (priv.Version >= 0x030200)
@@ -168,6 +170,38 @@ internal sealed class OggVp8 : OggMapping
         }
         if (os.PSize > 0) os.PDuration = (uint)(p[0] >> 4 & 1);
         return false;
+    }
+}
+
+internal sealed class OggDirac : OggMapping
+{
+    public override ReadOnlySpan<byte> Magic => "BBCD\0"u8;
+    public override int HeaderCount => 1;
+    public override bool GranuleIsStart => true;
+
+    public override bool Header(OggDemuxer d, int idx, OggStream os)
+    {
+        var st = d.Streams[idx];
+        var par = st.Par;
+        if (par.CodecId == CodecId.Dirac) return false;
+        if (os.PSize < 13) throw SharpFFException.InvalidData("short Dirac header");
+        var h = DiracSequenceHeader.Parse(new(os.At(13), 8 * (os.PSize - 13)));
+        (par.CodecType, par.CodecId) = (MediaType.Video, CodecId.Dirac);
+        (par.Width, par.Height, par.PixelFormat) = ((int)h.Width, (int)h.Height, h.PixelFormat);
+        (par.ColorRange, par.ColorTransfer, par.ColorPrimaries, par.ColorSpace) = (h.ColorRange, h.ColorTransfer, h.ColorPrimaries, h.ColorSpace);
+        (par.Profile, par.Level) = (h.Profile, h.Level);
+        if (Ffv1Decoder.CheckSar(par.Width, par.Height, h.SampleAspectRatio)) st.SampleAspectRatio = h.SampleAspectRatio;
+        // Dirac in Ogg always stores timestamps as though the video were interlaced
+        OggDemuxer.SetPts(st, (uint)h.FrameRate.Den, 2 * (uint)h.FrameRate.Num);
+        return true;
+    }
+
+    public override long GranuleToPts(OggStream os, long granule, ref long dts)
+    {
+        // The granule is signed, only for Dirac
+        if ((granule >> 14 & 0xff00 | granule & 0xff) == 0) os.PFlags |= PacketFlags.Key;
+        dts = granule >> 31;
+        return dts + (granule >> 9 & 0x1fff);
     }
 }
 

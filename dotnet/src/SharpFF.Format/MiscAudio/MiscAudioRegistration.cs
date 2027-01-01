@@ -19,6 +19,6 @@ internal static partial class Registration
         FormatRegistry.Add(new MuxerInfo("oma", "oma", CodecId.None, CodecId.Atrac3, static () => new OmaMuxer()));
         FormatRegistry.Add(new DemuxerInfo("gsm", "gsm", GsmDemuxer.Probe, static () => new GsmDemuxer()));
         FormatRegistry.Add(RawAudioMuxer.Info("gsm", "gsm", CodecId.Gsm));
-        FormatRegistry.Add(new DemuxerInfo("g728", "g728", static _ => 0, static () => new G728Demuxer()));
+        FormatRegistry.Add(new DemuxerInfo("g728", "g728", null, static () => new G728Demuxer()));
     }
 }

@@ -17,7 +17,8 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
     private enum FilterType { Pes, Section, Pcr }
     private enum PesState { Header, PesHeader, PesHeaderFill, Payload, Skip }
     private enum Stop { Continue, Packet, Pmt }
-    private enum Status { Ok, Again, End }
+    private enum Status { Ok, Again, End, NoStream }
+    private bool _noStream;
 
     private delegate void SectionHandler(Filter f, ReadOnlySpan<byte> section);
 
@@ -28,6 +29,7 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
         public readonly FilterType Type = type;
         public int EsId = -1, LastCc = -1;
         public long LastPcr = -1;
+        public bool Discard;
         // sections
         public byte[] Section = [];
         public int SectionIndex, SectionSize, LastVersion = -1, CrcValidity;
@@ -210,6 +212,29 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
         return true;
     }
 
+    protected override void SetSkipChanges(bool on) => _skipChanges = on;
+
+    /// <summary>discard_pid: true if the pid only belongs to programs that are not wanted.</summary>
+    private bool IsDiscarded(int pid)
+    {
+        if (pid == 0) return false;
+        bool any = false;
+        foreach (var p in Programs) any |= p.Discard;
+        if (!any) return false;
+        bool used = false, discarded = false;
+        foreach (var t in _programs)
+        {
+            if (!t.Pids.Contains(pid)) continue;
+            foreach (var p in Programs)
+                if (p.Id == t.Id)
+                {
+                    used |= !p.Discard;
+                    discarded |= p.Discard;
+                }
+        }
+        return !used && discarded;
+    }
+
     private void HandlePacket(ReadOnlySpan<byte> p, long pos)
     {
         int pid = (p[1] << 8 | p[2]) & 0x1fff;
@@ -221,6 +246,8 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
             f = _pids[pid];
         }
         if (f is null) return;
+        if (start) f.Discard = IsDiscarded(pid);
+        if (f.Discard) return;
         _currentPid = pid;
         bool adaptation = (p[3] & 0x20) != 0, payload = (p[3] & 0x10) != 0;
         if (!adaptation && !payload) return;
@@ -339,6 +366,10 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
             }
             HandlePacket(p, pos);
             IO.Skip(_rawSize == DvhsPacketSize ? PacketSize : _rawSize);
+            if (!_noStream) continue;
+            _noStream = false;
+            status = Status.NoStream;
+            break;
         }
         _lastPos = IO.Position;
         return status;
@@ -407,6 +438,7 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
             {
                 case PesState.Header:
                     if (CollectHeader(pes, ref p, 6)) StartPes(pes);
+                    if (_noStream) return;
                     break;
                 case PesState.PesHeader:
                     if (CollectHeader(pes, ref p, 9))
@@ -446,7 +478,12 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
         if (pes.Stream is null)
         {   // not present in the PMT
             if (_skipChanges || _mergePmt) return;
-            pes.Stream = NewStream();
+            if ((pes.Stream = TryNewStream()) is null)
+            {
+                _noStream = true;
+                pes.State = PesState.Header; // the next packet tries it again
+                return;
+            }
             pes.Stream.Id = pes.Pid;
             SetStreamInfo(pes.Stream, pes, 0, 0);
         }
@@ -616,6 +653,7 @@ internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
                     pes.State = PesState.Skip;
                     return true;
                 }
+                if (status == Status.NoStream) throw new SharpFFException(ErrorCode.NoMemory, "Cannot allocate memory");
                 if (status == Status.End || IO.Eof) return false;
             }
         }

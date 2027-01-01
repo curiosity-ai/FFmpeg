@@ -77,6 +77,7 @@ internal sealed class Mp3Demuxer : Demuxer
         if (IO.CanSeek) _fileSize = IO.Length;
         _useToc = Options.Bool("usetoc");
         if (!ParseVbrTags(st, off)) IO.Seek(off);
+        Ogg.ReplayGain.Export(st, Metadata);
 
         off = IO.Position;
         int i;
@@ -93,7 +94,7 @@ internal sealed class Mp3Demuxer : Demuxer
         else if (i > 0) Log.Verbose($"Skipping {i} bytes of junk at {off}.");
         IO.Seek(off + i);
         DataOffset = IO.Position;
-        foreach (ref var e in st.PacketIndex.Span) e.Pos += DataOffset; // relative to the end of the Xing header
+        foreach (ref var e in st.PacketIndex.Span) e.Pos += DataOffset; // relative to the end of the Xing and VBRI headers
         Id3.Apply(extra, this, NewStream);
     }
 
@@ -101,9 +102,9 @@ internal sealed class Mp3Demuxer : Demuxer
     private int Check(long pos, out uint header)
     {
         header = 0;
-        IO.Seek(pos);
-        var b = IO.Peek(4);
-        if (b.Length < 4) return SeekFailed;
+        if (!IO.TrySkip(pos - IO.Position)) return SeekFailed; // stays where it was, which matters after a failed seek
+        Span<byte> b = stackalloc byte[4];
+        if (IO.ReadExact(b) < 4) return SeekFailed;
         header = BinaryPrimitives.ReadUInt32BigEndian(b);
         return MpaHeader.Decode(header, out var h) == 0 ? h.FrameSize : WrongHeader;
     }
@@ -182,7 +183,10 @@ internal sealed class Mp3Demuxer : Demuxer
         if ((v & 8) != 0) IO.ReadU32BE();
         Span<byte> version = stackalloc byte[9];
         IO.ReadExact(version);
-        IO.Skip(12); // revision, lowpass, replay gain, flags, bitrate
+        IO.Skip(2); // revision, lowpass
+        uint peak = (uint)MathUtil.Rescale(IO.ReadU32BE(), 100000, 1 << 23);
+        int track = Gain(IO.ReadU16BE(), 1), album = Gain(IO.ReadU16BE(), 2);
+        IO.Skip(2); // flags, bitrate
         v = IO.ReadU24BE();
         if (version[..4].SequenceEqual("LAME"u8) || version[..4].SequenceEqual("Lavf"u8) || version[..4].SequenceEqual("Lavc"u8))
         {
@@ -203,10 +207,14 @@ internal sealed class Mp3Demuxer : Demuxer
         IO.Skip(length);
         if (IO.ReadU16BE() == crc)
         {
+            Ogg.ReplayGain.ExportRaw(st, track, peak, album, 0);
             int n = version.IndexOf((byte)0);
             Meta.Set(st.Metadata, "encoder", Encoding.Latin1.GetString(n < 0 ? version : version[..n]));
         }
     }
+
+    /// <summary>One of the two gains of the LAME tag, if it is the wanted kind.</summary>
+    private static int Gain(int v, int kind) => v >> 13 != kind ? int.MinValue : (v & 511) * 10000 * ((v & 512) != 0 ? -1 : 1);
 
     /// <summary>ff_crcA001_update with initial value 0 (CRC-16/ARC).</summary>
     private static ushort CrcA001(ReadOnlySpan<byte> d)
@@ -247,12 +255,17 @@ internal sealed class Mp3Demuxer : Demuxer
     /// <summary>read_xing_toc.</summary>
     private void ReadToc(MediaStream st, long duration)
     {
-        long size = _headerFileSize != 0 ? _headerFileSize : Math.Max(IO.Length, 0);
-        bool fill = (_useToc || FastSeek) && duration > 0 && size > 0;
+        bool fill = (_useToc || FastSeek) && duration > 0;
+        long size = _headerFileSize;
+        if (size == 0 && (size = IO.Length) <= 0)
+        {
+            Log.Warn("Cannot determine file size, skipping TOC table.");
+            (fill, size) = (false, 0);
+        }
         for (int i = 0; i < 100; i++)
         {
-            int b = IO.ReadByte();
-            if (fill) AddIndexEntry(st, MathUtil.Rescale(Math.Max(b, 0), size, 256), MathUtil.Rescale(i, duration, 100), 0, 0, IndexFlags.Keyframe);
+            byte b = IO.ReadByte();
+            if (fill) AddIndexEntry(st, MathUtil.Rescale(b, size, 256), MathUtil.Rescale(i, duration, 100), 0, 0, IndexFlags.Keyframe);
         }
         if (fill) _haveToc = true;
     }
@@ -263,6 +276,8 @@ internal sealed class Mp3Demuxer : Demuxer
         const int Window = 4096, MinValid = 3;
         int dir = (flags & SeekFlags.Backward) != 0 ? -1 : 1, bestScore = 999;
         long best = target;
+        IO.Seek(Math.Max(target - Window, 0));
+        if (!IO.TrySkip(target - IO.Position)) return -1;
         for (int i = 0; i < Window; i++)
         {
             long pos = target + (dir > 0 ? i - Window / 4 : -i), candidate = -1;

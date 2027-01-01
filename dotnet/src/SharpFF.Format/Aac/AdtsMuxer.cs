@@ -39,10 +39,10 @@ public sealed class AdtsMuxer : Muxer
     public override void WriteHeader()
     {
         if (Streams.Count != 1 || Streams[0].Par.CodecId != CodecId.Aac) throw SharpFFException.InvalidArgument("adts: exactly one AAC audio stream is required");
-        _apeTag = Options.GetInt("write_apetag", 0) != 0;
-        _mpegId = Options.GetInt("write_mpeg2", 0) != 0 ? 1u : 0;
+        _apeTag = Options.GetBool("write_apetag", 0) != 0;
+        _mpegId = Options.GetBool("write_mpeg2", 0) != 0 ? 1u : 0;
         if (Streams[0].Par.ExtraData is { Length: > 0 } extra) DecodeExtraData(extra);
-        if (Options.GetInt("write_id3v2", 0) != 0) Id3Writer.WriteSimple(this, 4);
+        if (Options.GetBool("write_id3v2", 0) != 0) Id3Writer.WriteSimple(this, 4);
     }
 
     public override void WritePacket(Packet pkt)

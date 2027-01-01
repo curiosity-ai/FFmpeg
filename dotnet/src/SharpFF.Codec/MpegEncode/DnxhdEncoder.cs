@@ -65,7 +65,7 @@ internal sealed class DnxhdEncoder : MpvEnc
         if (w < 256 || h < 120) throw Invalid("Input dimensions too small, input must be at least 256x120");
         if (w > 65535 || h > 65535) throw Invalid("Input dimensions too large");
         if (_interlaced && _hr) throw Invalid("Interlaced encoding is not supported for DNxHR profiles.");
-        if (Opt.Trellis != 0) throw SharpFFException.NotSupported("trellis quantisation for DNxHD");
+        if (Opt.Trellis != 0 && _depth == 8) throw SharpFFException.NotSupported("trellis quantisation for 8 bit DNxHD");
         if (_qmax <= 1) throw Invalid("qmax must be at least 2");
         _table = DnxhdTables.Get((uint)_cid)!;
         _rd = Opt.Mbd == 2;
@@ -343,6 +343,7 @@ internal sealed class DnxhdEncoder : MpvEnc
         if (_depth == 10) DnxhdIdct.Transform10(t);
         else if (IdctAlgo == IdctKind.Simple) SimpleIdct.Transform(t, true);
         else if (IdctAlgo == IdctKind.Int) JRevDct.Transform(t);
+        else if (IdctAlgo == IdctKind.Faan) FaanIdct.Transform(t);
         else throw SharpFFException.NotSupported("the Xvid IDCT for DNxHD"); // C fails an assertion
         var sum = Vector256<int>.Zero;
         for (int i = 0; i < 64; i += 16)

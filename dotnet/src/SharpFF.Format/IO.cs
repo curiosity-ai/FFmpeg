@@ -81,9 +81,6 @@ public sealed class IOReader : IDisposable
     /// <summary>Whether Seek can go there: forwards always, backwards in a stream that cannot seek only within the buffer.</summary>
     internal bool CanReach(long pos) => _s.CanSeek || pos >= _bufStart;
 
-    /// <summary>A seek tried to read beyond the end.</summary>
-    internal void HitEnd() => Eof = true;
-
     private bool _keep;
 
     /// <summary>
@@ -320,18 +317,40 @@ public sealed class IOReader : IDisposable
         return pos;
     }
 
+    private const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
+
     /// <summary>
     /// avio_seek moves over short distances by reading on, and fails when the file ends before the target; longer seeks behind the end succeed.
-    /// The position of C's buffer is estimated.
+    /// The position of C's buffer is estimated: buffers start at multiples of their size.
     /// </summary>
-    internal bool SeekWouldFail(long pos)
-    {
-        const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
-        return Length >= 0 && pos > Length && pos <= Math.Min(Length, (Position + Block - 1) / Block * Block) + Block;
-    }
+    internal bool SeekWouldFail(long pos) =>
+        pos > Position && CanSeek && Length is var length && pos > length && pos <= Math.Max(Position, Math.Min(length, BufferEnd)) + Block;
+
+    private long BufferEnd => Math.Max((Position + Block - 1) / Block, 1) * Block;
 
     /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
     public void Skip(long n) { if (n != 0) Seek(Position + n); }
+
+    /// <summary>Like <see cref="SeekWouldFail"/>, and if so moves to where C stands then: the start of the last block that it has read.</summary>
+    internal bool ShortSeekFails(long target)
+    {
+        if (Remaining(target - Position) >= target - Position || !SeekWouldFail(target)) return false;
+        long end = BufferEnd, last = (Length - 1) / Block * Block;
+        if (last >= end) Seek(last);
+        Eof = true;
+        return true;
+    }
+
+    /// <summary>
+    /// avio_skip whose result is checked. C does not notice a seek beyond the end of a file, except for a short step: that
+    /// reads the rest, finds the end and fails with AVERROR_EOF, and so do streams that cannot seek.
+    /// </summary>
+    internal bool TrySkip(long n)
+    {
+        if (n > 0 ? ShortSeekFails(Position + n) : Position + n < 0) return false;
+        Skip(n);
+        return CanSeek || !Eof;
+    }
 
     public void Dispose()
     {

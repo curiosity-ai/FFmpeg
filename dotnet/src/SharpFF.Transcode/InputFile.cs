@@ -199,6 +199,7 @@ internal sealed class InputFile : IDisposable
             b.Merge = e.Merge = new(b.St, e.St);
             (e.IsEnhancement, e.St.Discard) = (true, false);
         }
+        foreach (var p in Demuxer.Programs) p.Discard = !p.StreamIndexes.Exists(i => !Streams[i].St.Discard); // discard_unused_programs
         Finished = !Streams.Exists(static s => s.Used);
     }
 
