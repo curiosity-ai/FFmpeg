@@ -180,7 +180,10 @@ internal sealed partial class MatroskaDemuxer
         long cues = SeekHeads.Find(static s => s.Id == MkvId.Cues) is { } head ? unchecked((long)head.Pos + _segmentStart) : throw new SharpFFException(ErrorCode.Failed, "Error parsing Cues"), end = -1, before = IO.Position;
         if (TrySeek(cues))
         {
-            if (ReadNum(4, out ulong id, true) < 0 || id != (MkvId.Cues & 0xfffffff) || ReadLength(out ulong length) is < 0) throw SharpFFException.InvalidData("no cues");
+            int read = ReadNum(4, out ulong id, true);
+            if (read < 0) throw Error(read);
+            if (id != (MkvId.Cues & 0xfffffff)) throw SharpFFException.InvalidData("no cues");
+            if ((read = ReadLength(out ulong length)) < 0) throw Error(read);
             end = unchecked(IO.Position + (long)length - 1);
         }
         TrySeek(before);
