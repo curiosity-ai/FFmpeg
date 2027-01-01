@@ -133,7 +133,7 @@ internal sealed class Vp56Decoder : Decoder
     public Vp56Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _hasAlpha = par.CodecId == CodecId.Vp6a;
-        _avctx = new AvCtx { Width = par.Width, Height = par.Height, CodedWidth = par.Width, CodedHeight = par.Height, Extradata = par.ExtraData };
+        _avctx = new AvCtx { SkipLoopFilter = options.Discard("skip_loop_filter"), Width = par.Width, Height = par.Height, CodedWidth = par.Width, CodedHeight = par.Height, Extradata = par.ExtraData };
         bool vp5 = par.CodecId == CodecId.Vp5, flip = vp5 || par.CodecId == CodecId.Vp6;
         _s = Vp56.Create(_avctx, vp5, flip);
         if (_hasAlpha) _s.AlphaContext = Vp56.Create(_avctx, false, false);

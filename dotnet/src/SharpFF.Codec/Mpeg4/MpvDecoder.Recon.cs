@@ -1,5 +1,6 @@
 // Port of ff_mpv_reconstruct_mb of libavcodec/mpegvideo_dec.c, libavcodec/mpegvideo_unquantize.c, libavcodec/mpegvideo_motion.c and
 // the loop filter of libavcodec/h263.c for H.263 type codecs (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using SharpFF.Codec.Dsp;
@@ -54,6 +55,8 @@ internal abstract partial class MpvDecoder
                 op = OpAvg;
             }
             if ((MvDir & DirBackward) != 0) Motion(1, NextPic!, op);
+            if (_skipIdct >= CodecOptions.DiscardNonRef && (PictType == PictureType.B || _skipIdct >= CodecOptions.DiscardNonKey && PictType != PictureType.I
+                || _skipIdct >= CodecOptions.DiscardAll)) return;
             if (UnquantInter != 0)
             {
                 AddDequant(0, cur.B0, Dest0, dctLine, QScale);
@@ -86,8 +89,8 @@ internal abstract partial class MpvDecoder
     protected void AddDct(int i, byte[] dst, int offset, int stride)
     {
         if (BlockLastIndex[i] < 0) return;
-        if (XvidTransform) XvidIdct.Add(BlockSpan(i), dst.AsSpan(offset), stride);
-        else if (Wmv2Transform) Wmv2Dsp.Add(BlockSpan(i), dst.AsSpan(offset), stride);
+        if (Wmv2Transform) Wmv2Dsp.Add(BlockSpan(i), dst.AsSpan(offset), stride);
+        else if (Idct != IdctKind.Simple) DecoderIdct.Add(Idct, BlockSpan(i), dst.AsSpan(offset), stride);
         else SimpleIdct.AddTransposed(BlockSpan(i), dst.AsSpan(offset), stride);
     }
 
@@ -129,8 +132,8 @@ internal abstract partial class MpvDecoder
             }
             block[0] = dc;
         }
-        if (XvidTransform) XvidIdct.Put(block, dst.AsSpan(offset), stride);
-        else if (Wmv2Transform) Wmv2Dsp.Put(block, dst.AsSpan(offset), stride);
+        if (Wmv2Transform) Wmv2Dsp.Put(block, dst.AsSpan(offset), stride);
+        else if (Idct != IdctKind.Simple) DecoderIdct.Put(Idct, block, dst.AsSpan(offset), stride);
         else SimpleIdct.PutTransposed(block, dst.AsSpan(offset), stride);
     }
 

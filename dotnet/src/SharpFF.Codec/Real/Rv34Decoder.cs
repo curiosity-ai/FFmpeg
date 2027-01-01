@@ -223,6 +223,8 @@ internal sealed class Rv34Decoder : Decoder
     private static int Distance(int a, int b) => a - b + 8192 & 0x1FFF;
 
     /// <summary>ff_rv34_decode_frame.</summary>
+    protected override bool HandlesSkipFrame => true;
+
     protected override void Decode(Packet packet)
     {
         var (r, a, si) = (_r, _avctx, _si);
@@ -242,6 +244,7 @@ internal sealed class Rv34Decoder : Decoder
         InitGetBits8(r.Gb, buf + offset, size - offset);
         if (Rv34.ParseHeader(r, si) < 0 || si.Start != 0) throw SharpFFException.InvalidData("First slice header is incorrect");
         bool faultyB = s.LastPic.PtrOrNull is null && si.Type == AV_PICTURE_TYPE_B;
+        if (Skips((PictureType)si.Type)) return;
         if (r.MbNumLeft > 0) s.Er.FrameEnd(); // the last frame was not complete
         if (s.Width != si.Width || s.Height != si.Height)
         {

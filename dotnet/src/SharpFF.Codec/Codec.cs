@@ -53,6 +53,15 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    public bool LowDelay => HasFlag("flags", "low_delay") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 19) != 0);
+    /// <summary>AV_CODEC_FLAG_GRAY: only the decoders of which the C version looks at it without CONFIG_GRAY.</summary>
+    internal bool Gray => HasFlag("flags", "gray") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 13) != 0);
+
+    /// <summary>AVDISCARD_* of -skip_frame, -skip_idct and -skip_loop_filter.</summary>
+    internal const int DiscardNonRef = 8, DiscardNonIntra = 24, DiscardNonKey = 32, DiscardAll = 48;
+    internal int Discard(string name) => !TryGetValue(name, out var s) ? 0
+        : s switch { "none" => -16, "default" => 0, "noref" => DiscardNonRef, "bidir" => 16, "nointra" => DiscardNonIntra, "nokey" => DiscardNonKey, "all" => DiscardAll, _ => GetInt(name, 0) };
+
     /// <summary>-export_side_data, the AV_CODEC_EXPORT_DATA_* flags.</summary>
     internal int ExportSideData => GetFlags("export_side_data", 0, ("mvs", 1), ("prft", 2), ("venc_params", 4), ("film_grain", 8), ("enhancements", 16));
     /// <summary>AV_CODEC_FLAG2_EXPORT_MVS.</summary>
@@ -110,6 +119,14 @@ public abstract partial class Decoder : IDisposable
     {
         (Par, Options) = (par.Clone(), options);
         Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
+        SkipFrame = options.Discard("skip_frame");
+        if (SkipFrame >= CodecOptions.DiscardNonRef && !HandlesSkipFrame && (par.CodecId is CodecId.H264 or CodecId.Hevc or CodecId.Av1
+            or CodecId.Svq3 or CodecId.Vp3 or CodecId.Theora or CodecId.Vp4 or CodecId.Vp8)) throw SharpFFException.NotSupported($"skip_frame for {par.CodecId}");
+        if (options.Discard("skip_loop_filter") >= CodecOptions.DiscardNonRef && par.CodecId is CodecId.H264 or CodecId.Hevc or CodecId.Mss2
+            or CodecId.Vp3 or CodecId.Theora or CodecId.Vp4 or CodecId.Vp8) throw SharpFFException.NotSupported($"skip_loop_filter for {par.CodecId}");
+        if (options.GetInt("lowres", 0) > 0 && par.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.H261 or CodecId.H263 or CodecId.H263p or CodecId.Flv1
+            or CodecId.Msmpeg4v1 or CodecId.Msmpeg4v2 or CodecId.Msmpeg4v3 or CodecId.Wmv1 or CodecId.Rv10 or CodecId.Rv20 or CodecId.Mjpeg or CodecId.Mjpegb
+            or CodecId.Mxpeg or CodecId.Sp5x or CodecId.Amv or CodecId.Thp or CodecId.Jpeg2000) throw SharpFFException.NotSupported($"lowres for {par.CodecId}");
         AllKeyFrames = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
@@ -119,6 +136,12 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     public CodecParameters Par { get; private set; }
     protected CodecOptions Options { get; }
+    /// <summary>skip_frame; decoders of which the C version looks at it override <see cref="HandlesSkipFrame"/>.</summary>
+    protected int SkipFrame { get; }
+    protected virtual bool HandlesSkipFrame => false;
+    /// <summary>The test of most decoders with B-frames.</summary>
+    protected bool Skips(PictureType type) => SkipFrame >= CodecOptions.DiscardNonRef
+        && (type == PictureType.B || SkipFrame >= CodecOptions.DiscardNonKey && type != PictureType.I || SkipFrame >= CodecOptions.DiscardAll);
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
     /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>

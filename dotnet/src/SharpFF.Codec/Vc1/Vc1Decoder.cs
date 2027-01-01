@@ -139,7 +139,7 @@ internal sealed class Vc1Decoder : Decoder
     }
 
     private readonly VC1Context _v;
-    private readonly AvCtx _avctx = new();
+    private readonly AvCtx _avctx;
     private readonly bool _image, _advanced;
     private readonly List<Slice> _slices = [];
     private readonly bool _exportVectors;
@@ -148,9 +148,11 @@ internal sealed class Vc1Decoder : Decoder
     private int _size;
     private PtsCorrection _ptsCorrection = new();
 
+    protected override bool HandlesSkipFrame => true;
+
     public Vc1Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        var a = _avctx;
+        var a = _avctx = new AvCtx { SkipLoopFilter = options.Discard("skip_loop_filter") };
         a.CodecId = (int)par.CodecId;
         (a.Width, a.Height, a.CodedWidth, a.CodedHeight) = (par.Width, par.Height, par.Width, par.Height);
         a.SampleAspectRatio = par.SampleAspectRatio;
@@ -381,6 +383,7 @@ internal sealed class Vc1Decoder : Decoder
         if (s.MbHeight >> v.FieldMode == 0) throw SharpFFException.InvalidData("image too short");
         if (!_image) SyncPar();
         if (s.LastPic.PtrOrNull is null && s.PictType == AV_PICTURE_TYPE_B) return;
+        if (Skips((PictureType)s.PictType)) return;
 
         s.FrameStart();
         var cur = s.CurPic.Ptr;
