@@ -103,11 +103,11 @@ internal sealed class H264HeaderReader : HeaderReader
             Par.ColorRange = sps.VideoFullRange > 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
             if (sps.ColourDescriptionPresent) (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) = (sps.ColourPrimaries, sps.Transfer, sps.Matrix);
         }
-        if (sei.AltTransferPresent && sei.AltTransfer is >= 1 and <= 18 and not (2 or 3)) Par.ColorTransfer = sei.AltTransfer;
+        if (sei.AltTransferPresent && sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = sei.AltTransfer;
         Par.ChromaLocation = sps.ChromaLocation;
         Par.PixelFormat = H264StreamInfo.PixelFormatOf(sps, Par);
         Par.BitsPerRawSample = sps.BitDepthLuma;
-        Par.SampleAspectRatio = sps.Sar;
+        Par.SampleAspectRatio = LosslessVideo.Ffv1Decoder.CheckSar(Par.Width, Par.Height, sps.Sar) ? sps.Sar : new(0, 1);
         if (sps.TimingInfoPresent) Par.FrameRate = Rational.Reduce((uint)_x264Build < 44u ? sps.TimeScale * 2L : sps.TimeScale, sps.NumUnitsInTick * 2L, 1 << 30);
     }
 

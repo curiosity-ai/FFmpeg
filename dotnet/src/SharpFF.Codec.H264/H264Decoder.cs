@@ -722,7 +722,7 @@ internal sealed partial class H264Decoder : Decoder
     private void SliceHeaderInit()
     {
         var s = Ps.Sps!;
-        Par.SampleAspectRatio = s.Sar;
+        Par.SampleAspectRatio = LosslessVideo.Ffv1Decoder.CheckSar(Par.Width, Par.Height, s.Sar) ? s.Sar : new(0, 1);
         if (s.TimingInfoPresent)
         {
             long den = s.TimeScale;
@@ -804,7 +804,7 @@ internal sealed partial class H264Decoder : Decoder
                 (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) = (sps.ColourPrimaries, sps.Transfer, sps.Matrix);
             }
         }
-        if (Sei.AltTransferPresent && Sei.AltTransfer is >= 1 and <= 18 and not (2 or 3)) Par.ColorTransfer = Sei.AltTransfer;
+        if (Sei.AltTransferPresent && Sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = Sei.AltTransfer;
         Par.ChromaLocation = sps.ChromaLocation;
 
         if (!ContextInitialized || mustReinit || needsReinit)
