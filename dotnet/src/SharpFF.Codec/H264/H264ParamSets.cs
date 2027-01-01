@@ -80,6 +80,10 @@ public sealed class H264ParamSets
     public const int MaxSps = 32, MaxPps = 256, MaxDpbFrames = 16;
 
     public readonly H264Sps?[] SpsList = new H264Sps?[MaxSps];
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop;
+    /// <summary>-strict strict or higher.</summary>
+    public bool Strict;
     public readonly H264Pps?[] PpsList = new H264Pps?[MaxPps];
     public H264Pps? Pps;
     public H264Sps? Sps;
@@ -329,6 +333,7 @@ public sealed class H264ParamSets
             int stepX = s.ChromaFormatIdc is 1 or 2 ? 2 : 1;
             int stepY = (2 - s.FrameMbsOnly) << (s.ChromaFormatIdc == 1 ? 1 : 0);
             uint maxX = (uint)(int.MaxValue / 4 / stepX), maxY = (uint)(int.MaxValue / 4 / stepY);
+            if (IgnoreCrop) (l, r, t, b) = (0, 0, 0, 0);
             if (l > maxX || r > maxX || t > maxY || b > maxY ||
                 (l + r) * (uint)stepX >= (uint)(16 * s.MbWidth) || (t + b) * (uint)stepY >= (uint)(16 * s.MbHeight)) return false;
             s.CropLeft = (int)l * stepX;
@@ -341,7 +346,7 @@ public sealed class H264ParamSets
         if (gb.Left < 0 && !ignoreTruncation) return false;
 
         // derive the maximum delay from the level if it is not stored
-        if (!s.BitstreamRestriction && s.RefFrameCount != 0)
+        if (!s.BitstreamRestriction && (s.RefFrameCount != 0 || Strict))
         {
             s.NumReorderFrames = MaxDpbFrames - 1;
             for (int i = 0; i < LevelMaxDpbMbs.Length; i += 2)
@@ -424,7 +429,8 @@ public sealed class H264ParamSets
     }
 
     /// <summary>ff_h264_decode_picture_parameter_set.</summary>
-    public bool DecodePps(ref H264Bits gb)
+    /// <param name="extension">Read the part after redundant_pic_cnt_present_flag.</param>
+    public bool DecodePps(ref H264Bits gb, bool extension = true)
     {
         int start = gb.Pos >> 3, end = gb.End, bits = gb.Left;
         int id = gb.Ue();
@@ -455,7 +461,7 @@ public sealed class H264ParamSets
         sps.ScalingMatrix4.CopyTo(p.ScalingMatrix4, 0);
         sps.ScalingMatrix8.CopyTo(p.ScalingMatrix8, 0);
         bool noMore = sps.ProfileIdc is 66 or 77 or 88 && (sps.ConstraintSetFlags & 7) != 0;
-        if (end - gb.Pos > 0 && !noMore)
+        if (extension && end - gb.Pos > 0 && !noMore)
         {
             p.Transform8x8Mode = gb.Get1() != 0;
             if (DecodeScalingMatrices(ref gb, sps, p, gb.Get1() != 0, p.ScalingMatrix4, p.ScalingMatrix8) < 0) return false;

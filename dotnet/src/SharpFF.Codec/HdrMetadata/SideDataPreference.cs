@@ -10,7 +10,7 @@ internal static class SideDataPreference
     public static ulong Parse(CodecOptions options)
     {
         if (!options.TryGetValue("side_data_prefer_packet", out var list) || list.Length == 0) return 0;
-        if (list == "-1") return ulong.MaxValue;
+        if (list is "-1" or "all") return ulong.MaxValue;
         ulong mask = 0;
         foreach (string name in list.Split(','))
         {

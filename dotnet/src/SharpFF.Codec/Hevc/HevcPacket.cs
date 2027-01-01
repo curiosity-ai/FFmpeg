@@ -249,8 +249,9 @@ internal sealed class HevcSei
     /// <summary>decode_nal_sei_decoded_picture_hash.</summary>
     private void DecodeHash(ReadOnlySpan<byte> payload)
     {
-        if (payload.Length == 0 || payload[0] != 0) return; // CRC and checksum are not verified
+        if (payload.Length > 0 && payload[0] != 0) return; // CRC and checksum are not verified
         HashIsMd5 = true;
+        if (payload.Length == 0) return;
         var md5 = payload.Slice(1, Math.Min(48, payload.Length - 1));
         md5.CopyTo(Md5);
     }
@@ -324,6 +325,7 @@ internal sealed class HevcSei
                 ActiveSpsId = (int)id;
                 return true;
             case 136: DecodeTimecode(gb); return true;
+            case 256: DecodeHash(payload); return true; // mismatched value from HM 8.1
             case 176:
                 return DecodeReferenceDisplays(gb);
             case 147:

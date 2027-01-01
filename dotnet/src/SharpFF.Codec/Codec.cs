@@ -53,6 +53,29 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    /// <summary>-export_side_data, the AV_CODEC_EXPORT_DATA_* flags.</summary>
+    internal int ExportSideData => GetFlags("export_side_data", 0, ("mvs", 1), ("prft", 2), ("venc_params", 4), ("film_grain", 8), ("enhancements", 16));
+    /// <summary>AV_CODEC_FLAG2_EXPORT_MVS.</summary>
+    internal bool ExportVectors => HasFlag("flags2", "export_mvs") || (Flags2 & 1 << 28) != 0 || (ExportSideData & 1) != 0;
+
+    private bool HasFlag(string name, string flag)
+    {
+        if (!TryGetValue(name, out var s)) return false;
+        // the other names are checked elsewhere
+        int i = s.LastIndexOf(flag, StringComparison.Ordinal);
+        return i >= 0 && (i == 0 || s[i - 1] != '-');
+    }
+    private int Flags2 => TryGetValue("flags2", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v : 0;
+    /// <summary>AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool ShowAll => HasFlag("flags2", "showall") || (Flags2 & 1 << 22) != 0;
+    /// <summary>AV_CODEC_FLAG_OUTPUT_CORRUPT or AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool OutputCorrupt => HasFlag("flags", "output_corrupt") || ShowAll || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 8) != 0);
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop => HasFlag("flags2", "ignorecrop") || (Flags2 & 1 << 16) != 0;
+
+    /// <summary>strict_std_compliance.</summary>
+    public int Strict => !TryGetValue("strict", out var s) ? 0 : s switch { "very" => 2, "strict" => 1, "normal" => 0, "unofficial" => -1, "experimental" => -2, _ => GetInt("strict", 0) };
+
     private static SharpFFException OutOfRange(string name, string s) => SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range");
     private static SharpFFException Unparsable(string name, string s) => SharpFFException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
     /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>
@@ -99,7 +122,8 @@ public abstract partial class Decoder : IDisposable
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
     /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>
-    protected bool ExportFilmGrain => Options.TryGetValue("export_side_data", out var s) && s.Contains("film_grain");
+    protected bool ExportFilmGrain => _exportFilmGrain ??= (Options.ExportSideData & 8) != 0;
+    private bool? _exportFilmGrain;
     protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
@@ -211,6 +235,17 @@ public abstract partial class Decoder : IDisposable
         else _open.Frames.Enqueue(frame);
     }
 
+    /// <summary>fill_frame_props: what the picture was not given at its start, but the stream knows when it comes out.</summary>
+    protected void FillColorProperties(Frame f)
+    {
+        if (f.ColorPrimaries == 2) f.ColorPrimaries = Par.ColorPrimaries;
+        if (f.ColorTransfer == 2) f.ColorTransfer = Par.ColorTransfer;
+        if (f.ColorSpace == 2) f.ColorSpace = Par.ColorSpace;
+        if (f.ColorRange == ColorRange.Unspecified) f.ColorRange = Par.ColorRange;
+        if (f.ChromaLocation == 0) f.ChromaLocation = Par.ChromaLocation;
+        if (f.SampleAspectRatio.Num == 0) f.SampleAspectRatio = Par.SampleAspectRatio;
+    }
+
     /// <summary>
     /// AV_PKT_FLAG_DISCARD of the current packet. Video decoders pass it on as FrameFlags.Discard with the other packet properties
     /// (SetTiming does it); Output then drops the frame. Frames that will be dropped must not take part in the timestamp correction.
@@ -319,10 +354,16 @@ public abstract partial class Decoder : IDisposable
         return -1;
     }
 
+    /// <summary>avctx->decoded_side_data: frame side data from the extradata, for all frames.</summary>
+    protected List<SideData>? DecodedSideData { get; set; }
+
     /// <summary>The side data of ff_decode_frame_props: what the stream and the packet say about the picture or the samples.</summary>
     protected void CopySideData(Frame f, Packet p)
     {
         if (Par.SideData.Count > 0) CopySideData(f, Par.SideData, SideDataMap[..(2 * GlobalTypes)]);
+        if (DecodedSideData is { } decoded)
+            foreach (var s in decoded)
+                if (f.SideData is null || !f.SideData.Exists(x => x.Type == s.Type)) (f.SideData ??= []).Add(s);
         if (p.SideData is not { Count: > 0 } list) return;
         CopySideData(f, list, SideDataMap);
         if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);

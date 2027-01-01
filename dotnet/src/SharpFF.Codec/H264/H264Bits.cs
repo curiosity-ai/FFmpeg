@@ -21,10 +21,11 @@ public struct H264Bits
     /// <summary>Absolute bit position of the end of the data.</summary>
     public int End;
     /// <summary>The position never gets higher than this.</summary>
-    private readonly int _limit;
+    private int _limit;
 
-    /// <param name="stops">The reader stops 8 bits after the end, as in C files without UNCHECKED_BITSTREAM_READER.</param>
-    public H264Bits(byte[] buf, int byteOffset, int sizeBits, bool stops = false)
+    /// <param name="stops">The reader stops 8 bits after the end, as in C files without UNCHECKED_BITSTREAM_READER (of the H.264 ones all but
+    /// h264_cavlc.c, h264_cabac.c and h264_parser.c). Reads there get the last of these bits and what follows them in memory.</param>
+    public H264Bits(byte[] buf, int byteOffset, int sizeBits, bool stops = true)
     {
         Buf = buf;
         Pos = byteOffset * 8;
@@ -32,6 +33,11 @@ public struct H264Bits
         _limit = (buf.Length - 8) * 8;
         if (stops) _limit = Math.Min(_limit, End + 8);
     }
+
+    /// <summary>Continues without the limit of 8 bits after the end.</summary>
+    public void RunOn() => _limit = (Buf.Length - 8) * 8;
+    /// <summary>Goes back to the limit of 8 bits after the end.</summary>
+    public void Stop() => _limit = Math.Min((Buf.Length - 8) * 8, End + 8);
 
     public readonly int Left { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => End - Pos; }
 
@@ -72,7 +78,7 @@ public struct H264Bits
     public int Get1()
     {
         int v = (Buf[Pos >> 3] >> (7 - (Pos & 7))) & 1;
-        if (Pos < End + 8) Pos++;
+        if (Pos < _limit) Pos++;
         return v;
     }
 

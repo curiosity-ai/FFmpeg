@@ -12,9 +12,8 @@ internal static class SideDataExport
     private const int T16x8 = 1 << 4, T8x16 = 1 << 5, T8x8 = 1 << 6, Interlaced = 1 << 7;
     public const int H264 = 1, Mpeg2 = 2;
 
-    private static bool Has(CodecOptions o, string name) => o.TryGetValue("export_side_data", out var s) && s.Contains(name);
-    public static bool WantsVectors(CodecOptions o) => Has(o, "mvs") || o.TryGetValue("flags2", out var f) && f.Contains("export_mvs");
-    public static bool WantsQuantisers(CodecOptions o) => Has(o, "venc_params");
+    public static bool WantsVectors(CodecOptions o) => o.ExportVectors;
+    public static bool WantsQuantisers(CodecOptions o) => (o.ExportSideData & 4) != 0;
 
     /// <summary>One 16x16 block for each macroblock.</summary>
     /// <param name="qscale">Starts at the first macroblock.</param>

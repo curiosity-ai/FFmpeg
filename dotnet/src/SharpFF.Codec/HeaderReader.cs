@@ -67,28 +67,75 @@ internal sealed class H264HeaderReader : HeaderReader
     private readonly H264Parser _parser = new();
     private readonly int[] _lastPocs = new int[H264ParamSets.MaxDpbFrames];
     private readonly int _callerWidth, _callerHeight;
-    private int _pictures, _x264Build = -1, _lastStructure = Pict.Frame, _lastFrameNum = -1;
+    private readonly bool _strict, _outputCorrupt;
+    private int _x264Build = -1;
+    private (int, int, PixelFormat) _format = (0, 0, PixelFormat.None);
 
     public H264HeaderReader(CodecParameters par, CodecOptions options) : base(par, options)
     {
         (_callerWidth, _callerHeight) = (Par.Width, Par.Height);
         Par.PixelFormat = PixelFormat.None;
         _parser.Configure(Par);
+        _parser.ActAsDecoder(options, Par.CodecTag);
+        _strict = options.Strict >= 1;
+        _outputCorrupt = options.OutputCorrupt;
         _lastPocs.AsSpan().Fill(int.MinValue);
     }
+
+    public override int NumReorderFrames => _parser.ParamSets.Sps?.NumReorderFrames ?? -1;
 
     protected override void Decode(Packet packet)
     {
         _parser.ParseComplete(packet.Data);
         var (last, sei, poc, structure, frameNum) = _parser.Last;
         if (sei.X264Build >= 0) _x264Build = sei.X264Build;
+        _hasRecoveryPoint |= sei.RecoveryFrameCnt != -1;
         if (last is not { } sps) return;
         Export(sps, sei);
-        bool second = structure != Pict.Frame && _lastStructure == Pict.Frame - structure && frameNum == _lastFrameNum;
-        (_lastStructure, _lastFrameNum) = (second ? Pict.Frame : structure, frameNum);
-        if (second) return;
-        UpdateDelay(sps, poc);
-        if (++_pictures > Par.VideoDelay) CountFrame();
+        if (sps.BitstreamRestriction) Par.VideoDelay = Math.Max(Par.VideoDelay, sps.NumReorderFrames);
+        var mark = _parser.LastMarking;
+        if (mark.IsIdr)
+        {
+            _lastPocs.AsSpan().Fill(int.MinValue);
+            _prevFrameNum = _shortRefs = 0;
+            _hasRecoveryPoint = true;
+        }
+        bool second = _firstField is { } first && structure == Pict.Frame - first.Structure && frameNum == first.FrameNum;
+        if (second) poc = Math.Min(poc, _firstField!.Value.Poc);
+        else if (frameNum != _prevFrameNum && frameNum != (_prevFrameNum + 1 & (1 << sps.Log2MaxFrameNum) - 1) && !sps.GapsInFrameNumAllowed) _lastPocs.AsSpan().Fill(int.MinValue);
+        if (mark.HasSecondField) poc = Math.Min(poc, mark.SecondPoc);
+        _prevFrameNum = mark.HasReset ? 0 : frameNum;
+        bool complete = second || structure == Pict.Frame || mark.HasSecondField;
+        if (!complete && _firstField is not null) _missingFields++;
+        else if (complete && structure != Pict.Frame) _missingFields = 0;
+        _firstField = complete ? null : (structure, frameNum, poc);
+        if (complete || _missingFields > 1) SelectOutput(sps, poc, mark.IsIdr);
+        if (mark.HasReset)
+        {
+            _lastPocs.AsSpan().Fill(int.MinValue);
+            _shortRefs = 0;
+            _nextReset = true;
+            if (complete && !_currentIsOut) _delayed[^1] = _delayed[^1] with { Reset = true };
+        }
+        if (mark.IsReference && !second) _shortRefs = Math.Min(_shortRefs + 1, Math.Max(sps.RefFrameCount, 1));
+        if (_parser.PictureType == PictureType.I && IsAccessPoint(structure != Pict.Frame ? 1 : 0))
+        {
+            if (Par.VideoDelay == 0) _recovered = true;
+            if (_currentIsOut) _output = _output is { } c ? c with { Recovered = true } : null;
+            else if (_delayed.Count > 0) _delayed[^1] = _delayed[^1] with { Recovered = true };
+        }
+        if (_output is { } o && (o.Recovered || _recovered || _outputCorrupt)) CountFrame();
+        _output = null;
+        _currentIsOut = false;
+    }
+
+    /// <summary>"Detect unmarked random access points" of ff_h264_execute_ref_pic_marking.</summary>
+    private bool IsAccessPoint(int field)
+    {
+        int c0 = 0, c1 = 0;
+        foreach (var pps in _parser.ParamSets.PpsList)
+            if (pps is not null) (c0, c1) = (Math.Max(c0, pps.RefCount0), Math.Max(c1, pps.RefCount1));
+        return (_shortRefs <= 2 || c0 <= 2 && c1 <= 1 && Par.VideoDelay != 0 || c0 <= 1 + field && c1 <= 1) && c0 <= 2 + field + (_hasRecoveryPoint ? 0 : 2);
     }
 
     private void Export(H264Sps sps, H264Sei sei)
@@ -103,19 +150,25 @@ internal sealed class H264HeaderReader : HeaderReader
             Par.ColorRange = sps.VideoFullRange > 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
             if (sps.ColourDescriptionPresent) (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) = (sps.ColourPrimaries, sps.Transfer, sps.Matrix);
         }
-        if (sei.AltTransferPresent && sei.AltTransfer is >= 1 and <= 18 and not (2 or 3)) Par.ColorTransfer = sei.AltTransfer;
+        if (sei.AltTransferPresent && sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = sei.AltTransfer;
         Par.ChromaLocation = sps.ChromaLocation;
         Par.PixelFormat = H264StreamInfo.PixelFormatOf(sps, Par);
+        // h264_slice_header_init runs only then
+        var format = (sps.MbWidth, sps.MbHeight, Par.PixelFormat);
+        if (format == _format) return;
+        _format = format;
         Par.BitsPerRawSample = sps.BitDepthLuma;
-        Par.SampleAspectRatio = sps.Sar;
+        Par.SampleAspectRatio = LosslessVideo.Ffv1Decoder.CheckSar(Par.Width, Par.Height, sps.Sar) ? sps.Sar : new(0, 1);
         if (sps.TimingInfoPresent) Par.FrameRate = Rational.Reduce((uint)_x264Build < 44u ? sps.TimeScale * 2L : sps.TimeScale, sps.NumUnitsInTick * 2L, 1 << 30);
     }
 
-    /// <summary>The start of h264_select_output_frame: how many pictures wait for output, from the stream or guessed.</summary>
-    private void UpdateDelay(H264Sps sps, int poc)
+    /// <summary>h264_select_output_frame: how many pictures wait for output, from the stream or guessed, and which one comes out.</summary>
+    private void SelectOutput(H264Sps sps, int poc, bool isKey)
     {
         const int Max = H264ParamSets.MaxDpbFrames;
-        if (sps.BitstreamRestriction) Par.VideoDelay = Math.Max(Par.VideoDelay, sps.NumReorderFrames);
+        bool reset = _nextReset;
+        _nextReset = false;
+        if (sps.BitstreamRestriction || _strict) Par.VideoDelay = Math.Max(Par.VideoDelay, sps.NumReorderFrames);
         int i;
         for (i = 0; i < Max && poc >= _lastPocs[i]; i++)
             if (i != 0) _lastPocs[i - 1] = _lastPocs[i];
@@ -126,9 +179,36 @@ internal sealed class H264HeaderReader : HeaderReader
         {
             _lastPocs.AsSpan(1).Fill(int.MinValue);
             _lastPocs[0] = poc;
+            reset = true;
         }
         else if (Par.VideoDelay < outOfOrder && !sps.BitstreamRestriction) Par.VideoDelay = outOfOrder;
+
+        _delayed.Add(new(poc, isKey, reset, _recovered || _parser.FullPicture == 1));
+        int next = 0, pics = _delayed.Count;
+        for (i = 1; i < pics && !_delayed[i].Starts; i++)
+            if (_delayed[i].Poc < _delayed[next].Poc) next = i;
+        var o = _delayed[next];
+        if (pics == 1 && o.Starts) _nextPoc = int.MinValue;
+        bool late = o.Poc < _nextPoc;
+        if (!late && pics <= Par.VideoDelay) return;
+        _delayed.RemoveAt(next);
+        _currentIsOut = next == pics - 1;
+        if (late) return;
+        _nextPoc = next == 0 && _delayed.Count > 0 && _delayed[0].Starts ? int.MinValue : o.Poc;
+        _recovered |= o.Recovered;
+        _output = o;
     }
+
+    private readonly record struct Picture(int Poc, bool IsKey, bool Reset, bool Recovered)
+    {
+        public bool Starts => IsKey || Reset;
+    }
+
+    private readonly List<Picture> _delayed = [];
+    private (int Structure, int FrameNum, int Poc)? _firstField;
+    private Picture? _output;
+    private int _nextPoc = int.MinValue, _prevFrameNum = -1, _missingFields, _shortRefs;
+    private bool _nextReset = true, _currentIsOut, _recovered, _hasRecoveryPoint;
 }
 
 /// <summary>What the parameter sets of VVC say about the stream.</summary>

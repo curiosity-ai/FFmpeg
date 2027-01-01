@@ -9,17 +9,32 @@ internal sealed partial class H264Slice
 {
     private CabacReader _cabac;
     private int _cabacEnd, _cabacStart;
+    /// <summary>Fetches of bypass bins behind the end, see <see cref="TailBypass"/>.</summary>
+    private int _cabacStalls;
     private readonly byte[] _cs = new byte[1024];
 
     private bool InitCabacReader()
     {
         Gb.Pos = (Gb.Pos + 7) & ~7;
         _cabacEnd = (Gb.Pos >> 3) + ((Gb.Left + 7) >> 3);
+        _cabacStalls = 0;
         return _cabac.Init(Gb.Buf, _cabacStart = Gb.Pos >> 3);
     }
 
     /// <summary>bytestream > bytestream_end + 4</summary>
-    private bool CabacOverread => _cabac.FetchPosition(_cabacStart) > _cabacEnd + 4;
+    private bool CabacOverread => CabacPosition > _cabacEnd + 4;
+    private int CabacPosition => _cabac.FetchPosition(_cabacStart) - 2 * _cabacStalls;
+
+    /// <summary>
+    /// get_cabac_bypass near the end of the data. Unlike all other functions of the reader, its x86 version does not move the read pointer
+    /// once that has reached the end, so a damaged slice goes on a little longer. (There are zeros from there on.)
+    /// </summary>
+    private int TailBypass()
+    {
+        int fetch = _cabac.FetchPosition(_cabacStart), bin = _cabac.Bypass();
+        if (_cabac.FetchPosition(_cabacStart) != fetch && fetch - 2 * _cabacStalls >= _cabacEnd) _cabacStalls++;
+        return bin;
+    }
 
     private void InitCabacStates()
     {
@@ -216,12 +231,26 @@ internal sealed partial class H264Slice
                 if (mvd >= 9)
                 {
                     k = 3;
-                    while (c.Bypass() != 0)
+                    if (c.IsNear(_cabacEnd))
                     {
-                        mvd += 1 << k;
-                        if (++k > 24) return false;
+                        _cabac.Update(c);
+                        while (TailBypass() != 0)
+                        {
+                            mvd += 1 << k;
+                            if (++k > 24) return false;
+                        }
+                        while (k-- != 0) mvd += TailBypass() << k;
+                        c = _cabac;
                     }
-                    while (k-- != 0) mvd += c.Bypass() << k;
+                    else
+                    {
+                        while (c.Bypass() != 0)
+                        {
+                            mvd += 1 << k;
+                            if (++k > 24) return false;
+                        }
+                        while (k-- != 0) mvd += c.Bypass() << k;
+                    }
                 }
                 abs |= Math.Min(mvd, 70) << (8 * i);
                 mvd = c.BypassSign(-mvd);
@@ -445,9 +474,16 @@ internal sealed partial class H264Slice
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (CabacReader, int) Escape(CabacReader c)
+    private (CabacReader, int) Escape(CabacReader c)
     {
         int j = 0, v = 1;
+        if (c.IsNear(_cabacEnd))
+        {
+            _cabac.Update(c);
+            while (TailBypass() != 0 && j < 16 + 7) j++;
+            while (j-- != 0) v += v + TailBypass();
+            return (_cabac, v + 14);
+        }
         while (c.Bypass() != 0 && j < 16 + 7) j++;
         while (j-- != 0) v += v + c.Bypass();
         return (c, v + 14);
@@ -674,6 +710,7 @@ internal sealed partial class H264Slice
         if (_cabacEnd - ptr < size) return false;
         _pcmBuf = Gb.Buf;
         _pcmPos = ptr * 8;
+        _cabacStalls = 0;
         if (!_cabac.Init(Gb.Buf, _cabacStart = ptr + size)) return false;
         _cbpTab[MbXy] = 0xf7ef;
         _chromaModeTab[MbXy] = 0;

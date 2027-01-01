@@ -194,7 +194,7 @@ public static class ExtractExtradata
             if (nal[0] == 0 && OnlyZeros(nal) && !d[p..].StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0xE0])) continue;
             int type = vvc ? nal[1] >> 3 : hevc ? nal[0] >> 1 & 0x3F : nal[0] & 0x1F;
             if (vvc && ((nal[1] & 7) == 0 || type is >= 7 and <= 11 && (nal[1] & 7) != 1)) continue;
-            if (hevc && ((nal[0] & 1) << 5 | nal[1] >> 3) == 63) continue;
+            if (hevc && ((nal[1] & 7) == 0 || ((nal[0] & 1) << 5 | nal[1] >> 3) == 63)) continue;
             units++;
             if (vvc ? type is not (14 or 15 or 16) : hevc ? type is not (32 or 33 or 34) : type is not (7 or 8))
             {

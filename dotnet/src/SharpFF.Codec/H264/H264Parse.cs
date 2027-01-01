@@ -84,7 +84,7 @@ public sealed class H264Packet : IDisposable
         }
     }
 
-    private static int BitLength(ReadOnlySpan<byte> nal, bool skipTrailingZeros)
+    internal static int BitLength(ReadOnlySpan<byte> nal, bool skipTrailingZeros)
     {
         int size = nal.Length;
         while (skipTrailingZeros && size > 0 && nal[size - 1] == 0) size--;
@@ -166,6 +166,8 @@ public struct DisplayOrientation
     private bool _present, _hflip, _vflip;
     private int _rotation;
 
+    internal void Reset() => _present = false;
+
     internal void Decode(ref H264Bits gb)
     {
         _present = gb.Get1() == 0;
@@ -196,7 +198,7 @@ public sealed class H264Sei
     public readonly CommonSei Common = new(false);
     public int RecoveryFrameCnt = -1;
     // picture timing
-    private readonly byte[] _timing = new byte[40 + 8];
+    private readonly byte[] _timing = new byte[40 + 16];
     private int _timingSize;
     public bool TimingPresent;
     public int PicStruct, CtType;
@@ -214,7 +216,7 @@ public sealed class H264Sei
     {
         RecoveryFrameCnt = -1;
         TimingPresent = false;
-        AltTransferPresent = false;
+        Common.ResetOrientation();
         Common.Reset();
     }
 
@@ -223,7 +225,7 @@ public sealed class H264Sei
     /// <summary>ff_h264_sei_process_picture_timing.</summary>
     public bool ProcessPictureTiming(H264Sps sps)
     {
-        var gb = new H264Bits(_timing, 0, _timingSize * 8);
+        var gb = new H264Bits(_timing, 0, _timingSize * 8, true); // may read what an earlier, longer message left
         if (sps.NalHrd || sps.VclHrd)
         {
             gb.GetLong(sps.CpbRemovalDelayLength);
@@ -300,12 +302,12 @@ public sealed class H264Sei
             switch (type)
             {
                 case 0:
-                    uint id = pb.UeLong();
-                    ok &= id < 32 && ps.SpsList[id] is not null;
+                    int id = pb.Ue31();
+                    if (id > 31) return false;
+                    ok &= ps.SpsList[id] is not null;
                     break;
                 case 1:
                     if (size > 40) return false;
-                    _timing.AsSpan().Clear();
                     payload.CopyTo(_timing);
                     _timingSize = size;
                     TimingPresent = true;
@@ -567,16 +569,18 @@ internal static class H264ParseUtil
     }
 
     /// <summary>The three-stage SPS decode: normal, unescaped raw NAL, then ignoring truncation.</summary>
-    public static bool DecodeSpsNal(H264Packet pkt, in H264Nal nal, ReadOnlySpan<byte> packet, H264ParamSets ps, uint codecTag = 0)
+    public static bool DecodeSpsNal(H264Packet pkt, in H264Nal nal, ReadOnlySpan<byte> packet, H264ParamSets ps, uint codecTag = 0) =>
+        DecodeSpsNal(pkt.Payload(nal), packet.Slice(nal.RawOffset, nal.RawSize), ps, codecTag);
+
+    public static bool DecodeSpsNal(H264Bits payload, ReadOnlySpan<byte> unit, H264ParamSets ps, uint codecTag)
     {
-        var gb = pkt.Payload(nal);
+        var gb = payload;
         if (ps.DecodeSps(ref gb, false, codecTag)) return true;
-        var raw = new byte[nal.RawSize + 256];
-        packet.Slice(nal.RawOffset, nal.RawSize).CopyTo(raw);
-        var rb = new H264Bits(raw, 1, (nal.RawSize - 1) * 8);
+        var raw = new byte[unit.Length + 256];
+        unit.CopyTo(raw);
+        var rb = new H264Bits(raw, 1, (unit.Length - 1) * 8);
         if (ps.DecodeSps(ref rb, false, codecTag)) return true;
-        gb = pkt.Payload(nal);
-        return ps.DecodeSps(ref gb, true, codecTag);
+        return ps.DecodeSps(ref payload, true, codecTag);
     }
 
     private static bool DecodeExtradataPsMp4(ReadOnlySpan<byte> buf, H264ParamSets ps, bool explode)
@@ -620,7 +624,7 @@ internal static class H264ParseUtil
                 if (d.Length - p < 2) return false;
                 int size = BinaryPrimitives.ReadUInt16BigEndian(d[p..]) + 2;
                 if (size > d.Length - p) return false;
-                if (!DecodeExtradataPsMp4(d.Slice(p, size), ps, explode) && explode) return false;
+                if (!DecodeExtradataPsMp4(d.Slice(p, size), ps, explode)) return false;
                 p += size;
             }
         }

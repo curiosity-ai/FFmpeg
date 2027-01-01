@@ -62,7 +62,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     {
         ClearMissing(cur, structure);
         if (cur.FieldPicture) return;
-        if (_errorCount == 0) return;
+        if (_errorCount == 0 || h.Concealment == 0) return;
         bool useLast = lastRef.Parent is not null && sl.RefCount[0] == 0;
         if (useLast) sl.RefList[0] = lastRef;
         _cur = cur;
@@ -136,6 +136,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
         else GuessMv(sl);
 
         ConcealIntra();
+        if ((h.Concealment & 2) == 0) return;
         var p = _cur.F.Planes;
         Deblock(p[0].Buffer!.Array, p[0].Offset, _w * 2, _h * 2, p[0].Stride, 1);
         if (p.Length < 3) return;
@@ -207,6 +208,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     private bool IntraMoreLikely(int undamaged)
     {
         if (_last is null) return true;
+        if ((h.Concealment & 256) != 0) return false;
         if (undamaged < 5) return false;
         int skip = Math.Max(undamaged / 50, 1), likely = 0, j = 0;
         var cp = _cur.F.Planes[0];
@@ -276,7 +278,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
                     _ref[r] = _last.Tables.RefIndex[0][r];
                 }
             }
-        if (available <= Math.Max(_w, _h) / 2)
+        if ((h.Concealment & 1) == 0 || available <= Math.Max(_w, _h) / 2)
         {
             for (int y = 0; y < _h; y++)
                 for (int x = 0; x < _w; x++)
