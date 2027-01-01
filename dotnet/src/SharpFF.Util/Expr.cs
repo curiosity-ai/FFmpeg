@@ -119,8 +119,8 @@ public sealed class Expr
             case Op.Print:
             {
                 double x = Eval(e.A!, v);
-                if (e.B is not null) Eval(e.B, v);
-                Log.Write(LogLevel.Info, x.ToString("F6", CultureInfo.InvariantCulture));
+                var level = e.B is null ? LogLevel.Info : Eval(e.B, v) switch { < 0 or double.NaN => LogLevel.Quiet, < 24 => LogLevel.Error, < 32 => LogLevel.Warning, < 40 => LogLevel.Info, < 48 => LogLevel.Verbose, _ => LogLevel.Debug };
+                Log.Write(level, x.ToString("F6", CultureInfo.InvariantCulture));
                 return k * x;
             }
             case Op.Random: return k * NextRandom(Eval(e.A!, v)) * (1.0 / ulong.MaxValue);
@@ -263,9 +263,17 @@ public sealed class Expr
         'c' => 9.8431332023036951e-3, 'd' => 9.921256574801246e-2, 'h' => 1.0159366732596479e2, _ => Math.ScaleB(1, e / 3 * 10),
     };
 
-    /// <summary>C strtod without hexadecimal floats.</summary>
+    /// <summary>C strtod.</summary>
     public static double Strtod(ReadOnlySpan<char> s, out int length)
     {
+        int blanks = 0;
+        while (blanks < s.Length && s[blanks] is ' ' or >= '\t' and <= '\r') blanks++;
+        if (blanks > 0)
+        {
+            double d = Strtod(s[blanks..], out length);
+            if (length > 0) length += blanks;
+            return d;
+        }
         int i = 0;
         length = 0;
         if (i < s.Length && s[i] is '+' or '-') i++;
@@ -278,6 +286,11 @@ public sealed class Expr
                 double x = w == "nan" ? double.NaN : double.PositiveInfinity;
                 return neg ? -x : x;
             }
+        if (t.Length > 2 && t[0] == '0' && (t[1] | 0x20) == 'x' && HexFloat(t, out int n) is var h && n > 0)
+        {
+            length = i + n;
+            return neg ? -h : h;
+        }
         int digits = 0;
         while (i < s.Length && char.IsAsciiDigit(s[i])) { i++; digits++; }
         if (i < s.Length && s[i] == '.')
@@ -299,6 +312,41 @@ public sealed class Expr
         }
         length = i;
         return double.Parse(s[..i], NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>"0x1.8p3", at most 15 significant digits are exact.</summary>
+    private static double HexFloat(ReadOnlySpan<char> s, out int length)
+    {
+        double v = 0;
+        int i = 2, digits = 0, exponent = 0;
+        length = 0;
+        for (bool point = false; i < s.Length; i++)
+        {
+            if (s[i] == '.' && !point) point = true;
+            else if (char.IsAsciiHexDigit(s[i]))
+            {
+                v = v * 16 + Convert.ToInt32(s[i].ToString(), 16);
+                digits++;
+                if (point) exponent -= 4;
+            }
+            else break;
+        }
+        if (digits == 0) return 0;
+        if (i < s.Length && (s[i] | 0x20) == 'p')
+        {
+            int j = i + 1;
+            bool neg = j < s.Length && s[j] == '-';
+            if (j < s.Length && s[j] is '+' or '-') j++;
+            if (j < s.Length && char.IsAsciiDigit(s[j]))
+            {
+                int e = 0;
+                for (; j < s.Length && char.IsAsciiDigit(s[j]); j++) e = Math.Min(e * 10 + s[j] - '0', 100000);
+                exponent += neg ? -e : e;
+                i = j;
+            }
+        }
+        length = i;
+        return Math.ScaleB(v, exponent);
     }
 
     private ref struct Parser(string text, ReadOnlySpan<string> consts, (string Name, Func<double, double> F)[] f1, (string Name, Func<double, double, double> F)[] f2)
@@ -417,8 +465,8 @@ public sealed class Expr
                 return inner;
             }
             var d = new Node { Value = 1, A = ParseExpr() };
-            if (Cur == ',') { _pos++; d.B = ParseExpr(); }
-            if (Cur == ',') { _pos++; d.C = ParseExpr(); }
+            if (Cur == ',') { _pos++; d.B = Parameter(); }
+            if (Cur == ',') { _pos++; d.C = Parameter(); }
             Close(start);
             d.Depth = Math.Max(d.A.Depth, Math.Max(d.B?.Depth ?? 0, d.C?.Depth ?? 0)) + 1;
             if (d.Depth > MaxDepth) throw SharpFFException.InvalidArgument("expression is too complex");
@@ -483,6 +531,9 @@ public sealed class Expr
             }
             return d;
         }
+
+        /// <summary>C ignores errors in the second and third parameter: an empty one counts as missing.</summary>
+        private Node? Parameter() => Cur == ')' && !Rest.Contains('(') ? null : ParseExpr();
 
         private void Close(int start)
         {

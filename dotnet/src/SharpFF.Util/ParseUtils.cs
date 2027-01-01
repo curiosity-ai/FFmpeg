@@ -53,24 +53,42 @@ public static class ParseUtils
         ["uhd4320"] = (7680, 4320),
     }.ToFrozenDictionary();
 
-    /// <summary>av_parse_video_size.</summary>
     /// <summary>A number with av_strtod's prefixes and postfixes.</summary>
     public static double Number(string s) => Expr.ParseNumber(s, out int n) is var v && n == s.Length && n > 0 ? v : throw SharpFFException.InvalidArgument($"Invalid number '{s}'");
 
+    /// <summary>strtol with base 10 stored in an int; 0 if there is no number.</summary>
+    private static int Integer(string s, ref int i)
+    {
+        int p = i;
+        while (p < s.Length && CScan.IsSpace(s[p])) p++;
+        int start = p;
+        if (p < s.Length && s[p] is '+' or '-') p++;
+        int digits = p;
+        while (p < s.Length && char.IsAsciiDigit(s[p])) p++;
+        if (p == digits) return 0;
+        i = p;
+        return long.TryParse(s.AsSpan(start, p - start), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long v) ? unchecked((int)v) : s[start] == '-' ? 0 : -1;
+    }
+
+    /// <summary>av_parse_video_size.</summary>
     public static (int Width, int Height) VideoSize(string s)
     {
         if (s_sizes.TryGetValue(s, out var a)) return a;
         int i = 0;
-        while (i < s.Length && char.IsAsciiDigit(s[i])) i++;
-        if (i > 0 && i + 1 < s.Length && int.TryParse(s.AsSpan(0, i), out int w) && int.TryParse(s.AsSpan(i + 1), NumberStyles.None, null, out int h) && w > 0 && h > 0) return (w, h);
+        int w = Integer(s, ref i);
+        if (i < s.Length) i++; // any separator
+        int h = Integer(s, ref i);
+        if (i == s.Length && w > 0 && h > 0) return (w, h);
         throw SharpFFException.InvalidArgument($"invalid video size '{s}'");
     }
 
     /// <summary>av_parse_ratio: "a:b" or an expression approximated with terms up to <paramref name="max"/>.</summary>
     public static Rational Ratio(string s, int max)
     {
-        int c = s.IndexOf(':');
-        if (c > 0 && int.TryParse(s.AsSpan(0, c), out int n) && int.TryParse(s.AsSpan(c + 1), out int d))
+        int i = 0, n = Integer(s, ref i), colon = i, d = 0;
+        bool pair = i > 0 && i < s.Length && s[i++] == ':';
+        if (pair) d = Integer(s, ref i);
+        if (pair && i > colon + 1 && i == s.Length)
         {
             Rational.Reduce(out var r, n, d, max);
             return r;
@@ -111,13 +129,13 @@ public static class ParseUtils
             if (t.Length == 6) rgba = rgba << 8 | 255;
         }
         else rgba = s_colors.TryGetValue(t.ToString(), out uint c) ? c << 8 | 255 : throw SharpFFException.InvalidArgument($"Cannot find color '{t}'");
-        if (alpha.IsEmpty) return rgba;
+        if (at < 0) return rgba;
         double a;
         if (alpha.StartsWith("0x")) a = uint.TryParse(alpha[2..], NumberStyles.AllowHexSpecifier, null, out uint h) ? h : 256;
         else
         {
             a = Expr.Strtod(alpha, out int len);
-            a = len != alpha.Length || a is < 0 or > 1 ? 256 : 255 * a;
+            a = len == 0 || len != alpha.Length || a is < 0 or > 1 ? 256 : 255 * a;
         }
         return a is >= 0 and <= 255 ? rgba & ~255u | (byte)a : throw SharpFFException.InvalidArgument($"Invalid alpha value specifier '{alpha}' in '{s}'");
     }

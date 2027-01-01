@@ -35,10 +35,11 @@ public static class MathUtil
 
     public static long Gcd(long a, long b)
     {
-        a = Math.Abs(a);
-        b = Math.Abs(b);
-        while (b != 0) (a, b) = (b, a % b);
-        return a;
+        if (a == 0) return b;
+        if (b == 0) return a;
+        ulong u = a < 0 ? 0 - (ulong)a : (ulong)a, v = b < 0 ? 0 - (ulong)b : (ulong)b;
+        while (v != 0) (u, v) = (v, u % v);
+        return (long)u;
     }
 
     public static long Rescale(long a, long b, long c) => RescaleRnd(a, b, c, Rounding.NearInf);
@@ -84,7 +85,7 @@ public static class MathUtil
         long a = RescaleQRnd(2 * inTs - 1, inTb, fsTb, Rounding.Down) >> 1;
         long b = (RescaleQRnd(2 * inTs + 1, inTb, fsTb, Rounding.Up) + 1) >> 1;
         if (last < 2 * a - b || last > 2 * b - a) return Simple(ref last);
-        long t = Math.Clamp(last, a, b);
+        long t = last < a ? a : last > b ? b : last;
         last = t + duration;
         return RescaleQ(t, fsTb, outTb);
 
