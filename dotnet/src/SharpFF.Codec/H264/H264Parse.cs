@@ -166,6 +166,8 @@ public struct DisplayOrientation
     private bool _present, _hflip, _vflip;
     private int _rotation;
 
+    internal void Reset() => _present = false;
+
     internal void Decode(ref H264Bits gb)
     {
         _present = gb.Get1() == 0;
@@ -196,7 +198,7 @@ public sealed class H264Sei
     public readonly CommonSei Common = new(false);
     public int RecoveryFrameCnt = -1;
     // picture timing
-    private readonly byte[] _timing = new byte[40 + 8];
+    private readonly byte[] _timing = new byte[40 + 16];
     private int _timingSize;
     public bool TimingPresent;
     public int PicStruct, CtType;
@@ -214,7 +216,7 @@ public sealed class H264Sei
     {
         RecoveryFrameCnt = -1;
         TimingPresent = false;
-        AltTransferPresent = false;
+        Common.ResetOrientation();
         Common.Reset();
     }
 
@@ -300,12 +302,12 @@ public sealed class H264Sei
             switch (type)
             {
                 case 0:
-                    uint id = pb.UeLong();
-                    ok &= id < 32 && ps.SpsList[id] is not null;
+                    int id = pb.Ue31();
+                    if (id > 31) return false;
+                    ok &= ps.SpsList[id] is not null;
                     break;
                 case 1:
                     if (size > 40) return false;
-                    _timing.AsSpan().Clear();
                     payload.CopyTo(_timing);
                     _timingSize = size;
                     TimingPresent = true;

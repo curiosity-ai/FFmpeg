@@ -65,6 +65,13 @@ public sealed class CommonSei(bool hevc)
 
     /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
     internal bool Decode(int type, H264Bits gb, ReadOnlySpan<byte> d)
+    /// <summary>What ff_h264_sei_uninit clears, but not ff_h2645_sei_reset.</summary>
+    internal void ResetOrientation()
+    {
+        _stereo = null;
+        Orientation.Reset();
+    }
+
     {
         switch (type)
         {
@@ -171,6 +178,8 @@ public sealed class CommonSei(bool hevc)
         }
         if (provider != 0x31) return true;
         if (d.Length < 7) return false;
+        if (provider == 0x3B) // Dolby Vision, used for AV1 only
+            return d.Length >= 7 && (BinaryPrimitives.ReadUInt32BigEndian(d[3..]) != 0x800 || d.Length > 7);
         var payload = d[7..];
         if (d.Slice(3, 4).SequenceEqual("DTG1"u8))
         {
