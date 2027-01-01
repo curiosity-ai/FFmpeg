@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_fps.c, setpts.c, settb.c, trim.c and f_select.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.Intrinsics;
 using SharpFF.Util;
@@ -528,6 +529,7 @@ public sealed class SelectFilter : Filter
             _v[38] = f.Width;
             _v[24] = (f.Flags & FrameFlags.Interlaced) == 0 ? 0 : (f.Flags & FrameFlags.TopFieldFirst) != 0 ? 1 : 2;
             _v[9] = (int)f.PictureType;
+            _v[39] = f.SideData?.Find(static d => d.Type == 29)?.Data is { Length: >= 4 } id ? BinaryPrimitives.ReadInt32LittleEndian(id) : double.NaN; // AV_FRAME_DATA_VIEW_ID
             if (_scene)
             {
                 _v[35] = SceneScore(f);

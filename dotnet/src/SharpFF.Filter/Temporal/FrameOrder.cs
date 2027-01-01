@@ -425,7 +425,7 @@ public sealed class DeflickerFilter : VideoFilter
     protected internal override void ConfigureInput(Link l)
     {
         _size = Options.I("size");
-        (_lum, _sorted, _hist) = (new float[_size], new float[_size], new int[1 << Depth]);
+        (_lum, _sorted, _hist) = (new float[_size], new float[_size], new int[Depth > 8 ? 65536 : 256]);
     }
 
     private float Luminance(Frame f)
@@ -438,11 +438,11 @@ public sealed class DeflickerFilter : VideoFilter
             else
             {
                 var r = f.Row(0, y, 2 * w);
-                for (int x = 0; x < w; x++) _hist[Math.Min(U16.Get(r, x), _hist.Length - 1)]++;
+                for (int x = 0; x < w; x++) _hist[U16.Get(r, x)]++;
             }
         }
         long sum = 0;
-        for (int i = 0; i < _hist.Length; i++) sum += (long)_hist[i] * i;
+        for (int i = 0; i < 1 << Depth; i++) sum += (long)_hist[i] * i; // not the samples that are too large
         return 1.0f * sum / (In.Height * w);
     }
 

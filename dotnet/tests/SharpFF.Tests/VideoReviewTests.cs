@@ -117,6 +117,25 @@ public class VideoReviewTests
     [InlineData("mkv/hdr10_plus_vp9_sample.webm", "scale=320:180:intent=saturation:out_primaries=smpte432:out_transfer=iec61966-2-1")]
     public void DynamicHdr(string file, string filter) => Reference.AssertSame(Reference.Fate(file), $"-sws_flags bicubic+accurate_rnd+bitexact -vf {filter} -f framecrc");
 
+    /// <summary>The view of a multiview picture in the expression of select.</summary>
+    [Fact]
+    public void SelectView() => Reference.AssertSame(Reference.Fate("hevc-conformance/MVHEVCS_F.bit"), "-vf select=eq(view\\,1) -f framecrc", "-view_ids -1");
+
+    /// <summary>10 bit samples above 1023 do not count for the brightness.</summary>
+    [Fact]
+    public void DeflickerLargeSamples()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"deflicker-{Guid.NewGuid():N}.raw");
+        try
+        {
+            var r = new Random(3);
+            int[] values = [5, 300, 900, 1023, 1024, 5000, 65535];
+            File.WriteAllBytes(file, [.. Enumerable.Range(0, 32 * 24 * 16).Select(_ => values[r.Next(values.Length)]).SelectMany(static v => new[] { (byte)v, (byte)(v >> 8) })]);
+            Reference.AssertSame(file, "-vf deflicker=size=3 -f framecrc", "-f rawvideo -pix_fmt gray10le -s 32x24");
+        }
+        finally { File.Delete(file); }
+    }
+
     /// <summary>A command changes what a filter computed from its options.</summary>
     [Fact]
     public void Commands() => VideoGraph.Run("""
