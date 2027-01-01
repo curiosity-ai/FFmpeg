@@ -23,7 +23,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
     internal readonly List<MkvTags> TagSets = [];
     internal readonly List<MkvSeekHead> SeekHeads = [];
 
-    private bool _isWebM, _bestFit;
+    private bool _isWebM, _bestFit, _strict;
     /// <summary>1: the cues are parsed at the first seek; 0: read; -1: broken.</summary>
     private int _cuesDeferred;
 
@@ -51,6 +51,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         _cuesDeferred = 1;
         _live = Manifest && Options.GetInt("live", 0) != 0;
         _bestFit = Options.GetInt("best_fit_ts", 0) != 0;
+        _strict = FormatUtil.Strictness(Options) >= 1;
         var ebml = new EbmlHeader();
         if (Parse(MkvSyntax.Ebml, ebml) != 0 || ebml.DocType is null) throw SharpFFException.InvalidData("EBML header parsing failed");
         if (ebml.Version > 1 || ebml.MaxSize > 8 || ebml.IdLength > 4 || ebml.DocTypeVersion > 3)

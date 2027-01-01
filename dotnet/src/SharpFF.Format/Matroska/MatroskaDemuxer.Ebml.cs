@@ -221,12 +221,13 @@ internal sealed partial class MatroskaDemuxer
             res = ReadNum(4, out ulong id64, false);
             if (res < 0)
             {
+                if (_live && pb.Eof && res == ErrEof) return 1; // parsing ends at the end of a live file
                 if (pb.Eof && res == ErrEof && level >= 0 && pos == pb.Position && _levels[level].Length == UnknownLength)
                 {   // unknown-length levels automatically end at the end of the file
                     _numLevels--;
                     return LevelEnded;
                 }
-                return _live && pb.Eof && res == ErrEof ? 1 : res;
+                return res;
             }
             _currentId = (uint)id64 | 1u << 7 * res;
             posAlt = pos + res;
