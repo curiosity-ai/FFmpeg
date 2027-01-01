@@ -115,6 +115,8 @@ internal sealed class MpvOptions
     public float QSquish, QModAmp, InitCplx, BufAggressivity, BorderMask;
     public int QModFreq, LMin, LMax, SkipThreshold, SkipFactor, SkipExp, SkipCmp, NoiseReduction, RtpPayload;
     public string? RcEq, StatsIn;
+    /// <summary>-rc_override: frames and either a quantiser or a factor.</summary>
+    public (int Start, int End, int QScale, float Factor)[] RcOverride = [];
     public int BStrategy, BSensitivity, BrdScale, MotionEst, MePenaltyCompensation, MePre, IntraPenalty, ScThreshold;
 
     public int SubCmpFn => SubCmp & 0xFF;
@@ -203,6 +205,7 @@ internal sealed class MpvOptions
         RcEq = r.Str("rc_eq");
         InitCplx = r.Flt("rc_init_cplx", 0);
         BufAggressivity = r.Flt("rc_buf_aggressivity", 1);
+        if (r.Str("rc_override") is { Length: > 0 } rco) RcOverride = [.. rco.Split('/').Select(ParseRcOverride)];
         BorderMask = r.Flt("border_mask", 0);
         LMin = r.Int("lmin", -1, -1);
         LMax = r.Int("lmax", -1, -1);
@@ -223,3 +226,10 @@ internal sealed class MpvOptions
         StatsIn = r.Str("stats_in");
     }
 }
+
+    private static (int, int, int, float) ParseRcOverride(string s)
+    {
+        string[] f = s.Split(',');
+        if (f.Length < 3 || !int.TryParse(f[0], out int start) || !int.TryParse(f[1], out int end) || !int.TryParse(f[2], out int q)) throw SharpFFException.InvalidArgument("error parsing rc_override");
+        return q > 0 ? (start, end, q, 1) : (start, end, 0, (float)(-q / 100.0));
+    }
