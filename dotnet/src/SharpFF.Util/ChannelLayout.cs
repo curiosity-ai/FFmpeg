@@ -11,7 +11,7 @@ public readonly partial struct ChannelLayout : IEquatable<ChannelLayout>
 {
     public const int ChanNone = -1, ChanUnused = 0x200, ChanUnknown = 0x300, ChanAmbisonicBase = 0x400, ChanAmbisonicEnd = 0x7ff;
     private readonly int[]? _map;
-    /// <summary>Names that a custom layout gives to its channels; null without any.</summary>
+    /// <summary>The labels of the channels of a custom layout ("FL@name"), if any.</summary>
     private readonly string[]? _names;
 
     public ChannelOrder Order { get; }
@@ -89,68 +89,138 @@ public readonly partial struct ChannelLayout : IEquatable<ChannelLayout>
     /// <summary>av_channel_from_string; -1 when unknown.</summary>
     public static int ChannelFromName(string name)
     {
-        if (name.StartsWith("AMBI", StringComparison.Ordinal)) return CScan.Strtol(name.AsSpan(4), out _) is var a && (int)a is >= 0 and <= ChanAmbisonicEnd - ChanAmbisonicBase ? ChanAmbisonicBase + (int)a : ChanNone;
+        if (name.StartsWith("AMBI", StringComparison.Ordinal)) return Number(name.AsSpan(4), 0, out _) is >= 0 and <= ChanAmbisonicEnd - ChanAmbisonicBase and var a ? ChanAmbisonicBase + a : ChanNone;
         for (int i = 0; i < s_channels.Length; i++) if (s_channels[i].Name == name) return i;
-        if (name.StartsWith("USR", StringComparison.Ordinal) && (int)CScan.Strtol(name.AsSpan(3), out int used) is var u && u >= 0 && used == name.Length - 3) return u;
+        if (name.StartsWith("USR", StringComparison.Ordinal)) return Number(name.AsSpan(3), 0, out int used) is >= 0 and var u && used == name.Length - 3 ? u : ChanNone;
         return name switch { "UNSD" => ChanUnused, "UNK" => ChanUnknown, _ => ChanNone };
     }
 
-    /// <summary>masked_description: the mask of channels in ascending order, else -1.</summary>
-    private static long MaskOf(ReadOnlySpan<int> map)
+    /// <summary>av_channel_layout_index_from_string: a channel by its name, its label or both ("FL@label"); -1 if absent.</summary>
+    public int IndexOf(string name)
+    {
+        int at = name.IndexOf('@');
+        if (Order == ChannelOrder.Custom && at >= 0)
+        {
+            string id = name[..Math.Min(at, 15)], label = name[(at + 1)..];
+            int ch = ChannelFromName(id);
+            if (ch == ChanNone && id.Length > 0) return -1;
+            for (int i = 0; _names is not null && label.Length > 0 && i < Channels; i++) if (_names[i] == label && (ch == ChanNone || ch == _map![i])) return i;
+        }
+        return ChannelFromName(name) is >= 0 and var c ? IndexOf(c) : -1;
+    }
+
+    /// <summary>strtol with an int result; radix 0 as in C.</summary>
+    private static int Number(ReadOnlySpan<char> s, int radix, out int used)
+    {
+        Span<byte> b = stackalloc byte[32];
+        int n = 0;
+        while (n < s.Length && n < b.Length && s[n] < 128) b[n] = (byte)s[n++];
+        var t = b[..n];
+        if (radix == 0) radix = Radix(t);
+        return (int)CScan.Strtol(t, radix, out used);
+    }
+
+    private static int Radix(ReadOnlySpan<byte> s)
+    {
+        s = s.TrimStart(" \t\n\v\f\r+-"u8);
+        return s.Length == 0 || s[0] != '0' ? 10 : s.Length > 2 && (s[1] | 0x20) == 'x' && char.IsAsciiHexDigit((char)s[2]) ? 16 : 8;
+    }
+
+    /// <summary>The simplest layout with these channels: av_channel_layout_retype(AV_CHANNEL_LAYOUT_RETYPE_FLAG_CANONICAL) of a custom one.</summary>
+    public static ChannelLayout Canonical(params int[] ids) => Canonical(ids, null);
+
+    private static ChannelLayout Canonical(int[] ids, string[]? names)
+    {
+        if (names is not null) return new(ChannelOrder.Custom, ids.Length, 0, ids, names);
+        if (!ids.AsSpan().ContainsAnyExcept(ChanUnknown)) return Unspecified(ids.Length);
+        if (MaskOf(ids) is { } m) return FromMask(m);
+        int order = AmbisonicOrder(ids);
+        return order >= 0 && ((order + 1) * (order + 1) == ids.Length ? 0 : MaskOf(ids.AsSpan((order + 1) * (order + 1)))) is { } extra ? Ambisonic(order, extra) : Custom(ids);
+    }
+
+    /// <summary>The mask of channels in native order, else null.</summary>
+    private static ulong? MaskOf(ReadOnlySpan<int> ids)
     {
         ulong mask = 0;
-        foreach (int ch in map)
+        int previous = -1;
+        foreach (int id in ids)
         {
-            if (ch is < 0 or >= 63 || mask >= 1UL << ch) return -1;
-            mask |= 1UL << ch;
+            if (id <= previous || id >= 63) return null;
+            mask |= 1UL << id;
+            previous = id;
         }
-        return (long)mask;
+        return mask;
     }
 
-    /// <summary>av_channel_layout_ambisonic_order; -1 if the layout is not a complete one.</summary>
-    private static int AmbisonicOrder(int channels)
-    {
-        int order = channels > 0 ? (int)Math.Sqrt(channels - 1) : -1;
-        return channels > 0 && (order + 1) * (order + 1) == channels ? order : -1;
-    }
-
-    private static int AmbisonicOrder(ReadOnlySpan<int> map)
+    /// <summary>av_channel_layout_ambisonic_order of a custom layout; -1 if it is none.</summary>
+    private static int AmbisonicOrder(ReadOnlySpan<int> ids)
     {
         int n = 0;
-        while (n < map.Length && map[n] == ChanAmbisonicBase + n) n++;
-        foreach (int ch in map[n..]) if (ch is >= ChanAmbisonicBase and <= ChanAmbisonicEnd) return -1;
-        return AmbisonicOrder(n);
+        while (n < ids.Length && ids[n] == ChanAmbisonicBase + n) n++;
+        foreach (int id in ids[n..]) if (id is >= ChanAmbisonicBase and <= ChanAmbisonicEnd) return -1;
+        int order = (int)Math.Sqrt(n) - 1;
+        return n > 0 && (order + 1) * (order + 1) == n ? order : -1;
     }
 
-    /// <summary>av_channel_layout_retype with AV_CHANNEL_LAYOUT_RETYPE_FLAG_CANONICAL.</summary>
-    private static ChannelLayout Canonical(int[] map, string[]? names)
-    {
-        if (names is not null) return new(ChannelOrder.Custom, map.Length, 0, map, names);
-        if (!map.AsSpan().ContainsAnyExcept(ChanUnknown)) return Unspecified(map.Length);
-        if (MaskOf(map) is var mask and > 0) return FromMask((ulong)mask);
-        int order = AmbisonicOrder(map);
-        if (order >= 0 && MaskOf(map.AsSpan((order + 1) * (order + 1))) is var extra and >= 0) return new(ChannelOrder.Ambisonic, map.Length, (ulong)extra);
-        return Custom(map);
-    }
-
-    /// <summary>parse_channel_list: "FL+FR@name".</summary>
+    /// <summary>parse_channel_list: "FL+FR" or "FL@label+FR".</summary>
     private static bool TryParseList(string s, out ChannelLayout layout)
     {
         layout = default;
-        if (s.Length == 0) return false;
-        var parts = (s[^1] == '+' ? s[..^1] : s).Split('+');
+        var parts = s.Split('+');
+        if (parts[^1].Length == 0) parts = parts[..^1];
+        if (parts.Length == 0) return false;
         var ids = new int[parts.Length];
         string[]? names = null;
         for (int i = 0; i < parts.Length; i++)
         {
-            string channel = parts[i].Trim(' ', '\t', '\n', '\r'), name = "";
-            if (channel.IndexOf('@') is > 0 and var at) (channel, name) = (channel[..at].TrimEnd(), channel[(at + 1)..].TrimStart());
-            if ((ids[i] = ChannelFromName(channel)) == ChanNone) return false;
-            if (name.Length == 0) continue;
-            if (names is null) Array.Fill(names = new string[parts.Length], "");
-            names[i] = name.Length > 15 ? name[..15] : name;
+            string name = parts[i].Trim(), label = "";
+            if (name.IndexOf('@') is > 0 and var at) (name, label) = (name[..at].TrimEnd(), name[(at + 1)..].TrimStart());
+            if ((ids[i] = ChannelFromName(name)) == ChanNone) return false;
+            if (label.Length == 0) continue;
+            if (names is null)
+            {
+                names = new string[parts.Length];
+                Array.Fill(names, "");
+            }
+            names[i] = label[..Math.Min(label.Length, 15)];
         }
         layout = Canonical(ids, names);
+        return true;
+    }
+
+    private static bool TryParseAmbisonic(string s, out ChannelLayout layout)
+    {
+        layout = default;
+        int order = Number(s.AsSpan(10), 0, out int used);
+        if (order is < 0 or > 46339) return false;
+        string rest = s[(10 + used)..];
+        if (rest.Length == 0)
+        {
+            layout = Ambisonic(order);
+            return true;
+        }
+        if (rest[0] != '+' || !TryParse(rest[1..], out var extra)) return false;
+        if (extra.Order == ChannelOrder.Native)
+        {
+            layout = Ambisonic(order, extra.Mask);
+            return true;
+        }
+        int n = (order + 1) * (order + 1);
+        if (extra.Channels > 65536 || n > 65536) return false;
+        var ids = new int[n + extra.Channels];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ids[i] = i < n ? ChanAmbisonicBase + i : extra.ChannelAt(i - n);
+            if (i >= n && ids[i] is >= ChanAmbisonicBase and <= ChanAmbisonicEnd) return false;
+        }
+        string[]? names = null;
+        if (extra._names is not null)
+        {
+            names = new string[ids.Length];
+            names.AsSpan(0, n).Fill("");
+            extra._names.CopyTo(names, n);
+        }
+        layout = new(ChannelOrder.Custom, ids.Length, 0, ids, names);
         return true;
     }
 
@@ -159,91 +229,68 @@ public readonly partial struct ChannelLayout : IEquatable<ChannelLayout>
     {
         foreach (var (name, _, mask) in s_standard)
             if (name == s) { layout = FromMask(mask); return true; }
-        layout = default;
-        if (s.StartsWith("ambisonic ", StringComparison.Ordinal))
-        {
-            int order = (int)CScan.Strtol(s.AsSpan(10), out int used), end = 10 + used;
-            if (order < 0 || order + 1L > int.MaxValue / (order + 1L) || end < s.Length && s[end] != '+') return false;
-            int ambi = (order + 1) * (order + 1);
-            if (end == s.Length)
-            {
-                layout = Ambisonic(order);
-                return true;
-            }
-            if (!TryParse(s[(end + 1)..], out var extra) || extra.Channels >= int.MaxValue - ambi) return false;
-            if (extra.Order == ChannelOrder.Native)
-            {
-                layout = Ambisonic(order, extra.Mask);
-                return true;
-            }
-            var map = new int[ambi + extra.Channels];
-            for (int i = 0; i < ambi; i++) map[i] = ChanAmbisonicBase + i;
-            for (int i = 0; i < extra.Channels; i++)
-                if ((map[ambi + i] = extra.ChannelAt(i)) is >= ChanAmbisonicBase and <= ChanAmbisonicEnd) return false;
-            string[]? names = extra._names is { } n ? [.. Enumerable.Repeat("", ambi), .. n] : null;
-            layout = new(ChannelOrder.Custom, map.Length, 0, map, names);
-            return true;
-        }
+        if (s.StartsWith("ambisonic ", StringComparison.Ordinal)) return TryParseAmbisonic(s, out layout);
         // "2 channels (FC+LFE)", as Describe writes it
-        string list = s;
-        int count = -1, open = s.IndexOf(" channels (", StringComparison.Ordinal), close = s.IndexOf(')');
-        if (open > 0 && int.TryParse(s.AsSpan(0, open), out int named) && s.Length > open + 11 && s[open + 11] != ')') (count, list) = (named, s[(open + 11)..(close < 0 ? s.Length : close)]);
-        if (TryParseList(list, out layout)) return count < 0 || count == layout.Channels && close == s.Length - 1;
-        if (!s.Contains('-') && Mask64(s.AsSpan().TrimStart()) is > 0 and var m) { layout = FromMask(m); return true; }
-        int p = 0;
-        while (p < s.Length && (char.IsAsciiDigit(s[p]) || p == 0 && s[p] == '+')) p++;
-        if (!int.TryParse(s.AsSpan(0, p), out int channels) || channels <= 0) return false;
-        string unit = s[p..];
-        if (unit == "c") layout = Default(channels);
-        else if (unit is "C" or " channels") layout = Unspecified(channels);
-        return unit is "C" or " channels" || unit == "c" && layout.Order == ChannelOrder.Native;
-
-        static ulong Mask64(ReadOnlySpan<char> t)
+        int channels = Number(s, 10, out int used), open = s.IndexOf(" channels (", StringComparison.Ordinal);
+        if (used > 0 && open == used)
         {
-            if (t.StartsWith("+")) t = t[1..];
-            if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return ulong.TryParse(t[2..], System.Globalization.NumberStyles.AllowHexSpecifier, null, out ulong x) ? x : 0;
-            if (!t.StartsWith("0")) return ulong.TryParse(t, System.Globalization.NumberStyles.None, null, out ulong d) ? d : 0;
-            ulong o = 0;
-            foreach (char c in t)
-            {
-                if (c is < '0' or > '7' || o >> 61 != 0) return 0;
-                o = o << 3 | (uint)(c - '0');
-            }
-            return o;
+            int close = s.IndexOf(')');
+            if (TryParseList(close < 0 ? s[(open + 11)..] : s[(open + 11)..close], out layout)) return channels == layout.Channels && close == s.Length - 1;
         }
+        else if (TryParseList(s, out layout)) return true;
+        layout = default;
+        string end = s[used..];
+        if (used > 0 && Mask64(s) is > 0 and var m) { layout = FromMask(m); return true; }
+        if (channels <= 0) return false;
+        if (end == "c") layout = Default(channels);
+        if (layout.Order == ChannelOrder.Native && layout.Channels > 0) return true;
+        layout = end is "C" or " channels" ? Unspecified(channels) : default;
+        return layout.Channels > 0;
+    }
+
+    /// <summary>A channel mask in decimal, hexadecimal or octal notation, else 0.</summary>
+    private static ulong Mask64(string s)
+    {
+        s = s.TrimStart(' ', '\t', '\n', '\v', '\f', '\r');
+        if (s.StartsWith('+')) s = s[1..];
+        if (s.Length == 0 || !char.IsAsciiDigit(s[0])) return 0;
+        uint radix = s[0] != '0' ? 10u : s.Length > 1 && s[1] is 'x' or 'X' ? 16u : 8u;
+        ulong v = 0;
+        foreach (char c in s.AsSpan(radix == 16 ? 2 : 0))
+        {
+            if (!char.IsAsciiHexDigit(c) || Convert.ToUInt32(c.ToString(), 16) is var d && d >= radix || v > (ulong.MaxValue - d) / radix) return 0;
+            v = v * radix + d;
+        }
+        return v;
     }
 
     /// <summary>av_channel_layout_describe.</summary>
     public string Describe()
     {
-        int order = -1;
         switch (Order)
         {
             case ChannelOrder.Native:
                 foreach (var (name, _, mask) in s_standard) if (mask == Mask) return name;
                 break;
+            case ChannelOrder.Custom:
+                int known = AmbisonicOrder(_map) + 1;
+                if (known * known == Channels) return $"ambisonic {known - 1}";
+                if (known > 0) return $"ambisonic {known - 1}+{new ChannelLayout(ChannelOrder.Custom, Channels - known * known, 0, _map![(known * known)..], _names?[(known * known)..]).Describe()}";
+                if (_names is null && MaskOf(_map) is > 0 and var m) return FromMask(m).Describe();
+                break;
             case ChannelOrder.Unspecified: return $"{Channels} channels";
             case ChannelOrder.Ambisonic:
-                order = AmbisonicOrder(Channels - BitOperations.PopCount(Mask));
+                int ambi = Channels - BitOperations.PopCount(Mask);
+                int order = (int)Math.Sqrt(ambi) - 1;
                 return Mask == 0 ? $"ambisonic {order}" : $"ambisonic {order}+{FromMask(Mask).Describe()}";
-            case ChannelOrder.Custom:
-                order = AmbisonicOrder(_map);
-                if (order >= 0)
-                {
-                    int ambi = (order + 1) * (order + 1);
-                    return ambi == Channels ? $"ambisonic {order}" : $"ambisonic {order}+{new ChannelLayout(ChannelOrder.Custom, Channels - ambi, 0, _map![ambi..], _names?[ambi..]).Describe()}";
-                }
-                if ((_names is null || _names.AsSpan().IndexOfAnyExcept("") < 0) && MaskOf(_map) is var m and > 0) return FromMask((ulong)m).Describe();
-                break;
         }
-        if (Channels == 0) return "0 channels";
         var sb = new StringBuilder();
         sb.Append(Channels).Append(" channels (");
         for (int i = 0; i < Channels; i++)
         {
             if (i > 0) sb.Append('+');
             sb.Append(ChannelName(ChannelAt(i)));
-            if (_names?[i] is { Length: > 0 } name) sb.Append('@').Append(name);
+            if (_names is not null && _names[i].Length > 0) sb.Append('@').Append(_names[i]);
         }
         return sb.Append(')').ToString();
     }

@@ -42,8 +42,8 @@ public sealed class ValueSet<T> where T : IEquatable<T>
     }
 
     /// <summary>
-    /// can_merge_channel_layouts and can_merge_samplerates of C already merge when one side accepts everything, so the two sides stay
-    /// connected even when a converter is inserted between them.
+    /// can_merge_channel_layouts of C already merges when one side accepts everything, so the two sides stay connected even when a
+    /// converter is inserted between them. Sample rates are not merged by the same check.
     /// </summary>
     public static void MergeOpen(ValueSet<T> a, ValueSet<T> b)
     {

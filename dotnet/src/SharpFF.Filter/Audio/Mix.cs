@@ -25,21 +25,18 @@ public sealed class AMixFilter : Filter
 
     protected internal override void Init()
     {
-        _count = Options.Int("inputs", 1, short.MaxValue);
+        _count = Options.I("inputs");
         InputTypes = new MediaType[_count];
         Array.Fill(InputTypes, MediaType.Audio);
-        _duration = Options.Int("duration", 0, 2, ("longest", 0), ("shortest", 1), ("first", 2));
-        _transition = (float)Options.Double("dropout_transition", 0, int.MaxValue);
-        _normalize = Options.Bool("normalize");
+        (_duration, _transition, _normalize) = (Options.I("duration"), Options.F("dropout_transition"), Options.B("normalize"));
         _weights = new float[_count];
         ParseWeights();
     }
 
     protected override bool OnCommand(string cmd, string arg)
     {
-        if (cmd is not ("weights" or "normalize")) return false;
-        Options.Set(Name, cmd, arg);
-        _normalize = Options.Bool("normalize");
+        if (!Options.SetRuntime(Name, cmd, arg)) return false;
+        _normalize = Options.B("normalize");
         ParseWeights();
         for (int i = 0; i < _count; i++) _norm[i] = _weightSum / MathF.Abs(_weights[i]);
         CalculateScales(0);
@@ -49,7 +46,7 @@ public sealed class AMixFilter : Filter
     private void ParseWeights()
     {
         _weightSum = 0;
-        ReadOnlySpan<char> s = Options.Get("weights") ?? "1 1";
+        ReadOnlySpan<char> s = Options.Str("weights");
         float last = 1;
         int i = 0;
         while (i < _count)
@@ -92,7 +89,7 @@ public sealed class AMixFilter : Filter
             if (_norm[i] > sum / w)
             {
                 _norm[i] -= _weightSum / w / _count * samples / (_transition * Out.SampleRate);
-                _norm[i] = Math.Max(_norm[i], sum / w);
+                _norm[i] = CMath.FFMax(_norm[i], sum / w); // the first may be NaN, with dropout_transition=0
             }
             _scale[i] = !_normalize ? w : 1.0f / _norm[i] * (_weights[i] > 0 ? 1 : -1);
         }

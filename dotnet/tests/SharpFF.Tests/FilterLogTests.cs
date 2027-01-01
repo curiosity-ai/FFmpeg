@@ -116,6 +116,14 @@ public class FilterLogTests
         aformat=fltp,astats=measure_overall=Peak_level+RMS_level+DC_offset:measure_perchannel=none
         aformat=dbl,astats=measure_perchannel=Min_level+Max_level:measure_overall=Peak_level
         aformat=dblp,astats=metadata=1,ametadata=print
+        loudnorm=print_format=json
+        loudnorm=print_format=summary:dual_mono=1
+        lowpass=f=0
+        chorus=1:1:50|60:0.4|0.32:0.25|0.4:2|2.3
+        aecho=0.9:0.9:10:0.9
+        compand=attacks=0|0|0|0|0|0|0|0|0:decays=0.8|0.8|0.8|0.8|0.8|0.8|0.8|0.8|0.8
+        asettb=1/100,asetrate=8000
+        asplit[a][b];[a][b]join=channel_layout=mono
         ebur128
         ebur128=peak=sample+true:framelog=info:dualmono=1
         ebur128=peak=true:scale=relative:target=-18:framelog=quiet

@@ -13,8 +13,8 @@ public static partial class FilterRegistry
         Add("acopy", "", static () => new ANullFilter());
         Add("aformat", "sample_fmts|f sample_rates|r channel_layouts|cl", static () => new AFormatFilter());
         Add("aresample", "sample_rate=0 osr|out_sample_rate osf|out_sample_fmt ochl|out_chlayout isr|in_sample_rate isf|in_sample_fmt ichl|in_chlayout tsf|internal_sample_fmt " +
-            "clev|center_mix_level slev|surround_mix_level lfe_mix_level rmvol|rematrix_volume rematrix_maxval swr_flags dither_scale dither_method filter_size phase_shift " +
-            "linear_interp exact_rational cutoff resample_cutoff min_comp min_hard_comp comp_duration max_soft_comp async first_pts matrix_encoding filter_type kaiser_beta output_sample_bits", static () => new AResampleFilter());
+            "clev|center_mix_level slev|surround_mix_level lfe_mix_level rmvol|rematrix_volume rematrix_maxval swr_flags|flags uchl|used_chlayout dither_scale dither_method filter_size phase_shift " +
+            "linear_interp exact_rational cutoff|resample_cutoff resampler precision cheby min_comp min_hard_comp comp_duration max_soft_comp async first_pts matrix_encoding filter_type kaiser_beta output_sample_bits", static () => new AResampleFilter());
         RegisterAudioMore();
         RegisterEchoTempoBiquads();
     }
@@ -38,8 +38,8 @@ public sealed class AFormatFilter : Filter
     protected internal override void QueryFormats()
     {
         if (Options.Str("sample_fmts") is { Length: > 0 } f)
-            SetSampleFormats([.. f.Split('|').Select(static s => SampleFormats.FromName(s) is { } x && x != SampleFormat.None ? x : throw SharpFFException.InvalidArgument($"Error parsing sample format: {s}."))]);
-        if (Options.Str("sample_rates") is { Length: > 0 } r) SetCommon(ValueSet<int>.Of([.. r.Split('|').Select(static s => (int)ParseUtils.Number(s))]), static (l, s) => l.SampleRates = s);
+            SetSampleFormats([.. f.Split('|').Select(static s => ResamplerOptions.Format("sample_fmts", s) is not SampleFormat.None and var x ? x : throw SharpFFException.InvalidArgument($"Error parsing sample format: {s}."))]);
+        if (Options.Str("sample_rates") is { Length: > 0 } r) SetCommon(ValueSet<int>.Of([.. r.Split('|').Select(static s => ResamplerOptions.Rate("sample_rates", s, 1))]), static (l, s) => l.SampleRates = s);
         if (Options.Str("channel_layouts") is { Length: > 0 } c)
             SetCommon(ValueSet<ChannelLayout>.Of([.. c.Split('|').Select(static s => ChannelLayout.TryParse(s, out var l) ? l : throw SharpFFException.InvalidArgument($"Error parsing channel layout: {s}."))]), static (l, s) => l.Layouts = s);
     }
@@ -67,9 +67,9 @@ public sealed class AResampleFilter : Filter
             switch (k)
             {
                 case "sample_rate" or "osr":
-                    if ((int)ParseUtils.Number(v) is > 0 and var r) _rate = r;
+                    if (ResamplerOptions.Rate(k, v) is > 0 and var r && _rate == 0) _rate = r; // sample_rate comes first and wins
                     break;
-                case "osf": _format = SampleFormats.FromName(v); break;
+                case "osf": _format = ResamplerOptions.Format(k, v); break;
                 case "ochl": _layout = ChannelLayout.TryParse(v, out var l) ? l : throw SharpFFException.InvalidArgument($"invalid channel layout '{v}'"); break;
                 case "enable": break;
                 default: _opts = _opts.With(k, v) ?? throw SharpFFException.NotSupported($"aresample option '{k}'"); break;

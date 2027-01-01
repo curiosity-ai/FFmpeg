@@ -10,21 +10,7 @@ public static partial class FilterRegistry
 {
     private static void RegisterBiquads()
     {
-        const string mix = " mix|m=1 channels|c=all normalize|n=0", tail = " transform|a=di precision|r=auto", block = " blocksize|b=0";
-        void Biquad(string name, BiquadType type, string spec) => Add(name, spec, () => new BiquadFilter(type));
-        string Spec(string f, string w, string extra = "") => $"frequency|f={f} width_type|t=q width|w={w}{extra}{mix}{tail}";
-        Biquad("equalizer", BiquadType.Equalizer, Spec("0", "1", " gain|g=0") + block);
-        Biquad("bass", BiquadType.Bass, Spec("100", "0.5", " gain|g=0 poles|p=2") + block);
-        Biquad("lowshelf", BiquadType.LowShelf, Spec("100", "0.5", " gain|g=0 poles|p=2") + block);
-        Biquad("treble", BiquadType.Treble, Spec("3000", "0.5", " gain|g=0 poles|p=2") + block);
-        Biquad("highshelf", BiquadType.HighShelf, Spec("3000", "0.5", " gain|g=0 poles|p=2") + block);
-        Biquad("tiltshelf", BiquadType.TiltShelf, Spec("3000", "0.5", " gain|g=0 poles|p=2") + block);
-        Biquad("bandpass", BiquadType.BandPass, Spec("3000", "0.5", " csg=0") + block);
-        Biquad("bandreject", BiquadType.BandReject, Spec("3000", "0.5") + block);
-        Biquad("lowpass", BiquadType.LowPass, Spec("500", "0.707", " poles|p=2") + block);
-        Biquad("highpass", BiquadType.HighPass, Spec("3000", "0.707", " poles|p=2") + block);
-        Biquad("allpass", BiquadType.AllPass, $"frequency|f=3000 width_type|t=q width|w=0.707{mix} order|o=2{tail}");
-        Biquad("biquad", BiquadType.Biquad, $"a0=1 a1=0 a2=0 b0=0 b1=0 b2=0{mix}{tail}{block}");
+        foreach (var t in Enum.GetValues<BiquadType>()) Add(t.ToString().ToLowerInvariant(), () => new BiquadFilter(t));
     }
 }
 
@@ -38,12 +24,12 @@ public sealed class BiquadFilter : Filter
     private readonly BiquadType _type;
     private Width _widthType;
     private Transform _transform;
-    private int _poles = 2, _order = 2, _precision, _block;
+    private int _poles, _order, _precision, _block;
     private bool _csg, _normalize, _bypass;
     private double _gain, _frequency, _width, _mix;
     private string _channels = "all";
     private readonly double[] _a = new double[3], _b = new double[3];
-    private BiquadSection _section = null!;
+    private BiquadSection? _section;
     private bool[] _filtered = [];
 
     // block (zero-phase) mode
@@ -59,26 +45,24 @@ public sealed class BiquadFilter : Filter
 
     protected internal override void Init()
     {
-        if (_type == BiquadType.Biquad)
-        {
-            for (int i = 0; i < 3; i++) (_a[i], _b[i]) = (Options.Double("a" + i, int.MinValue, int.MaxValue), Options.Double("b" + i, int.MinValue, int.MaxValue));
-        }
-        else
-        {
-            _frequency = Options.Double("frequency", 0, 999999);
-            _widthType = (Width)Options.Int("width_type", 1, 5, ("h", 1), ("q", 3), ("o", 2), ("s", 4), ("k", 5));
-            _width = Options.Double("width", 0, 99999);
-        }
-        if (Options.Has("gain")) _gain = Options.Double("gain", -900, 900);
-        if (Options.Has("poles")) _poles = Options.Int("poles", 1, 2);
-        if (Options.Has("order")) _order = Options.Int("order", 1, 2);
-        if (Options.Has("csg")) _csg = Options.Bool("csg");
-        if (Options.Has("blocksize")) _block = Options.Int("blocksize", 0, 32768);
-        _mix = Options.Double("mix", 0, 1);
-        _channels = Options.Str("channels");
-        _normalize = Options.Bool("normalize");
-        _transform = (Transform)Options.Int("transform", 0, 6, ("di", 0), ("dii", 1), ("tdi", 2), ("tdii", 3), ("latt", 4), ("svf", 5), ("zdf", 6));
-        _precision = Options.Int("precision", -1, 3, ("auto", -1), ("s16", 0), ("s32", 1), ("f32", 2), ("f64", 3));
+        ReadOptions();
+        (_block, _transform, _precision) = (Options.I("blocksize"), (Transform)Options.I("transform"), Options.I("precision"));
+    }
+
+    /// <summary>The options that may change at run time. Those that a filter lacks are 0.</summary>
+    private void ReadOptions()
+    {
+        for (int i = 0; i < 3; i++) (_a[i], _b[i]) = (Options.D("a" + i), Options.D("b" + i));
+        (_frequency, _widthType, _width) = (Options.D("frequency"), (Width)Options.I("width_type"), Options.D("width"));
+        (_gain, _poles, _order, _csg) = (Options.D("gain"), Options.I("poles"), Options.I("order"), Options.B("csg"));
+        (_mix, _channels, _normalize) = (Options.D("mix"), Options.Str("channels"), Options.B("normalize"));
+    }
+
+    protected override void OnOptionsChanged()
+    {
+        ReadOptions();
+        SelectChannels();
+        Configure(false);
     }
 
     protected internal override void QueryFormats()
@@ -93,14 +77,41 @@ public sealed class BiquadFilter : Filter
         }
     }
 
-    private static double Exp10(double x) => Math.Pow(2, 3.32192809488736234787 * x);
     private static int Sign(double x) => x > 0 ? 1 : -1;
 
     protected internal override void ConfigureOutput(Link o)
     {
-        double gain = _gain * (_type == BiquadType.TiltShelf ? 2.0 : 1.0), A = Exp10(gain / 40), w0 = 2 * Math.PI * _frequency / In.SampleRate, k = Math.Tan(w0 / 2.0);
-        _bypass = (w0 > Math.PI || w0 <= 0 || _width <= 0) && _type != BiquadType.Biquad;
-        if (_bypass) return;
+        int channels = o.Layout.Channels;
+        SelectChannels();
+        if (_block > 0)
+        {
+            _queue = new(Graph, In);
+            _blocks = new byte[channels][][];
+            for (int i = 0; i < channels; i++)
+            {
+                _blocks[i] = new byte[3][];
+                for (int j = 0; j < 3; j++) _blocks[i][j] = new byte[_block * 2 * o.SampleFormat.BytesPerSample];
+            }
+        }
+        Configure(true);
+    }
+
+    private void SelectChannels()
+    {
+        _filtered = new bool[In.Layout.Channels];
+        var sel = _channels != "all" && ChannelLayout.TryParse(_channels, out var l) ? l : In.Layout;
+        for (int i = 0; i < _filtered.Length; i++) _filtered[i] = sel.IndexOf(In.Layout.ChannelAt(i)) >= 0;
+    }
+
+    /// <summary>config_filter. A command (without <paramref name="reset"/>) keeps the state, and with a wrong frequency also the filter.</summary>
+    private void Configure(bool reset)
+    {
+        double gain = _gain * (_type == BiquadType.TiltShelf ? 2.0 : 1.0), A = CMath.Exp10(gain / 40), w0 = 2 * Math.PI * _frequency / In.SampleRate, k = Math.Tan(w0 / 2.0);
+        bool valid = !(w0 > Math.PI || w0 <= 0) || _type == BiquadType.Biquad;
+        _bypass = (!valid && (reset || _section is null) || _width <= 0) && _type != BiquadType.Biquad;
+        _section?.SetMix(_mix);
+        if (_bypass) Log.Warn($"[{Instance} @ 0x0] Invalid frequency and/or width!");
+        if (_bypass || !valid) return;
         double alpha = _widthType switch
         {
             Width.None => 0,
@@ -138,27 +149,19 @@ public sealed class BiquadFilter : Filter
         }
         else if (_transform == Transform.Zdf) DesignZdf(a, b);
 
-        int channels = o.Layout.Channels;
-        _section = o.SampleFormat switch
+        if (_section is not null)
+        {
+            _section.Set(a, b);
+            return;
+        }
+        int channels = Out.Layout.Channels;
+        _section = Out.SampleFormat switch
         {
             SampleFormat.S16P => Create<float, BiquadS16>(a, b, channels),
             SampleFormat.S32P => Create<double, BiquadS32>(a, b, channels),
             SampleFormat.FltP => Create<float, BiquadFlt>(a, b, channels),
             _ => Create<double, BiquadDbl>(a, b, channels),
         };
-        _filtered = new bool[channels];
-        var sel = _channels != "all" && ChannelLayout.TryParse(_channels, out var l) ? l : In.Layout;
-        for (int i = 0; i < channels; i++) _filtered[i] = sel.IndexOf(In.Layout.ChannelAt(i)) >= 0;
-        if (_block > 0)
-        {
-            _queue = new(Graph, In);
-            _blocks = new byte[channels][][];
-            for (int i = 0; i < channels; i++)
-            {
-                _blocks[i] = new byte[3][];
-                for (int j = 0; j < 3; j++) _blocks[i][j] = new byte[_block * 2 * o.SampleFormat.BytesPerSample];
-            }
-        }
     }
 
     private BiquadSection Create<F, S>(double[] a, double[] b, int channels) where F : struct, IBinaryFloatingPointIeee754<F> where S : struct, IBiquadSample<F> => _transform switch
@@ -178,7 +181,7 @@ public sealed class BiquadFilter : Filter
         void Set(double a0, double a1, double a2, double b0, double b1, double b2) => (a[0], a[1], a[2], b[0], b[1], b[2]) = (a0, a1, a2, b0, b1, b2);
         void OnePole(double ro, bool low)
         {
-            double g = Exp10(gain / 20), n = (g + 1) / (g - 1), alpha1 = g == 1.0 ? 0.0 : n - Sign(n) * Math.Sqrt(n * n - 1);
+            double g = CMath.Exp10(gain / 20), n = (g + 1) / (g - 1), alpha1 = g == 1.0 ? 0.0 : n - Sign(n) * Math.Sqrt(n * n - 1);
             double beta0 = ((1 + g) + (1 - g) * alpha1) * 0.5, beta1 = ((1 - g) + (1 + g) * alpha1) * 0.5;
             if (low) Set(1 + ro * alpha1, -ro - alpha1, 0, beta0 + ro * beta1, -beta1 - ro * beta0, 0);
             else Set(1 + ro * alpha1, ro + alpha1, 0, beta0 + ro * beta1, beta1 + ro * beta0, 0);
@@ -225,7 +228,7 @@ public sealed class BiquadFilter : Filter
     /// <summary>convert_dir2zdf.</summary>
     private void DesignZdf(double[] a, double[] m)
     {
-        double rate = In.SampleRate, w0 = 2.0 * Math.PI * _frequency / rate, A = Exp10(_gain / 40.0);
+        double rate = In.SampleRate, w0 = 2.0 * Math.PI * _frequency / rate, A = CMath.Exp10(_gain / 40.0);
         double q = _widthType switch
         {
             Width.Hertz => _frequency / _width,
@@ -245,7 +248,7 @@ public sealed class BiquadFilter : Filter
         else if (_type is BiquadType.Bass or BiquadType.LowShelf) g /= Math.Sqrt(A);
         else if (_type == BiquadType.TiltShelf)
         {
-            A = Exp10(_gain / 20.0);
+            A = CMath.Exp10(_gain / 20.0);
             g /= Math.Sqrt(A);
         }
         else if (_type is BiquadType.Treble or BiquadType.HighShelf) g *= Math.Sqrt(A);
@@ -282,7 +285,7 @@ public sealed class BiquadFilter : Filter
         var d = AudioUtil.Target(this, f, out bool same);
         for (int c = 0; c < f.PlaneCount; c++)
         {
-            if (_filtered[c]) _section.Run(c, 0, f.AudioData(c), d.AudioData(c), !Enabled);
+            if (_filtered[c]) _section!.Run(c, 0, f.AudioData(c), d.AudioData(c), !Enabled);
             else if (!same) f.AudioData(c).CopyTo(d.AudioData(c));
         }
         if (!same) Graph.Recycle(f);
@@ -303,6 +306,13 @@ public sealed class BiquadFilter : Filter
     private void FilterBlock(Frame f, bool eof)
     {
         if (!eof) UpdateEnabled(In, f, _taken++);
+        if (_bypass)
+        {
+            // C passes its empty last block on, too
+            if (eof) for (int p = 0; p < f.PlaneCount; p++) f.AudioData(p).Clear();
+            Send(0, f);
+            return;
+        }
         var d = NewAudio(Out, _block);
         d.CopyProps(f);
         int unit = Out.SampleFormat.BytesPerSample, half = _block * unit;
@@ -327,12 +337,12 @@ public sealed class BiquadFilter : Filter
             }
             src.CopyTo(b0[half..]);
             b0[(half + src.Length)..].Clear();
-            _section.Run(c, 0, b0[..half], b1, off);
+            _section!.Run(c, 0, b0[..half], b1, off);
             _section.CopyState(c);
-            _section.Run(c, 1, b0[half..], b1[half..], off);
+            _section!.Run(c, 1, b0[half..], b1[half..], off);
             FilterUtil.Reverse(b1, b2, unit);
             _section.ClearState(c);
-            _section.Run(c, 1, b2, b2, off);
+            _section!.Run(c, 1, b2, b2, off);
             FilterUtil.Reverse(b2, b1, unit);
             b1[..half].CopyTo(dst);
             b0[half..].CopyTo(b0);
@@ -396,6 +406,9 @@ internal interface IBiquadForm<F, TSelf> where F : struct where TSelf : struct
 
 internal abstract class BiquadSection
 {
+    /// <summary>Changes the coefficients and keeps the state.</summary>
+    public abstract void Set(double[] a, double[] b);
+    public abstract void SetMix(double mix);
     /// <summary>Filters one channel with one of its two sets of state variables.</summary>
     public abstract void Run(int channel, int set, ReadOnlySpan<byte> src, Span<byte> dst, bool disabled);
     /// <summary>Copies set 0 to set 1.</summary>
@@ -407,14 +420,24 @@ internal abstract class BiquadSection
 internal sealed class BiquadSection<F, S, T> : BiquadSection where F : struct, IBinaryFloatingPointIeee754<F> where S : struct, IBiquadSample<F> where T : struct, IBiquadForm<F, T>
 {
     private readonly F[] _a = new F[3], _b = new F[3], _state;
-    private readonly F _wet, _dry;
+    private F _wet, _dry;
 
     public BiquadSection(double[] a, double[] b, double mix, int channels)
     {
+        _state = new F[channels * 8];
+        Set(a, b);
+        SetMix(mix);
+    }
+
+    public override void Set(double[] a, double[] b)
+    {
         for (int i = 0; i < 3; i++) (_a[i], _b[i]) = (F.CreateTruncating(a[i]), F.CreateTruncating(b[i]));
+    }
+
+    public override void SetMix(double mix)
+    {
         _wet = F.CreateTruncating(mix);
         _dry = F.CreateTruncating(1.0 - double.CreateTruncating(_wet));
-        _state = new F[channels * 8];
     }
 
     public override void CopyState(int channel) => _state.AsSpan(channel * 8, 4).CopyTo(_state.AsSpan(channel * 8 + 4));

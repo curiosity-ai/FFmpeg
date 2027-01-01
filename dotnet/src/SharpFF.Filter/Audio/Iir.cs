@@ -49,8 +49,6 @@ public sealed class IirFilter : AudioFilter
         In.In.Formats = Out.Out.Formats = ValueSet<int>.Of((int)f);
     }
 
-    private void Warn(string s) => Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] {s}");
-
     // ----- parsing -----
 
     private static double Number(ref ReadOnlySpan<byte> s, string what)
