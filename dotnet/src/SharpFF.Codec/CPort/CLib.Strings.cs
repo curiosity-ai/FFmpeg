@@ -215,8 +215,9 @@ internal abstract partial class CLib
             bool zero = f[++i] == '0';
             for (; char.IsAsciiDigit(f[i]); i++) width = width * 10 + f[i] - '0';
             if (f[i] == '.') for (i++, digits = 0, zero = false; char.IsAsciiDigit(f[i]); i++) digits = digits * 10 + f[i] - '0';
+            bool wide = f[i] == 'l';
             while (f[i] == 'l') i++;
-            long x = v[k++];
+            long x = wide ? v[k++] : f[i] == 'u' ? (uint)v[k++] : (int)v[k++]; // the format decides, not the type of the argument
             b.Append(x.ToString("D" + (zero ? Math.Max(digits, x < 0 ? width - 1 : width) : digits), System.Globalization.CultureInfo.InvariantCulture).PadLeft(width));
         }
         av_strlcpy(d, Utf8(b.ToString()), n);

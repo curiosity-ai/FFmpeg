@@ -96,8 +96,10 @@ internal partial class SmallBase
                 if (f[++i] == '*') { precision = Convert.ToInt32(v[k++], CultureInfo.InvariantCulture); i++; }
                 else for (; char.IsAsciiDigit(f[i]); i++) precision = precision * 10 + f[i] - '0';
             }
+            bool wide = f[i] is 'l' or 'z' or 'j';
             while (f[i] is 'l' or 'h' or 'z' or 'j') i++;
             object a = v[k++];
+            if (!wide && a is int or uint) a = f[i] is 'u' or 'x' or 'X' ? a is int n ? (uint)n : a : a is uint m ? (int)m : a; // the format decides, not the type of the argument
             string s = f[i] switch
             {
                 'd' or 'i' or 'u' => Convert.ToString(a, CultureInfo.InvariantCulture)!,
