@@ -194,6 +194,15 @@ internal sealed partial class MovDemuxer
         Meta.Set(Metadata, key, v);
     }
 
+    /// <summary>av_fourcc_make_string.</summary>
+    private static string FourCc(uint tag)
+    {
+        string s = "";
+        for (int i = 0; i < 4; i++, tag >>= 8)
+            s += (char)(byte)tag is var c && (char.IsAsciiLetterOrDigit(c) || ". -_".Contains(c)) ? c : $"[{(byte)tag}]";
+        return s;
+    }
+
     /// <summary>mov_read_udta_string.</summary>
     private void ReadUdtaString(IOReader pb, MovAtom atom)
     {
@@ -203,6 +212,7 @@ internal sealed partial class MovDemuxer
         var info = MovMetaKey.Find(string.Create(4, atom.Type, static (d, t) => { for (int i = 0; i < 4; i++, t >>= 8) d[i] = (char)(t & 0xff); }));
         string? key = info.Key;
         bool raw = info.Raw;
+        if (_exportXmp && atom.Type == Bytes.Tag("XMP_")) (key, raw) = ("xmp", true);
         uint dataType = 0, langcode = 0;
         string language = "";
         while (true)
@@ -232,7 +242,7 @@ internal sealed partial class MovDemuxer
                     return;
                 }
             }
-            else if (atom.Size > 4 && key is not null && !_itunesMetadata && !raw)
+            else if (atom.Size > 4 && (key is not null || _exportAll) && !_itunesMetadata && !raw)
             {
                 strSize = pb.ReadU16BE();
                 if (strSize > atom.Size)
@@ -247,12 +257,13 @@ internal sealed partial class MovDemuxer
                 atom.Size -= 4;
                 if (info.Tgp && strSize == 0 && langcode == 0)
                 {
-                    Read3gp(pb, atom.Size, key, metadata);
+                    Read3gp(pb, atom.Size, key!, metadata);
                     return;
                 }
             }
             else strSize = atom.Size;
 
+            if (_exportAll) key ??= FourCc(atom.Type);
             if (key is null) return;
             if (atom.Size < 0 || strSize >= int.MaxValue / 2) throw SharpFFException.InvalidData("invalid metadata size");
             if (info.Parse != MetaParse.None)

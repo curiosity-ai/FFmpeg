@@ -89,6 +89,8 @@ internal sealed class FragIndexItem
 internal sealed class MovTrack
 {
     public int Id, FfIndex, PseudoStreamId, DrefId, Width, Height, HSpacing, VSpacing, DtsShift, TimeScale;
+    /// <summary>best_fit_ts: time scale the sample table was moved from, 0 if it was not.</summary>
+    public int StoredTimeScale;
     public long[] ChunkOffsets = [];
     public int ChunkCount;
     public TimeToSample[] Tts = [];

@@ -270,10 +270,11 @@ internal sealed partial class MovDemuxer
         {
             ref var e = ref sc.Ranges[edit];
             long start = SatSub(SatSub(pkt.Pts, e.DtsOffset), e.MediaStart);
+            int editScale = EditScale(sc, e.MediaStart);
             // the track clock can round a whole packet in either direction
             bool whole = duration > 0 && duration >= fullTicks && duration <= MathUtil.RescaleRnd(full, sc.TimeScale, rate, Rounding.Up)
-                && (duration != fullTicks || sample != 0 || start != 0 || MathUtil.CompareTs(e.Duration, new(1, _timeScale), duration, new(1, sc.TimeScale)) >= 0);
-            long remaining = EditSamplesToKeep(whole ? SatAdd(start, duration) : start, e.Duration, sc.TimeScale, _timeScale, rate);
+                && (duration != fullTicks || sample != 0 || start != 0 || MathUtil.CompareTs(e.Duration, new(1, editScale), duration, new(1, sc.TimeScale)) >= 0);
+            long remaining = EditSamplesToKeep(whole ? SatAdd(start, duration) : start, e.Duration, sc.TimeScale, editScale, rate);
             keep = Math.Min(keep, whole ? SatAdd(full, remaining) : remaining);
             // the samples skipped before the edit are not discarded again
             keep = Math.Max(keep, start < 0 ? SatSub(0, MathUtil.Rescale(start, rate, sc.TimeScale)) : 0);
