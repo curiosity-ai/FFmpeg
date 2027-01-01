@@ -106,4 +106,9 @@ public class AudioReviewTests
         equalizer=f=1000000
         equalizer=t=6
         """, Refused);
+
+    [Fact] public void CrusherCommands() => Run("""
+        asendcmd=c='0.1 acrusher mix 0.2;0.3 acrusher samples 20',acrusher=lfo=1:lforange=50
+        asendcmd=c='0.2 acrusher samples 30',acrusher=samples=5
+        """, Compare);
 }
