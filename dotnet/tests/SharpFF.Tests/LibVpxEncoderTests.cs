@@ -403,6 +403,17 @@ public class LibVpxEncoderTests
         Vp9(clip, $"-deadline realtime -cpu-used {speed}");
     }
 
+    /// <summary>Strong 12 bit noise has coefficients of -32768, whose absolute value does not fit into the 16 bits of C's SIMD versions.</summary>
+    [Theory]
+    [InlineData("130x66", 5)]
+    [InlineData("176x2", 7)]
+    public void HighBitDepthRealtimeOfNoise(string size, int speed)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-noise12-{size}.nut", $"-f lavfi -i nullsrc=s={size}:r=30,geq=random(1)*255:128+random(2)*40:128 -frames:v 45 -c:v rawvideo -pix_fmt yuv420p12le");
+        Vp9(clip, $"-deadline realtime -cpu-used {speed} -crf 32");
+    }
+
     /// <summary>With more than one layer of alternate references the buffer for packets is larger: a small one lost pictures at the end of the clip.</summary>
     [Theory]
     [InlineData("yuv420p", "-auto-alt-ref 6")]

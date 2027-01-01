@@ -277,7 +277,8 @@ internal sealed partial class Vp9BlockCoder
         for (int i = 0; i < coeff.Length; i += 8)
         {
             s += Vector256.Abs(Vector256.Create(q.Slice(i, 8)));
-            var d = Vector256.Create(coeff.Slice(i, 8)) - Vector256.Create(dq.Slice(i, 8));
+            // 16 bits, as in C's SIMD versions
+            var d = (Vector256.Create(coeff.Slice(i, 8)) - Vector256.Create(dq.Slice(i, 8))) << 16 >> 16;
             var (l, h) = Vector256.Widen(d);
             e += l * l + h * h;
         }
