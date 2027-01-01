@@ -303,7 +303,8 @@ public sealed partial class AsfDemuxer : Demuxer
     private void ReadContentEncryption()
     {
         using var skipped = new Packet();
-        if (!IO.ReadPacket(skipped, (int)Math.Min(IO.ReadU32LE(), int.MaxValue))) throw SharpFFException.InvalidData("invalid ASF encryption object");
+        int size = (int)Math.Min(IO.ReadU32LE(), int.MaxValue);
+        if (size > 0 && !IO.ReadPacket(skipped, size)) throw new SharpFFException(ErrorCode.EndOfFile, "end of file in an ASF encryption object");
         foreach (string key in (ReadOnlySpan<string>)["ASF_Protection_Type", "ASF_Key_ID", "ASF_License_URL"])
         {
             uint len = IO.ReadU32LE();
@@ -349,7 +350,7 @@ public sealed partial class AsfDemuxer : Demuxer
                 continue;
             }
             else if (g == AsfGuids.MarkerHeader) ReadMarkers();
-            else if (IO.Eof) throw SharpFFException.InvalidData("end of file in the ASF header");
+            else if (IO.Eof) throw new SharpFFException(ErrorCode.EndOfFile, "end of file in the ASF header");
             else if (g == AsfGuids.ContentEncryption) ReadContentEncryption();
             else if (g == AsfGuids.ExtContentEncryption) Meta.Set(Metadata, "encryption", "ASF Extended Content Encryption");
             if (size > long.MaxValue - pos) throw SharpFFException.InvalidData("invalid ASF object size");
@@ -358,7 +359,7 @@ public sealed partial class AsfDemuxer : Demuxer
         IO.ReadGuid();
         IO.ReadU64LE();
         IO.ReadU16LE();
-        if (IO.Eof) throw SharpFFException.InvalidData("end of file in the ASF header");
+        if (IO.Eof) throw new SharpFFException(ErrorCode.EndOfFile, "end of file in the ASF header");
         _dataOffset = IO.Position;
         _packetSizeLeft = 0;
         if ((_hdrFlags & 1) == 0)

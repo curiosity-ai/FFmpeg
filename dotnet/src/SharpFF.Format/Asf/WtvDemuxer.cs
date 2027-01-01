@@ -409,7 +409,7 @@ public sealed class WtvDemuxer : Demuxer
         var root = new byte[rootSize];
         root = root[..IO.ReadExact(root)];
         _pb = OpenFile(root, "timeline") ?? throw SharpFFException.InvalidData("timeline data missing");
-        if (!ParseChunks(null, out _, out _)) throw SharpFFException.InvalidData("no data in the timeline");
+        if (!ParseChunks(null, out _, out _)) throw new SharpFFException(ErrorCode.EndOfFile, "no data in the timeline");
         _pb.Skip(-32);
         if (OpenFile(root, "table.0.entries.legacy_attrib") is { } attributes) ReadLegacyAttributes(attributes);
         if (Streams.Count == 0 || OpenFile(root, "table.0.entries.time") is not { } times) return;

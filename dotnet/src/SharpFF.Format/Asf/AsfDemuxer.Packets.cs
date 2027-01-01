@@ -272,7 +272,7 @@ public sealed partial class AsfDemuxer
             int read = IO.ReadExact(a.Pkt.Data.Slice((int)_fragOffset, (int)_fragSize));
             if (read != _fragSize)
             {
-                if (_fragOffset + read == 0) return ParseResult.Eof;
+                if (read == 0) return ParseResult.Eof;
                 if (a.DsSpan > 1)
                 {   // the scrambling is undone below, which needs the whole object
                     a.Pkt.Data.Slice((int)_fragOffset + read, (int)_fragSize - read).Clear();

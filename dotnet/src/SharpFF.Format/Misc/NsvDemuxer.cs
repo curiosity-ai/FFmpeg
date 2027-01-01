@@ -76,7 +76,7 @@ internal sealed class NsvDemuxer : Demuxer
         if (IO.Eof) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
         if (used > 0)
         {
-            if (IO.Remaining(4L * used) < 4L * used) throw new SharpFFException(ErrorCode.Failed, "invalid NSV data");
+            if (IO.Remaining(4L * used) / 4 < used - 1) throw Bad();
             _offsets = new uint[used];
             foreach (ref uint o in _offsets.AsSpan()) o = IO.ReadU32LE() + size;
             if (entries > used && IO.ReadU32LE() == Bytes.Tag("TOC2"))
