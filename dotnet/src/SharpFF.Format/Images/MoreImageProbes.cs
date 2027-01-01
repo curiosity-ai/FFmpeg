@@ -101,7 +101,7 @@ internal static class MoreImageProbes
     }
 
     /// <summary>img2_alias_pix.c.</summary>
-    private static int AliasPix(ReadOnlySpan<byte> d)
+    internal static int AliasPix(ReadOnlySpan<byte> d)
     {
         int width = BE16(d, 0), height = BE16(d, 2), bpp = BE16(d, 8);
         if (width == 0 || height == 0 || bpp is not (8 or 24)) return 0;
@@ -117,6 +117,6 @@ internal static class MoreImageProbes
     }
 
     /// <summary>img2_brender_pix.c.</summary>
-    private static int BrenderPix(ReadOnlySpan<byte> d) =>
+    internal static int BrenderPix(ReadOnlySpan<byte> d) =>
         d.StartsWith("\0\0\0\u0012\0\0\0\u0008\0\0\0\u0002\0\0\0\u0002"u8) && BE(d, 16) is (3 or 0x3d) ? Max - 10 : 0;
 }

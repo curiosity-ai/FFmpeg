@@ -459,7 +459,7 @@ internal sealed partial class HlsMuxer : Muxer
             if (_maxSegmentSize > 0 || !_localTime) oc.Mux.Url = Replace(v.Name, 'd', v.Sequence);
             else
             {
-                string url = Image2Muxer.Strftime(v.Name, DateTime.Now, keepUnknown: true);
+                string url = Image2Muxer.Strftime(v.Name, DateTime.Now);
                 if (Has(HlsFlags.LevelIndex)) url = Replace(url, 'd', v.Sequence);
                 if (Has(HlsFlags.LevelSize | HlsFlags.LevelDuration))
                 {
