@@ -181,23 +181,34 @@ internal partial class SmallBase
     /// <summary>strtod of a decimal number; hexadecimal numbers, inf and nan are not read.</summary>
     public static double strtod(PS8 s, ref PS8 end)
     {
-        int i = 0, digits = 0;
+        int i = 0;
         while (s[i] is 32 or >= 9 and <= 13) i++;
-        int start = i;
-        if (s[i] is (sbyte)'+' or (sbyte)'-') i++;
-        for (; s[i] is >= 48 and <= 57; i++) digits++;
-        if (s[i] == '.') for (i++; s[i] is >= 48 and <= 57; i++) digits++;
-        if (digits == 0) { end = s; return 0; }
-        if (s[i] is (sbyte)'e' or (sbyte)'E')
-        {
-            int e = i + 1;
-            if (s[e] is (sbyte)'+' or (sbyte)'-') e++;
-            if (s[e] is >= 48 and <= 57) { while (s[e] is >= 48 and <= 57) e++; i = e; }
-        }
-        end = s + i;
-        return double.Parse(Encoding.ASCII.GetString(s.A, s.O + start, i - start), CultureInfo.InvariantCulture);
+        string t = Latin1(s + i);
+        int k = t.Length > 0 && t[0] is '-' or '+' ? 1 : 0, used;
+        double v;
+        if (k + 1 < t.Length && t[k] == '0' && (t[k + 1] | 0x20) == 'x' && Hex(t, k + 2, out used) is var h && used > 0) v = k > 0 && t[0] == '-' ? -h : h;
+        else v = Expr.Strtod(t, out used);
+        end = used == 0 ? s : s + i + used;
+        return v;
     }
-
+    /// <summary>The digits and the binary exponent of a hexadecimal number.</summary>
+    private static double Hex(string t, int i, out int end)
+    {
+        double v = 0;
+        int digits = 0, exponent = 0;
+        for (bool point = false; i < t.Length && (char.IsAsciiHexDigit(t[i]) || t[i] == '.' && !point); i++)
+            if (t[i] == '.') point = true;
+            else { v = v * 16 + Convert.ToInt32(t[i].ToString(), 16); digits++; if (point) exponent -= 4; }
+        end = digits > 0 ? i : 0;
+        if (digits > 0 && i < t.Length && (t[i] | 0x20) == 'p')
+        {
+            int e = i + 1, x = 0;
+            if (e < t.Length && t[e] is '-' or '+') e++;
+            for (; e < t.Length && char.IsAsciiDigit(t[e]); e++) { x = Math.Min(x * 10 + t[e] - '0', 100000); end = e + 1; }
+            if (end > i) exponent += t[i + 1] == '-' ? -x : x;
+        }
+        return Math.ScaleB(v, exponent);
+    }
     // --- time ---------------------------------------------------------------------------------------------------
 
     public static long time(ref long t) => t = DateTimeOffset.UtcNow.ToUnixTimeSeconds();

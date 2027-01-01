@@ -395,8 +395,8 @@ internal abstract partial class CLib
     public static PU8 av_packet_new_side_data(AVPacket p, int type, ulong size)
     {
         var d = new byte[size];
-        (p.Side ??= []).RemoveAll(s => s.Type == type);
-        p.Side.Add(new(type, d));
+        int i = (p.Side ??= []).FindIndex(s => s.Type == type);
+        if (i >= 0) p.Side[i] = new(type, d); else p.Side.Add(new(type, d));
         return new(d);
     }
     public static int av_packet_add_side_data(AVPacket p, int type, PU8 d, ulong size)
