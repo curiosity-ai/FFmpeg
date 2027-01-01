@@ -76,7 +76,8 @@ internal abstract class VpxCodec
     public abstract string? Control(VpxControl id, int value);
     /// <summary>vpx_codec_encode; without a frame it codes what is left.</summary>
     public abstract void Encode(Frame? frame, int firstPlane, long pts, long duration, int flags, int deadline);
-    public abstract void SetTemporalLayer(int layer);
+    /// <summary>VP8E_SET_TEMPORAL_LAYER_ID and VP9E_SET_SVC_LAYER_ID; returns what is wrong, in which case the frame is coded nevertheless.</summary>
+    public abstract string? SetTemporalLayer(int layer);
     public abstract bool SetRoiMap(ReadOnlySpan<byte> map, int rows, int cols, ReadOnlySpan<int> deltaQ);
 
     protected VpxPacket NewPacket()

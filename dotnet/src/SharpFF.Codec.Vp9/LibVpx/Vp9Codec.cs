@@ -182,10 +182,12 @@ internal sealed class Vp9Codec : VpxCodec
         return null;
     }
 
-    public override void SetTemporalLayer(int layer)
+    public override string? SetTemporalLayer(int layer)
     {
-        if (layer < 0 || layer >= _config.TsNumberLayers) throw SharpFFException.InvalidArgument($"Failed to set VP9E_SET_SVC_LAYER_ID codec control: no temporal layer {layer}");
-        _encoder.Svc.TemporalLayerId = _encoder.Svc.NextTemporalLayerId = layer;
+        bool valid = layer >= 0 && layer < _config.TsNumberLayers;
+        // C takes the number before it looks at it, and so a stream without layers loses what only the lowest layer has
+        if (valid || _config.TsNumberLayers == 1 && layer is > 0 and < Vp9Svc.MaxTemporalLayers) _encoder.Svc.TemporalLayerId = _encoder.Svc.NextTemporalLayerId = layer;
+        return valid ? null : $"no temporal layer {layer}";
     }
 
     /// <summary>VP9E_SET_SVC_REF_FRAME_CONFIG.</summary>

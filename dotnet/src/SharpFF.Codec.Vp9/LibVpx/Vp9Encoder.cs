@@ -783,8 +783,8 @@ internal sealed partial class Vp9Encoder
         Lookahead ??= new Vp9Lookahead(Oxcf.Width, Oxcf.Height, Cm.SubX, Cm.SubY, Cm.HighBitDepth, Cm.BitDepth, Oxcf.LagInFrames);
         Lookahead.Push(frame, firstPlane, start, end, flags & FlagForceKeyFrame);
         bool is420 = Cm.SubX == 1 && Cm.SubY == 1;
-        if ((Cm.Profile & 1) == 0 && !is420) throw new SharpFFException(ErrorCode.InvalidArgument, "Non-4:2:0 color format requires profile 1 or 3");
-        if ((Cm.Profile & 1) != 0 && is420) throw new SharpFFException(ErrorCode.InvalidArgument, "4:2:0 color format requires profile 0 or 2");
+        if ((Cm.Profile & 1) == 0 && !is420) throw new SharpFFException(ErrorCode.InvalidData, "Non-4:2:0 color format requires profile 1 or 3");
+        if ((Cm.Profile & 1) != 0 && is420) throw new SharpFFException(ErrorCode.InvalidData, "4:2:0 color format requires profile 0 or 2");
     }
 
     /// <summary>adjust_frame_rate: follows the time stamps, smoothly for small changes.</summary>

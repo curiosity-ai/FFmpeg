@@ -313,6 +313,66 @@ public class LibVpxEncoderTests
         Vp9(Clip("motion"), "-cpu-used 6 " + options);
     }
 
+    /// <summary>A layer that does not exist is only a warning in C, and VP9 keeps it all the same.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void LayerOfFrameWithoutLayers(int layer)
+    {
+        NeedsReference();
+        string options = $"-vf metadata=add:key=temporal_id:value={layer}";
+        Vp8(Clip("motion"), options);
+        // there are 5 layers at most, and C reads settings of others that do not exist
+        if (layer < 5) Vp9(Clip("motion"), "-deadline realtime -cpu-used 7 " + options);
+    }
+
+    /// <summary>A key frame or golden frame at the end of the clip leaves no statistics for the frames after it.</summary>
+    [Theory]
+    [InlineData(1, 300)]
+    [InlineData(1, 800)]
+    [InlineData(2, 600)]
+    [InlineData(5, 400)]
+    public void SectionsAtTheEndOfTheClip(int frames, int kbps)
+    {
+        NeedsReference();
+        SameTwoPasses(Clip("zoom", 320, 240, frames), "libvpx", $"-b:v {kbps}k -force_key_frames expr:eq(n,{frames - 1})");
+    }
+
+    [Theory]
+    [InlineData(131200)]
+    [InlineData(200000)]
+    [InlineData(1000000)]
+    public void Vp8LargeStaticThreshold(int threshold)
+    {
+        NeedsReference();
+        Vp8(Clip("calm"), $"-deadline realtime -cpu-used -5 -static-thresh {threshold}");
+        // with higher speeds C reads behind a table, so there is nothing to compare with
+        Assert.NotEmpty(Net(Clip("calm"), $"-c:v libvpx -b:v 200k -deadline realtime -cpu-used -8 -static-thresh {threshold} -f framecrc"));
+    }
+
+    [Theory]
+    [InlineData("libvpx", "-noise-sensitivity 9", "yuv420p")]
+    [InlineData("libvpx-vp9", "-noise-sensitivity 9", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v 1", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v 0", "yuv422p")]
+    public void ExitCodesOfInvalidSettings(string codec, string options, string format)
+    {
+        NeedsReference();
+        string output = Path.Combine(Path.GetTempPath(), $"libvpx-invalid-{Guid.NewGuid():N}");
+        string[] args = ["-i", Clip("motion", 96, 80, 3, format), "-c:v", codec, "-threads", "1", .. options.Split(' '), "-f", "framecrc", "-y", output];
+        try
+        {
+            int expected = ExecAny(Path.Combine(EncoderRef, "ffmpeg"), ["-v", "error", "-nostdin", .. args]).Code;
+            Assert.NotEqual(0, expected);
+            Assert.Equal(expected, Tool.Program.Main(args));
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
+
     [Theory]
     [InlineData("libvpx", "-ts-parameters ts_number_layers=2:ts_target_bitrate=120,200:ts_rate_decimator=2,1:ts_periodicity=2:ts_layer_id=0,1 -auto-alt-ref 0", "yuva420p")]
     [InlineData("libvpx-vp9", "-flags +psnr", "yuv420p")]
