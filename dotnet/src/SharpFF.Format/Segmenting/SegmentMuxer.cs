@@ -4,6 +4,7 @@ using SharpFF.Codec;
 using SharpFF.Format.Images;
 using SharpFF.Format.Mov;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -89,7 +90,7 @@ internal sealed class SegmentMuxer : Muxer
                 _listType = OptionText.HasExtension(_list, "csv") ? ListType.Csv : OptionText.HasExtension(_list, "ext") ? ListType.Ext : OptionText.HasExtension(_list, "m3u8") ? ListType.M3u8
                     : OptionText.HasExtension(_list, "ffcat,ffconcat") ? ListType.Ffconcat : ListType.Flat;
             if (_listSize == 0 && _listType != ListType.M3u8) OpenList();
-            else _rename = !_list.StartsWith("pipe:") && _list != "-";
+            else _rename = UrlProtocols.IsFile(_list);
         }
         SelectReference();
         _format = ChildMuxer.Guess(Options.Text("segment_format"), Url);

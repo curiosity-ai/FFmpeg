@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using SharpFF.Codec;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Images;
@@ -46,7 +47,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
     /// <summary>find_image_range.</summary>
     private bool FindRange(int start, int range)
     {
-        bool Exists(long n) => File.Exists(FrameFileName(Url, n, false));
+        bool Exists(long n) => UrlProtocols.Exists(FrameFileName(Url, n, false)!, Lists);
         if (FrameFileName(Url, start, false) is null) return false;
         long first = start;
         while (first < (long)start + range && !Exists(first)) first++;
@@ -203,7 +204,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
                 int start = Options.GetInt("start_number", 0), range = Options.GetInt("start_number_range", 5, 1, int.MaxValue);
                 if (!FindRange(start, range))
                 {
-                    if (!_hasIo && !File.Exists(Url))
+                    if (!_hasIo && !UrlProtocols.Exists(Url, Lists))
                         throw new FileNotFoundException($"Could find no file or sequence with path '{Url}' and index in the range {start}-{(long)start + range - 1}");
                     _pattern = Pattern.None;
                 }
@@ -264,12 +265,22 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
             if (IO.Length > int.MaxValue - 64) throw SharpFFException.InvalidData("file too large");
             if (!IO.ReadPacket(pkt, (int)IO.Length)) return false;
         }
+        else if (!UrlProtocols.IsFile(name))
+        {
+            using var s = UrlProtocols.Open(name, false, Lists);
+            long size = UrlProtocols.Size(s);
+            if (size < 0 || size > int.MaxValue - 64) throw SharpFFException.InvalidArgument($"Could not get the size of {name}");
+            if (size == 0) return false;
+            pkt.Shrink(s.ReadAtLeast(pkt.Alloc((int)size), (int)size, false));
+        }
         else
         {
+            Lists.Check("file", null);
             long total = 0;
             int parts = 0;
+            string path = UrlProtocols.Path(name);
             Span<long> sizes = stackalloc long[3];
-            string[] names = _splitPlanes ? [name, name[..^1] + 'U', name[..^1] + 'V'] : [name];
+            string[] names = _splitPlanes ? [path, path[..^1] + 'U', path[..^1] + 'V'] : [path];
             foreach (string n in names)
             {
                 if (!File.Exists(n))
@@ -297,7 +308,8 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         pkt.Flags = PacketFlags.Key; // avio_read: a short read is not marked corrupt
         if (_fileTime != 0)
         {
-            var time = (File.ResolveLinkTarget(name, true) is { } target ? File.GetLastWriteTimeUtc(target.FullName) : File.GetLastWriteTimeUtc(name)) - DateTime.UnixEpoch;
+            string path = UrlProtocols.Path(name);
+            var time = (File.ResolveLinkTarget(path, true) is { } target ? File.GetLastWriteTimeUtc(target.FullName) : File.GetLastWriteTimeUtc(path)) - DateTime.UnixEpoch;
             pkt.Pts = _fileTime == 2 ? time.Ticks * 100 : (long)Math.Floor((double)time.Ticks / TimeSpan.TicksPerSecond);
             Streams[0].PacketIndex.Add(_number, pkt.Pts, 0, 0, IndexFlags.Keyframe);
         }
@@ -332,6 +344,12 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         static int Copy(ReadOnlySpan<byte> from, Span<byte> to) { from.CopyTo(to); return from.Length; }
         static int ReadStart(string name, Span<byte> to)
         {
+            if (!UrlProtocols.IsFile(name))
+            {
+                using var s = UrlProtocols.Open(name, false);
+                return s.ReadAtLeast(to, to.Length, false);
+            }
+            name = UrlProtocols.Path(name);
             if (!File.Exists(name)) throw new SharpFFException(ErrorCode.IO, $"Could not open file : {name}");
             using var f = File.OpenHandle(name);
             return RandomAccess.Read(f, to, 0);

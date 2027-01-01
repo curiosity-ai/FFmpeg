@@ -355,7 +355,7 @@ internal partial class SmallBase
     public static int mlv_open(AVFormatContext s, ref AVIOContext pb, PS8 name)
     {
         string file = Str(name);
-        if (!File.Exists(file)) return -2;
+        if (!Protocols.UrlProtocols.Exists(file)) return -2;
         var r = IOReader.OpenFile(file);
         pb = new FFIOContext { R = r, seekable = r.CanSeek ? 1 : 0 };
         return 0;

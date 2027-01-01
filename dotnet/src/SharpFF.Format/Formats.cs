@@ -1,6 +1,7 @@
 // The container API of the port: a simplified libavformat/avformat.h (LGPL-2.1-or-later).
 using SharpFF.Codec;
 using SharpFF.Format.Images;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format;
@@ -145,12 +146,14 @@ public abstract partial class Demuxer : IDisposable
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
+    /// <summary>AVFMT_NOFILE.</summary>
+    internal bool NamesFiles { get; set; }
     public virtual (string Name, string Value)[] ExportedOptions => [];
     /// <summary>
     /// The index comes after data that it names, and the input cannot go back to that. As in C this is no error when the file is opened, and a program
     /// that reads on finds the file empty or shorter than it is.
     /// </summary>
-    internal bool DataIsBehind { get; private protected set; }
+    internal bool DataIsBehind { get; set; }
     /// <summary>The error code of C when a seek fails.</summary>
     public virtual ErrorCode SeekError => ErrorCode.Failed;
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
@@ -214,6 +217,11 @@ public abstract partial class Demuxer : IDisposable
     /// </summary>
     public virtual bool Seek(int streamIndex, long ts, SeekFlags flags) => false;
     public virtual void Dispose() => IO.Dispose();
+
+    /// <summary>Which protocols may be used for the files that this one names.</summary>
+    internal ProtocolLists Lists { get; set; }
+    /// <summary>io_open.</summary>
+    internal IOReader OpenUrl(string url, CodecOptions? options = null) => IOReader.Open(url, Lists, options is null ? null : new(options));
 }
 
 /// <param name="Name">Comma separated short names, as in C.</param>
@@ -349,6 +357,8 @@ public abstract class Muxer : IDisposable
     /// <summary>mpegts_flags +resend_headers, which muxers that start a new file set on their inner muxer.</summary>
     internal virtual void ResendHeaders() { }
     public virtual void Dispose() => IO.Dispose();
+    /// <summary>io_open.</summary>
+    internal IOWriter CreateUrl(string url) => IOWriter.Create(url, ProtocolLists.Of(Options));
 }
 
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
@@ -404,13 +414,19 @@ public static class FormatRegistry
     }
 
     /// <summary>avformat_open_input: probes (unless a format name is forced), creates the demuxer and reads the header.</summary>
-    public static Demuxer Open(string url, string? format = null, CodecOptions? options = null)
+    public static Demuxer Open(string url, string? format = null, CodecOptions? options = null) => Open(url, format, options, default);
+
+    /// <summary>A demuxer that opens files itself passes its access lists on.</summary>
+    internal static Demuxer Open(string url, string? format, CodecOptions? options, ProtocolLists lists)
     {
         DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw SharpFFException.InvalidArgument($"unknown input format '{format}'");
         int score = 0;
         if (info is null && ImageProbes.Image2([], url) is > 0 and var named) (info, score) = (s_demuxers.Find(d => d.Name == "image2"), named); // the name of a sequence, before the file is opened
         if (options?.GetLong("probesize", 32) is < 32 and var bad) throw SharpFFException.OutOfRange($"Value {bad} for parameter 'probesize' out of range [32 - {long.MaxValue}]");
-        return Open(info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url), info, url, options, info is { NoFile: true } && score == 0 ? 25 : score);
+        if (info is { NoFile: true }) return Open(new IOReader(Stream.Null), info, url, options, score == 0 ? 25 : score);
+        var rest = new UrlOptions(options ??= []);
+        var io = IOReader.Open(url, lists.Or(ProtocolLists.Of(options)), rest);
+        return Open(io, info, url, rest.Rest(), score, lists);
     }
 
     /// <summary>Reads from a stream, which stays open. One that can not seek works with the formats that can be read from a pipe.</summary>
@@ -420,15 +436,16 @@ public static class FormatRegistry
     /// <summary>Opens a format that is not registered and does not read a file.</summary>
     public static Demuxer Open(DemuxerInfo info, string url, CodecOptions? options = null) => Open(new IOReader(Stream.Null), info, url, options);
 
-    private static Demuxer Open(IOReader io, DemuxerInfo? info, string url, CodecOptions? options, int score = 0)
+    private static Demuxer Open(IOReader io, DemuxerInfo? info, string url, CodecOptions? options, int score = 0, ProtocolLists lists = default)
     {
         try
         {
             info ??= Probe(io, url, out score) ?? throw SharpFFException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
+            d.Lists = lists.Or(ProtocolLists.Of(options)).Or(io.Lists);
             OptionLimits.Check(d.Options, info.Name, false);
-            d.ProbeScore = score;
+            (d.ProbeScore, d.NamesFiles) = (score, info.NoFile);
             d.SetForcedCodecs();
             d.ReadHeader();
             d.HeaderDone();
@@ -525,7 +542,7 @@ public static class FormatRegistry
     public static Muxer CreateMuxer(string url, string? format = null, CodecOptions? options = null)
     {
         var info = (format is null ? GuessMuxer(url) : FindMuxer(format)) ?? throw new SharpFFException(ErrorCode.MuxerNotFound, $"no muxer for {format ?? url}");
-        return CreateMuxer(info, info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options);
+        return CreateMuxer(info, url, options);
     }
 
     /// <summary>Writes to a stream, which stays open.</summary>
@@ -533,7 +550,18 @@ public static class FormatRegistry
         info.NoFile ? throw SharpFFException.InvalidArgument($"The format '{info.Name}' names its files itself and cannot be written to a stream") : CreateMuxer(info, new IOWriter(stream, leaveOpen: true), "", options);
 
     /// <summary>A format that is not registered, or does not write to one file.</summary>
-    public static Muxer CreateMuxer(MuxerInfo info, string url, CodecOptions? options = null) => CreateMuxer(info, info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options);
+    public static Muxer CreateMuxer(MuxerInfo info, string url, CodecOptions? options = null)
+    {
+        if (info.NoFile) return CreateMuxer(info, new IOWriter(Stream.Null), url, options);
+        var rest = new UrlOptions(options ??= []);
+        var io = IOWriter.Create(url, ProtocolLists.Of(options), rest);
+        try { return CreateMuxer(info, io, url, rest.Rest()); }
+        catch
+        {
+            io.Dispose();
+            throw;
+        }
+    }
 
     private static Muxer CreateMuxer(MuxerInfo info, IOWriter io, string url, CodecOptions? options)
     {

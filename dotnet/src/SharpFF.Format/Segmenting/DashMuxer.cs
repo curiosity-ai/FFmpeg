@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using SharpFF.Codec;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -372,7 +373,7 @@ internal sealed class DashMuxer : Muxer
         if (o.Webm) FlushInit(o);
     }
 
-    private static Stream Open(string path) => new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+    private static Stream Open(string path) => UrlProtocols.Open(path, true);
 
     private void MeasureVideo(Adaptation set, Output o, MediaStream s, MediaStream st)
     {
@@ -654,9 +655,7 @@ internal sealed class DashMuxer : Muxer
 
     private static void WriteText(string path, StringBuilder s)
     {
-        if (path.StartsWith("file:")) path = path[5..];
-        File.WriteAllBytes(path + ".tmp", Utf8Text.Encode(s.ToString()));
-        File.Move(path + ".tmp", path, true);
+        UrlProtocols.WriteAll(path, Utf8Text.Encode(s.ToString()), true);
     }
 
     /// <summary>write_hls_media_playlist.</summary>

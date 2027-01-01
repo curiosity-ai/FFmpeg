@@ -2,6 +2,7 @@
 using System.Buffers;
 using SharpFF.Codec;
 using SharpFF.Format.Core;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -89,22 +90,18 @@ internal sealed partial class HlsDemuxer
 
         private Stream OpenInput(Segment seg)
         {
-            owner.CheckUrl(seg.Url);
             if (seg.KeyType != KeyType.None && seg.Key != _keyUrl)
             {
-                owner.CheckUrl(seg.Key);
-                using var f = IOReader.OpenFile(seg.Key);
-                var key = f.ReadBytes(16);
-                if (key.Length != 16) throw SharpFFException.InvalidData("Unable to read key file");
+                var key = new byte[16];
+                using (var f = owner.OpenInput(seg.Key))
+                    if (f.ReadAtLeast(key, 16, false) != 16) throw SharpFFException.InvalidData("Unable to read key file");
                 (_key, _keyUrl) = (key, seg.Key);
             }
-            var s = new FileStream(seg.Url.StartsWith("file:") ? seg.Url[5..] : seg.Url, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
-            if (seg.KeyType != KeyType.Aes128)
-            {
-                s.Position = seg.Offset;
-                return s;
-            }
-            return new HlsCryptoReader(s, _key, seg.Iv, seg.Offset);
+            var s = seg.KeyType != KeyType.Aes128 ? owner.OpenInput(seg.Url)
+                : owner.OpenInput((seg.Url.Contains("://") ? "crypto+" : "crypto:") + seg.Url, new() { ["key"] = Convert.ToHexString(_key), ["iv"] = Convert.ToHexString(seg.Iv) });
+            if (seg.Offset == 0 || UrlProtocols.Seek(s, seg.Offset)) return s;
+            s.Dispose();
+            throw new SharpFFException(ErrorCode.IO, $"Unable to seek to offset {seg.Offset} of HLS segment '{seg.Url}'");
         }
 
         private int ReadInput(Segment seg, Span<byte> buf)
@@ -135,7 +132,7 @@ internal sealed partial class HlsDemuxer
             if (seg.Init is not { } init) return;
             _input = OpenInput(init);
             _segPos = 0;
-            if (init.Size < 0 && _input is FileStream { Length: 0 }) throw new SharpFFException(ErrorCode.EndOfFile, $"{init.Url}: End of file");
+            if (init.Size < 0 && UrlProtocols.Size(_input) == 0) throw new SharpFFException(ErrorCode.EndOfFile, $"{init.Url}: End of file");
             using var ms = new MemoryStream();
             var b = new byte[4096];
             for (int n; ms.Length < MaxInitSection && (n = ReadInput(init, b)) > 0;) ms.Write(b, 0, n);
