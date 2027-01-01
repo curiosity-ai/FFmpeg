@@ -339,6 +339,22 @@ public class LibVpxEncoderTests
         SameTwoPasses(Clip("zoom", 320, 240, frames), "libvpx", $"-b:v {kbps}k -force_key_frames expr:eq(n,{frames - 1})");
     }
 
+    /// <summary>In two passes a distance of 0 makes C divide by the sum over no frames.</summary>
+    [Theory]
+    [InlineData("-g 0")]
+    [InlineData("-g 0 -crf 20 -b:v 2M")]
+    [InlineData("-g 0 -lag-in-frames 0 -keyint_min 0")]
+    [InlineData("-g 1")]
+    public void KeyFramesOnly(string options)
+    {
+        NeedsReference();
+        string clip = Clip("motion", 96, 80, 8);
+        SameTwoPasses(clip, "libvpx", options);
+        SameTwoPasses(clip, "libvpx-vp9", "-cpu-used 4 " + options);
+        Vp8(clip, options);
+        Vp9(clip, "-cpu-used 4 " + options);
+    }
+
     [Theory]
     [InlineData(131200)]
     [InlineData(200000)]
