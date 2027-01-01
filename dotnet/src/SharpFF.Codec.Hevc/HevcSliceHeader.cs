@@ -18,6 +18,7 @@ internal sealed class HevcSliceHeader
     public bool FirstSliceInPic, Dependent, PicOutput, NoOutputOfPriorPics, TemporalMvp;
     public ShortTermRps? ShortRps;
     private readonly ShortTermRps _sliceRps = new();
+    private static readonly ShortTermRps s_emptyRps = new();
     public readonly LongTermRps LongRps = new();
     public bool SaoLuma, SaoChroma;
     public readonly int[] NbRefs = new int[2];
@@ -235,8 +236,7 @@ internal sealed class HevcSliceHeader
                 if (sps.StRps.Length == 0) return Err.InvalidData;
                 int bits = HevcParamSets.CeilLog2(sps.StRps.Length);
                 int idx = bits > 0 ? gb.Get(bits) : 0;
-                if (idx >= sps.StRps.Length) return Err.InvalidData;
-                ShortRps = sps.StRps[idx];
+                ShortRps = idx < sps.StRps.Length ? sps.StRps[idx] : s_emptyRps; // C has an array of 64, the rest of it zero
             }
             if (!DecodeLongTermRps(sps, ref gb) && explode) return Err.InvalidData; // otherwise only a warning
             TemporalMvp = sps.TemporalMvpEnabled && gb.Get1() != 0;
