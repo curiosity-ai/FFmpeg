@@ -197,6 +197,7 @@ internal sealed partial class MpvContext
         d._best = old._best;
         d._bitBuf = old._bitBuf;
         d.CodecState = old.CodecState;
+        d.PictureNumber = old.PictureNumber; // C sets it in the main context only
         d.InitMotionEstBuffers(old);
         (d.Pb, d.Pb2, d.TexPb) = (old.Pb, old.Pb2, old.TexPb);
         return d;

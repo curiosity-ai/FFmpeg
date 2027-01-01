@@ -1168,13 +1168,12 @@ internal abstract partial class MpvEnc : Encoder
         s.LastBits = s.Pb.Count;
         EncodePictureHeader();
         _headerBits = s.Pb.Count - s.LastBits;
+        // before the first slice is encoded: that changes the quantiser and lambda of the main context
         foreach (var c in _slices)
-        {
             if (c != s)
                 (c.PictType, c.FCode, c.BCode, c.QScale, c.Lambda, c.Lambda2, c.FramePredFrameDct, c.ProgressiveFrame, c.PartitionedFrame) =
                     (s.PictType, s.FCode, s.BCode, s.QScale, s.Lambda, s.Lambda2, s.FramePredFrameDct, s.ProgressiveFrame, s.PartitionedFrame);
-            c.EncodeThread();
-        }
+        foreach (var c in _slices) c.EncodeThread();
         for (int i = 1; i < _slices.Length; i++) s.MergeAfterEncode(_slices[i]);
     }
 }
