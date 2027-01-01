@@ -51,8 +51,7 @@ public sealed class FlacEncoder : Encoder
         {
             case SampleFormat.S16: (_bps, _bpsCode) = (16, 4); break;
             case SampleFormat.S32:
-                bool experimental = options.TryGetValue("strict", out var strict) && (strict == "experimental" || int.TryParse(strict, out int sv) && sv <= -2);
-                if (Par.BitsPerRawSample <= 24 || !experimental)
+                if (Par.BitsPerRawSample <= 24 || options.Strict > -2)
                 {
                     if (Par.BitsPerRawSample != 24) Log.Warn("encoding as 24 bits-per-sample");
                     (_bps, _bpsCode) = (24, 6);
@@ -78,25 +77,22 @@ public sealed class FlacEncoder : Encoder
         int level = options.GetInt("compression_level", -1);
         if (level < 0) level = 5;
         if (level > 12) throw SharpFFException.InvalidArgument($"invalid compression level: {level}");
-        _lpcType = Named("lpc_type", Lpc.TypeDefault, "none", "fixed", "levinson", "cholesky");
+        _lpcType = options.GetInt("lpc_type", Lpc.TypeDefault, -1, Lpc.TypeCholesky, "none", "fixed", "levinson", "cholesky");
         if (_lpcType == Lpc.TypeDefault) _lpcType = level < 3 ? Lpc.TypeFixed : Lpc.TypeLevinson;
-        _lpcPasses = options.GetInt("lpc_passes", 2);
-        _precision = options.GetInt("lpc_coeff_precision", 15);
+        _lpcPasses = options.GetInt("lpc_passes", 2, 1, int.MaxValue);
+        _precision = options.GetInt("lpc_coeff_precision", 15, 0, 15);
         _minOrder = OrLevel("min_prediction_order", [2, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
         _maxOrder = OrLevel("max_prediction_order", [3, 4, 4, 6, 8, 8, 8, 8, 12, 12, 12, 32, 32]);
-        _orderMethod = Named("prediction_order_method", -1, "estimation", "2level", "4level", "8level", "search", "log");
+        _orderMethod = options.GetInt("prediction_order_method", -1, -1, Lpc.OrderLog, "estimation", "2level", "4level", "8level", "search", "log");
         if (_orderMethod < 0) _orderMethod = ((ReadOnlySpan<int>)[0, 0, 0, 0, 0, 0, 2, 5, 2, 5, 4, 5, 4])[level];
-        _minPartition = options.GetInt("min_partition_order", -1);
-        _maxPartition = options.GetInt("max_partition_order", -1);
+        _minPartition = options.GetInt("min_partition_order", -1, -1, MaxPartitionOrder);
+        _maxPartition = options.GetInt("max_partition_order", -1, -1, MaxPartitionOrder);
         if (_minPartition > _maxPartition) throw SharpFFException.InvalidArgument($"invalid partition orders: min={_minPartition} max={_maxPartition}");
         if (_minPartition < 0) _minPartition = level < 2 ? 2 : 0;
         if (_maxPartition < 0) _maxPartition = level < 2 ? 2 : level < 5 ? 3 : 8;
-        _chModeOption = options.TryGetValue("ch_mode", out var cm) && cm == "auto" ? -1 : Named("ch_mode", -1, "indep", "left_side", "right_side", "mid_side");
-        _exactRice = options.GetInt("exact_rice_parameters", 0) != 0;
-        _multiDimQuant = options.GetInt("multi_dim_quant", 0) != 0;
-        if (_precision is < 0 or > 15 || _maxOrder > Lpc.MaxOrder || _minOrder > Lpc.MaxOrder || _maxPartition > MaxPartitionOrder ||
-            _orderMethod > Lpc.OrderLog || _chModeOption > Flac.MidSide || _lpcType > Lpc.TypeCholesky)
-            throw SharpFFException.OutOfRange("flac encoder option out of range");
+        _chModeOption = options.GetInt("ch_mode", -1, -1, Flac.MidSide, ("auto", -1), ("indep", 0), ("left_side", 1), ("right_side", 2), ("mid_side", 3));
+        _exactRice = options.GetBool("exact_rice_parameters", 0) != 0;
+        _multiDimQuant = options.GetBool("multi_dim_quant", 0) != 0;
 
         if (_lpcType == Lpc.TypeNone) _minOrder = _maxOrder = 0;
         else if (_lpcType == Lpc.TypeFixed)
@@ -124,14 +120,8 @@ public sealed class FlacEncoder : Encoder
 
         int OrLevel(string name, ReadOnlySpan<int> def)
         {
-            int v = Options.GetInt(name, -1);
+            int v = Options.GetInt(name, -1, -1, Lpc.MaxOrder);
             return v < 0 ? def[level] : v;
-        }
-        int Named(string name, int def, params ReadOnlySpan<string> names)
-        {
-            if (!Options.TryGetValue(name, out var s)) return def;
-            int i = names.IndexOf(s);
-            return i >= 0 ? i : int.TryParse(s, out int v) ? v : throw SharpFFException.InvalidArgument($"invalid value '{s}' for {name}");
         }
     }
 

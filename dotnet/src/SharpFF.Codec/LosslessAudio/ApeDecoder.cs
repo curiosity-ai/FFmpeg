@@ -53,7 +53,7 @@ public sealed class ApeDecoder : Decoder
         if (_bps == 24) _interimMode = _rangeMode = -1;
         (_version, _level) = (BinaryPrimitives.ReadUInt16LittleEndian(x), BinaryPrimitives.ReadUInt16LittleEndian(x[2..]));
         if (_level % 1000 != 0 || _level is > Insane or 0 || _version < 3930 && _level == Insane) throw SharpFFException.InvalidData($"ape: incorrect compression level {_level}");
-        _blocksPerLoop = options.TryGetValue("max_samples", out var max) && max == "all" ? int.MaxValue : options.GetInt("max_samples", 4608);
+        _blocksPerLoop = options.GetInt("max_samples", 4608, 1, int.MaxValue, ("all", int.MaxValue));
         if (_blocksPerLoop < 1) throw SharpFFException.InvalidArgument("ape: max_samples must be positive");
         (int, int)[] filters = _level switch
         {

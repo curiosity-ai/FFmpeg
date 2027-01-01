@@ -113,9 +113,9 @@ internal sealed class DvbSubtitleDecoder : SubtitleDecoder
 
     public DvbSubtitleDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
-        _computeEnd = o.GetInt("compute_edt", 0) != 0;
-        _computeClut = o.GetInt("compute_clut", -1);
-        int stream = o.GetInt("dvb_substream", -1);
+        _computeEnd = o.GetBool("compute_edt", 0) != 0;
+        _computeClut = o.GetValueOrDefault("compute_clut") is "-2" ? -2 : o.GetBool("compute_clut", -1, true); // a boolean with more values
+        int stream = o.GetInt("dvb_substream", -1, -1, 63);
         if (stream < 0) return;
         ReadOnlySpan<byte> x = par.ExtraData;
         if (x.Length < 4 || x.Length % 5 != 0 && x.Length != 4)
@@ -574,7 +574,7 @@ internal sealed class DvbSubtitleEncoder : SubtitleEncoder
 
     public DvbSubtitleEncoder(CodecParameters par, CodecOptions o) : base(par)
     {
-        _minBpp = o.GetInt("min_bpp", 4);
+        _minBpp = o.GetInt("min_bpp", 4, 2, 8);
         if (_minBpp is not (2 or 4 or 8)) throw SharpFFException.InvalidArgument($"Invalid min_bpp value {_minBpp}.");
         par.ExtraData = [0, PageId, 0, PageId, 0x10]; // composition page, ancillary page, subtitling type
     }

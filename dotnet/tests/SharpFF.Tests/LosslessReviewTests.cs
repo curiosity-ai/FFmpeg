@@ -1,0 +1,310 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using SharpFF.Util;
+using static SharpFF.Tests.Reference;
+
+namespace SharpFF.Tests;
+
+/// <summary>Differences between C and port that a side by side review of the lossless, picture and translated codecs found.</summary>
+public class LosslessReviewTests
+{
+    private static string Stereo => Media("review-stereo.wav", "-f lavfi -i aevalsrc=exprs='0.3*sin(n/20)|0.2*sin(n/35)':s=48000:d=0.3 -c:a pcm_s16le");
+    private static string Mono => Media("review-mono8.wav", "-f lavfi -i aevalsrc=exprs='0.3*sin(n/20)':s=8000:d=0.3 -c:a pcm_s16le");
+    private static string Video => Media("review-testsrc.nut", "-f lavfi -i testsrc2=s=64x48:r=5:d=1 -pix_fmt yuv420p -c:v rawvideo");
+    private static string Rgb => Media("review-testsrc-rgb.nut", "-f lavfi -i testsrc2=s=66x45:r=5:d=1 -pix_fmt rgb24 -c:v rawvideo");
+
+    /// <summary>Ranges, names, expressions, suffixes and flag lists of private options: the same output as C, or an error in both.</summary>
+    [Theory]
+    [InlineData("a", "-c:a alac -min_prediction_order 0")]
+    [InlineData("a", "-c:a alac -max_prediction_order max")]
+    [InlineData("a", "-c:a flac -lpc_type -2")]
+    [InlineData("a", "-c:a flac -lpc_type cholesky -lpc_passes 3/2")]
+    [InlineData("a", "-c:a flac -ch_mode 4")]
+    [InlineData("a", "-c:a flac -prediction_order_method log -exact_rice_parameters on")]
+    [InlineData("a", "-c:a adpcm_ms -block_size 0x80")]
+    [InlineData("a", "-c:a adpcm_ms -block_size 16")]
+    [InlineData("a", "-c:a sbc -sbc_delay 0.001")]
+    [InlineData("a", "-c:a sbc -sbc_delay 5ms -b:a 200k")]
+    [InlineData("m", "-c:a g726 -code_size 6")]
+    [InlineData("m", "-c:a g726 -code_size 2+1")]
+    [InlineData("v", "-c:v ffv1 -level 2 -strict 1")]
+    [InlineData("v", "-c:v ffv1 -level 4")]
+    [InlineData("v", "-c:v ffv1 -level 3 -slicecrc 3")]
+    [InlineData("v", "-c:v ffvhuff -pred 3")]
+    [InlineData("v", "-c:v ffvhuff -pred median -flags +ilme+ildct")]
+    [InlineData("v", "-c:v utvideo -pred gradient")]
+    [InlineData("v", "-c:v utvideo -pred 3 -slices -1")]
+    [InlineData("v", "-c:v roqvideo -quake3_compat off")]
+    [InlineData("r", "-c:v tiff -compression_algo 8")]
+    [InlineData("r", "-c:v tiff -compression_algo 9")]
+    [InlineData("r", "-c:v png -pred 6")]
+    [InlineData("r", "-c:v zlib -compression_level 3")]
+    [InlineData("v", "-c:v gif -pix_fmt gray -gifflags -transdiff")]
+    [InlineData("v", "-c:v gif -pix_fmt gray -gifflags +offsetting-transdiff")]
+    [InlineData("v", "-c:v gif -pix_fmt gray -gifflags 1")]
+    [InlineData("v", "-c:v gif -pix_fmt gray -gifflags nothing")]
+    public void EncoderOptions(string input, string options)
+    {
+        string file = input switch { "a" => Stereo, "m" => Mono, "r" => Rgb, _ => Video };
+        // zlib's own compressed data differs, its decoded contents do not
+        string[] args = ["-v", "error", "-i", file, .. options.Split(' '), "-f", "null", "-"];
+        bool ok = ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code == 0;
+        if (!ok) Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+        else if (options.Contains("tiff") || options.Contains("zlib")) Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+        else AssertSame(file, options + " -f framecrc", options.Contains("roq") ? "-cpuflags 0" : ""); // the vector code of ELBG breaks ties in another order
+    }
+
+    /// <summary>Generic options reach translated decoders and the ones with a tolerance for missing data.</summary>
+    [Theory]
+    [InlineData("cvid/laracroft-cinepak-partial.avi", "-discard_damaged_percentage 0")]
+    [InlineData("cvid/laracroft-cinepak-partial.avi", "-discard_damaged_percentage 100")]
+    [InlineData("qtrle/Animation-Monochrome.mov", "-discard_damaged_percentage 0")]
+    [InlineData("rscc/pip.avi", "-discard_damaged_percentage 0")]
+    public void DiscardDamaged(string sample, string options) => AssertSame(Fate(sample), "-an -frames:v 30 -f framecrc", options);
+
+    // ---------------------------------------------------------------- PNG
+
+    private static byte[] Png(byte transfer, params (string Type, byte[] Data)[] chunks)
+    {
+        var ms = new MemoryStream();
+        ms.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        void Chunk(string type, ReadOnlySpan<byte> data)
+        {
+            byte[] b = new byte[12 + data.Length];
+            BinaryPrimitives.WriteInt32BigEndian(b, data.Length);
+            Encoding.ASCII.GetBytes(type, b.AsSpan(4));
+            data.CopyTo(b.AsSpan(8));
+            BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(8 + data.Length), ~Crc.Crc32IeeeLe.Update(~0u, b.AsSpan(4, 4 + data.Length)));
+            ms.Write(b);
+        }
+        Chunk("IHDR", [0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0]);
+        if (transfer != 0) Chunk("cICP", [9, transfer, 0, 1]);
+        foreach (var (type, data) in chunks) Chunk(type, data);
+        var z = new MemoryStream();
+        using (var c = new ZLibStream(z, CompressionLevel.Optimal, true)) c.Write([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+        Chunk("IDAT", z.ToArray());
+        if (!chunks.Any(static c => c.Type == "noEN")) Chunk("IEND", []);
+        return ms.ToArray();
+    }
+
+    private static string Temp(string name, byte[] data)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}-{name}");
+        File.WriteAllBytes(path, data);
+        return path;
+    }
+
+    private static byte[] Be16(params int[] v) { var b = new byte[2 * v.Length]; for (int i = 0; i < v.Length; i++) BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(2 * i), (ushort)v[i]); return b; }
+
+    public static TheoryData<string> PngNames => ["sTER0", "sTER1", "cLLI", "mDCV", "eXIf", "vlog"];
+
+    private static byte[] PngCase(string name) => name switch
+    {
+        "sTER0" => Png(0, ("sTER", [0])),
+        "sTER1" => Png(0, ("sTER", [1])),
+        "cLLI" => Png(16, ("cLLI", [0, 152, 150, 128, 0, 61, 9, 0])),
+        "mDCV" => Png(16, ("mDCV", [.. Be16(34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450), 0, 152, 150, 128, 0, 0, 0, 50])),
+        "eXIf" => Png(0, ("eXIf", "II*\0\u0008\0\0\0\u0001\0"u8.ToArray())),
+        _ => Png(0, ("gAMA", [0, 0, 177, 143])),
+    };
+
+    private static string Probe(string file, string input, params string[] more)
+    {
+        string[] args = ["-v", "error", .. more, "-show_frames", "-of", "json", input];
+        return Encoding.UTF8.GetString(file == "" ? RunProbe(args) : ExecAny(Path.Combine(RefDir, "ffprobe"), args).Output);
+    }
+
+    private static byte[] RunProbe(string[] args) => ExecAny("dotnet", [Path.Combine(AppContext.BaseDirectory, "sff.dll"), "probe", .. args]).Output;
+
+    /// <summary>The chunks of stereo pictures, light levels and mastering display become side data, and the encoder writes them back.</summary>
+    [Theory, MemberData(nameof(PngNames))]
+    public void PngSideData(string name)
+    {
+        string path = Temp("s.png", PngCase(name)), copy = path + ".copy.png";
+        try
+        {
+            string expected = Strip(Probe("ref", path), path);
+            Assert.Equal(expected, Strip(Probe("", path), path));
+            string[] args = ["-v", "error", "-i", path, "-c:v", "png", "-y", copy];
+            if (ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code != 0) return;
+            var chunks = Chunks(File.ReadAllBytes(copy));
+            Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+            Assert.Equal(chunks, Chunks(File.ReadAllBytes(copy)));
+        }
+        finally { File.Delete(path); File.Delete(copy); }
+    }
+
+    private static string Strip(string json, string path) => json.Replace(path, "");
+
+    /// <summary>Types and contents of all chunks but the picture data.</summary>
+    private static List<string> Chunks(ReadOnlySpan<byte> d)
+    {
+        var l = new List<string>();
+        for (d = d[8..]; d.Length >= 12;)
+        {
+            int n = BinaryPrimitives.ReadInt32BigEndian(d);
+            string type = Encoding.ASCII.GetString(d.Slice(4, 4));
+            l.Add(type == "IDAT" ? type : type + Convert.ToHexString(d.Slice(8, n)));
+            d = d[(12 + n)..];
+        }
+        return l;
+    }
+
+    // ---------------------------------------------------------------- TIFF
+
+    /// <summary>A TIFF writer: tags with their values as bytes of the file, and the strips or tiles.</summary>
+    private sealed class Tiff(bool le)
+    {
+        private readonly SortedDictionary<int, (int Type, int Count, byte[] Data)> _tags = [];
+
+        public Tiff Short(int tag, params int[] v) => Add(tag, 3, v.Length, v.SelectMany(x => Order(BitConverter.GetBytes((ushort)x))));
+        public Tiff Long(int tag, params int[] v) => Add(tag, 4, v.Length, v.SelectMany(x => Order(BitConverter.GetBytes(x))));
+        public Tiff Byte(int tag, params byte[] v) => Add(tag, 1, v.Length, v);
+        public Tiff Text(int tag, string v) => Add(tag, 2, v.Length, Encoding.ASCII.GetBytes(v));
+        public Tiff Ratio(int tag, params int[] v) => Add(tag, 5, v.Length / 2, v.SelectMany(x => Order(BitConverter.GetBytes(x))));
+        public Tiff SignedRatio(int tag, params int[] v) => Add(tag, 10, v.Length / 2, v.SelectMany(x => Order(BitConverter.GetBytes(x))));
+        public Tiff Real(int tag, params double[] v) => Add(tag, 12, v.Length, v.SelectMany(x => Order(BitConverter.GetBytes(x))));
+
+        private Tiff Add(int tag, int type, int count, IEnumerable<byte> data) { _tags[tag] = (type, count, [.. data]); return this; }
+        private byte[] Order(byte[] b) { if (!le) Array.Reverse(b); return b; }
+
+        public byte[] Build(params byte[][] parts)
+        {
+            bool tiled = _tags.ContainsKey(0x142);
+            Long(tiled ? 0x144 : 0x111, new int[parts.Length]).Long(tiled ? 0x145 : 0x117, [.. parts.Select(static p => p.Length)]);
+            int at = 8 + 2 + 12 * _tags.Count + 4;
+            var offsets = new int[parts.Length];
+            var extra = new MemoryStream();
+            for (int i = 0; i < parts.Length; i++) { offsets[i] = at + (int)extra.Length; extra.Write(parts[i]); }
+            Long(tiled ? 0x144 : 0x111, offsets);
+            var o = new MemoryStream();
+            o.Write(le ? "II*\0"u8 : "MM\0*"u8);
+            o.Write(Order(BitConverter.GetBytes(8)));
+            o.Write(Order(BitConverter.GetBytes((ushort)_tags.Count)));
+            foreach (var (tag, (type, count, data)) in _tags)
+            {
+                o.Write(Order(BitConverter.GetBytes((ushort)tag)));
+                o.Write(Order(BitConverter.GetBytes((ushort)type)));
+                o.Write(Order(BitConverter.GetBytes(count)));
+                if (data.Length <= 4 && count <= 4) { o.Write(data); o.Write(new byte[4 - data.Length]); continue; }
+                o.Write(Order(BitConverter.GetBytes(at + (int)extra.Length)));
+                extra.Write(data);
+            }
+            o.Write(new byte[4]);
+            extra.WriteTo(o);
+            return o.ToArray();
+        }
+    }
+
+    private const int W = 18, H = 10;
+
+    private static Tiff Base(int bpp, bool le, bool bayer)
+    {
+        var t = new Tiff(le).Short(0x100, W).Short(0x101, H).Short(0x102, bpp).Short(0x103, 1).Short(0x106, bayer ? 32803 : 1).Short(0x115, 1).Short(0x116, H);
+        return bayer ? t.Short(0x828D, 2, 2).Byte(0x828E, 1, 0, 2, 1) : t;
+    }
+
+    private static int Sample(int x, int y, int bpp) => (x / 5 + y) % 3 == 0 ? (x * 7919 + y * 104729) % (1 << bpp) : (x * 77 + y * 133) % (1 << bpp);
+
+    private static byte[] Packed(int bpp, bool le)
+    {
+        var l = new List<byte>();
+        for (int y = 0; y < H; y++)
+        {
+            if (bpp == 16) { for (int x = 0; x < W; x++) { int v = Sample(x, y, 16); l.AddRange(le ? [(byte)v, (byte)(v >> 8)] : [(byte)(v >> 8), (byte)v]); } continue; }
+            ulong acc = 0;
+            int n = 0;
+            for (int x = 0; x < W; x++)
+            {
+                acc = acc << bpp | (uint)Sample(x, y, bpp);
+                for (n += bpp; n >= 8; n -= 8) l.Add((byte)(acc >> (n - 8)));
+            }
+            if (n > 0) l.Add((byte)(acc << (8 - n)));
+        }
+        return [.. l];
+    }
+
+    /// <summary>A lossless JPEG of <paramref name="comps"/> interleaved components.</summary>
+    private static byte[] LosslessJpeg(int w, int h, int comps, int bits, int predictor, Func<int, int, int> sample)
+    {
+        var o = new List<byte> { 0xFF, 0xD8 };
+        void Segment(byte marker, params byte[] d) { o.AddRange([0xFF, marker, (byte)((d.Length + 2) >> 8), (byte)(d.Length + 2)]); o.AddRange(d); }
+        Segment(0xC4, [0, 0, 0, 0, 0, 17, .. new byte[11], .. Enumerable.Range(0, 17).Select(static i => (byte)i)]); // 17 codes of 5 bits
+        Segment(0xC3, [(byte)bits, 0, (byte)h, 0, (byte)w, (byte)comps, .. Enumerable.Range(1, comps).SelectMany(static i => new byte[] { (byte)i, 0x11, 0 })]);
+        Segment(0xDA, [(byte)comps, .. Enumerable.Range(1, comps).SelectMany(static i => new byte[] { (byte)i, 0 }), (byte)predictor, 0, 0]);
+        ulong acc = 0;
+        int n = 0;
+        void Put(int v, int count)
+        {
+            acc = acc << count | (uint)v;
+            for (n += count; n >= 8; n -= 8) { byte b = (byte)(acc >> (n - 8)); o.Add(b); if (b == 0xFF) o.Add(0); }
+        }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                for (int c = 0; c < comps; c++)
+                {
+                    int At(int dx, int dy) => sample((x - dx) * comps + c, y - dy);
+                    int p = y == 0 ? x == 0 ? 1 << (bits - 1) : At(1, 0) : x == 0 ? At(0, 1) : predictor switch { 1 => At(1, 0), 4 => At(1, 0) + At(0, 1) - At(1, 1), _ => (At(1, 0) + At(0, 1)) >> 1 };
+                    int d = (short)(sample(x * comps + c, y) - p), size = 32 - int.LeadingZeroCount(Math.Abs(d));
+                    Put(size, 5);
+                    if (size > 0) Put(d > 0 ? d : d + (1 << size) - 1, size);
+                }
+        if (n > 0) Put((1 << (8 - n)) - 1, 8 - n);
+        o.AddRange([0xFF, 0xD9]);
+        return [.. o];
+    }
+
+    private static Tiff Dng(int bpp, bool le, int levels)
+    {
+        var t = Base(bpp, le, true).Byte(0xC612, 1, 4, 0, 0);
+        if (levels > 0) t.Ratio(0xC61A, 100, 10, 12, 1, 7, 1, 9, 2).Long(0xC61D, (1 << bpp) - 5);
+        if (levels > 1) t.SignedRatio(0xC621, 6461, 10000, -907, 10000, -882, 10000, -4300, 10000, 12184, 10000, 2378, 10000, -819, 10000, 1944, 10000, 5931, 10000).Ratio(0xC627, 11, 10, 1, 1, 9, 10).Ratio(0xC629, 3127, 10000, 3290, 10000);
+        if (levels > 2) t.Short(0xC618, [.. Enumerable.Range(0, 200).Select(static i => i * i / 2)]);
+        return t;
+    }
+
+    private static void AssertTiff(byte[] data, string outArgs = "-f framecrc")
+    {
+        string path = Temp("x.tiff", data);
+        try { AssertSame(path, outArgs); }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(8, true), InlineData(10, true), InlineData(12, true), InlineData(12, false), InlineData(14, true), InlineData(16, true), InlineData(16, false)]
+    public void BayerTiff(int bpp, bool le)
+    {
+        AssertTiff(Base(bpp, le, true).Build(Packed(bpp, le)));
+        AssertTiff(Base(bpp, le, true).Long(0xC61D, (1 << bpp) * 3 / 4).Build(Packed(bpp, le)));
+        for (int levels = 0; levels < 4; levels++) AssertTiff(Dng(bpp, le, levels).Build(Packed(bpp, le)));
+    }
+
+    /// <summary>JPEG compressed DNG files: two interleaved components, or one with two rows of the picture in a row.</summary>
+    [Theory]
+    [InlineData(10, 2, 1), InlineData(12, 2, 4), InlineData(14, 1, 7), InlineData(16, 2, 7), InlineData(16, 1, 4)]
+    public void JpegDng(int bits, int comps, int predictor)
+    {
+        byte[] Tile(int tx, int ty, int w, int h) => comps == 2
+            ? LosslessJpeg(w / 2, h, 2, bits, predictor, (x, y) => Sample(tx + x, ty + y, bits))
+            : LosslessJpeg(w * 2, h / 2, 1, bits, predictor, (x, y) => Sample(tx + x % w, ty + 2 * y + x / w, bits));
+        AssertTiff(Dng(bits, true, 1).Short(0x103, 7).Build(Tile(0, 0, W, H)));
+        var t = Dng(bits, false, 2).Short(0x103, 7).Short(0x142, 10).Short(0x143, 6);
+        AssertTiff(t.Build(Tile(0, 0, 10, 6), Tile(10, 0, comps == 2 ? 10 : 8, 6), Tile(0, 6, 10, comps == 2 ? 6 : 4), Tile(10, 6, comps == 2 ? 10 : 8, comps == 2 ? 6 : 4)));
+    }
+
+    [Theory]
+    [InlineData(true), InlineData(false)]
+    public void GeoTiff(bool le)
+    {
+        int[] keys =
+        [
+            1, 1, 2, 12, 1024, 0, 1, 1, 1026, 34737, 13, 0, 2048, 0, 1, 4326, 2050, 0, 1, 6326, 2054, 0, 1, 9102, 2057, 34736, 1, 0, 2061, 34736, 2, 1,
+            3072, 0, 1, 32611, 3074, 0, 1, 32767, 3080, 0, 1, 7, 4099, 0, 1, 77, 5000, 0, 1, 1,
+        ];
+        string path = Temp("geo.tiff", Base(8, le, false).Text(0x10E, "text\0").Short(0x131, [.. Enumerable.Range(0, 20)]).Long(0x13B, 5).Byte(0x8773, [.. Enumerable.Range(0, 300).Select(static i => (byte)i)])
+            .Real(0x830E, 0.5, 1 / 3.0, 0).Real(0x8482, 0, 0, 1e-7, 1e20, -4e6, 12.5).Short(0x87AF, keys).Real(0x87B0, 6378137, 298.257223563, 1e-9).Text(0x87B1, "WGS 84 / UTM|").Build(Packed(8, le)));
+        try { Assert.Equal(Strip(Probe("ref", path), path), Strip(Probe("", path), path)); }
+        finally { File.Delete(path); }
+    }
+}
