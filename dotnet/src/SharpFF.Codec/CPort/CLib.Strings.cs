@@ -263,7 +263,7 @@ internal abstract partial class CLib
     /// <summary>av_timecode_make_smpte_tc_string2 for 25 or fewer frames per second.</summary>
     public static PS8 av_timecode_make_smpte_tc_string2(PS8 buf, AVRational rate, uint t, int preventDf, int skipField)
     {
-        static uint Bcd(uint v, int tens) => (v >> 4 & (uint)tens) * 10 + (v & 15);
+        static uint Bcd(uint v, int tens) => (v >> 4 & (uint)tens) is var t && (t > 9 || (v & 15) > 9) ? 0 : t * 10 + (v & 15);
         uint hh = Bcd(t & 0x3f, 3), mm = Bcd(t >> 8 & 0x7f, 7), ss = Bcd(t >> 16 & 0x7f, 7), ff = Bcd(t >> 24 & 0x3f, 3);
         bool drop = (t & 1u << 30) != 0 && preventDf == 0;
         av_strlcpy(buf, Utf8($"{hh:00}:{mm:00}:{ss:00}{(drop ? ';' : ':')}{ff:00}"), 23);
