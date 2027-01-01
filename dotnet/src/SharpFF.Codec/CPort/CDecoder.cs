@@ -66,6 +66,8 @@ internal sealed class CDecoder : Decoder
         }
     }
 
+    public override bool SetsBestEffortTimestamps => true;
+
     private const int CapSkipFrameFillParam = 1 << 3, DiscardAll = 48;
 
     private int Guard(FFCodec f, Func<FFCodec, AVCodecContext, int> run)
@@ -77,7 +79,8 @@ internal sealed class CDecoder : Decoder
     internal static void Check(int ret, string what)
     {
         if (ret >= 0) return;
-        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, -1 => ErrorCode.Failed, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
+        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, -1 => ErrorCode.Failed,
+            -1128613112 => ErrorCode.DecoderNotFound, -558323010 => ErrorCode.Bug, -34 => ErrorCode.OutOfRange, -38 => ErrorCode.NotImplemented, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
     }
 
     /// <summary>avcodec_parameters_from_context for what a decoder may change.</summary>
@@ -426,7 +429,7 @@ internal sealed class CEncoder : Encoder
         (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, FrameQuality ?? _c.global_quality);
         if (_audio) { a.sample_rate = f.SampleRate; a.ch_layout.CopyFrom(_c.ch_layout); }
         a.Source = f;
-        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length });
+        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length, Name = s.Name });
         (a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location) = ((int)f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
         a.Planes(f.PlaneCount);
         for (int i = 0; i < f.PlaneCount; i++)

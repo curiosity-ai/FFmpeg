@@ -424,4 +424,152 @@ public class LosslessReviewTests
         }
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
+
+    /// <summary>An AVI file with a tag that nobody knows and random packets.</summary>
+    private static byte[] UnknownAvi(int channels, int width, int height, int block, int bits, int seed)
+    {
+        var random = new Random(seed);
+        using var o = new MemoryStream();
+        using var w = new BinaryWriter(o, Encoding.Latin1);
+        long Open(string id, string type = "") { w.Write(id.AsSpan()); w.Write(0); w.Write(type.AsSpan()); return o.Position - type.Length; }
+        void Close(long at) { int n = (int)(o.Position - at); if ((n & 1) != 0) w.Write((byte)0); long end = o.Position; o.Position = at - 4; w.Write(n); o.Position = end; }
+        void Ints(params int[] v) { foreach (int x in v) w.Write(x); }
+        void Shorts(params int[] v) { foreach (int x in v) w.Write((short)x); }
+        bool audio = channels > 0;
+        const int Packets = 16;
+        long riff = Open("RIFF", "AVI "), hdrl = Open("LIST", "hdrl"), c = Open("avih");
+        Ints(40000, 0, 0, 0x10, Packets, 0, 1, 1 << 20, width, height, 0, 0, 0, 0);
+        Close(c);
+        long strl = Open("LIST", "strl");
+        c = Open("strh", audio ? "auds" : "vids");
+        Ints(audio ? 0 : 0x5859, 0, 0, 0, 1, audio ? 8000 : 25, 0, 40, 4096, 0, 0, 0, 0);
+        Close(c);
+        c = Open("strf");
+        if (audio) { Shorts(0x7abc, channels); Ints(8000, 16000); Shorts(block, bits, 0); }
+        else { Ints(40, width, height); Shorts(1, 24); Ints(0x58595a51, 0, 0, 0, 0, 0); }
+        Close(c);
+        Close(strl);
+        Close(hdrl);
+        long movi = Open("LIST", "movi");
+        for (int i = 0; i < Packets; i++)
+        {
+            c = Open(audio ? "00wb" : "00dc");
+            var d = new byte[block];
+            random.NextBytes(d);
+            if (i % 3 == 1) d.AsSpan().Fill(0xFF);
+            w.Write(d);
+            Close(c);
+        }
+        Close(movi);
+        Close(riff);
+        return o.ToArray();
+    }
+
+    /// <summary>
+    /// A decoder given with -c for a stream without a codec id; random data takes G.729 to the limits of its sums, which
+    /// saturate. Frames that a decoder gives together with an error have no best effort time stamp.
+    /// </summary>
+    [Theory]
+    [InlineData("-c:a g729", 1, 0, 0, 200)]
+    [InlineData("-c:a acelp.kelvin", 1, 0, 0, 220)]
+    [InlineData("-c:a acelp.kelvin", 2, 0, 0, 440)]
+    [InlineData("-c:a g726le", 2, 0, 0, 512)]
+    [InlineData("-c:a g726", 1, 0, 0, 256)]
+    [InlineData("-c:v clearvideo", 0, 64, 48, 900)]
+    [InlineData("-c:v imm4", 0, 64, 48, 900)]
+    public void ForcedDecoders(string decoder, int channels, int width, int height, int block)
+    {
+        for (int seed = 1; seed <= 3; seed++)
+        {
+            string file = Temp("forced.avi", UnknownAvi(channels, width, height, block, decoder.Contains("g726") ? 4 : 16, seed));
+            AssertSame(file, "-f framecrc", decoder + " -max_error_rate 1");
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>A caption line whose first word is damaged gives a packet without data, which is not the end of the stream.</summary>
+    [Fact]
+    public void EmptyCaptionPacket()
+    {
+        string file = Temp("empty.scc", Encoding.ASCII.GetBytes("""
+            Scenarist_SCC V1.0
+
+            00:00:01:00	9420 9420 9454 9454 c2d5 52ce 20c8 4552 942c 942c 942f 942f
+
+            00:00:02:00	80 1370 1370 d3c8
+
+            00:00:03:00	9420 9420 9452 9452 5745 20c8 c1d6 4520 942c 942c 942f 942f
+
+            """.ReplaceLineEndings("\n")));
+        AssertSame(file, "-c:s srt -f framecrc");
+        AssertSame(file, "-c:s ass -f framecrc", "-real_time 1");
+        File.Delete(file);
+    }
+
+    /// <summary>The chunks for side data in the header: the same in PNG and APNG files of C and port.</summary>
+    [Theory]
+    [InlineData("png", "image2")]
+    [InlineData("apng", "apng")]
+    public void PngHeaderChunks(string encoder, string format)
+    {
+        byte[] profile = new byte[132], data;
+        profile[3] = 132;
+        "acsp"u8.CopyTo(profile.AsSpan(36));
+        using (var o = new MemoryStream())
+        {
+            o.Write("\x89PNG\r\n\x1a\n"u8.ToArray().AsSpan(1)); // the first character is two bytes in UTF-8
+            byte[] before = [0x89, .. o.ToArray().AsSpan(1)];
+            o.SetLength(0);
+            o.Write(before);
+            static byte[] Deflate(byte[] d)
+            {
+                var z = new MemoryStream();
+                using (var c = new ZLibStream(z, CompressionLevel.Optimal)) c.Write(d);
+                return z.ToArray();
+            }
+            void Chunk(string type, byte[] d)
+            {
+                byte[] body = [.. Encoding.ASCII.GetBytes(type), .. d];
+                Span<byte> n = stackalloc byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(n, d.Length);
+                o.Write(n);
+                o.Write(body);
+                uint crc = 0xFFFFFFFF;
+                foreach (byte b in body) { crc ^= b; for (int k = 0; k < 8; k++) crc = crc >> 1 ^ (crc & 1) * 0xEDB88320; }
+                BinaryPrimitives.WriteUInt32BigEndian(n, ~crc);
+                o.Write(n);
+            }
+            Chunk("IHDR", [0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
+            Chunk("sTER", [1]);
+            Chunk("cLLI", [0, 0x98, 0x96, 0x80, 0, 0x3D, 9, 0]);
+            Chunk("mDCV", [0x8A, 0x48, 0x39, 8, 0x21, 0x34, 0x9B, 0xAA, 0x19, 0x96, 8, 0xFC, 0x3D, 0x13, 0x40, 0x42, 0, 0x98, 0x96, 0x80, 0, 0, 0, 0x32]);
+            Chunk("iCCP", [.. "my name\0\0"u8, .. Deflate(profile)]);
+            Chunk("eXIf", [.. "II*\0"u8, 8, 0, 0, 0, 1, 0, 15, 1, 2, 0, 4, 0, 0, 0, .. "abc\0"u8, 0, 0, 0, 0]);
+            Chunk("IDAT", Deflate(new byte[8 * 49]));
+            Chunk("IEND", []);
+            data = o.ToArray();
+        }
+        string file = Temp("chunks.png", data), c = file + ".c.png", port = file + ".port.png";
+        string[] Args(string output) => ["-v", "error", "-y", "-i", file, "-bitexact", "-c:v", encoder, "-f", format, output];
+        FFmpeg(Args(c));
+        Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(Args(port))));
+        static string Chunks(string name)
+        {
+            var b = File.ReadAllBytes(name);
+            var text = new StringBuilder();
+            for (int p = 8; p < b.Length;)
+            {
+                int n = BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(p));
+                string type = Encoding.ASCII.GetString(b, p + 4, 4);
+                // zlib's own compressed data differs
+                text.Append(type).Append(type is "IDAT" ? "" : Convert.ToHexString(b.AsSpan(p + 8, type is "iCCP" ? 9 : n))).Append('\n');
+                p += 12 + n;
+            }
+            return text.ToString();
+        }
+        string expected = Chunks(c);
+        Assert.Contains("mDCV", expected);
+        Assert.Equal(expected, Chunks(port));
+        foreach (string f in (string[])[file, c, port]) File.Delete(f);
+    }
 }

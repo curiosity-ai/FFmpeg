@@ -773,7 +773,7 @@ internal sealed class ClosedCaptionDecoder : TextToAssDecoder
             (sub.Pts, sub.EndDisplayTime) = (_time0, Ms(duration));
             AddRows(sub, Buf.Span);
         }
-        bool end = pkt.Size == 0;
+        bool end = pkt.Size == 0 && pkt.Pts == FFConst.NoPts; // C: no data pointer. A packet without data but with a time is not the end
         if (end && !_realTime && !_disabled) DrainScreen(sub);
         if (_realTime) ShowRealTime(sub, time, end);
         return sub.Rects.Count > 0;

@@ -194,6 +194,9 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     public virtual bool ParametersOnly { set { } }
 
+    /// <summary>A video frame without <see cref="Frame.BestEffortTimestamp"/> has none, as the frames that C delivers together with an error.</summary>
+    public virtual bool SetsBestEffortTimestamps => false;
+
     /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
     public virtual bool HasViews => false;
     /// <summary>

@@ -60,7 +60,10 @@ public abstract partial class Demuxer
     private bool OpenDecoder(StreamState sti)
     {
         if (ForcedCodec(sti.Ctx.CodecType) is not CodecId.None and var forced && forced != sti.Ctx.CodecId)
-            return false; // avcodec_open2: codec id mismatch
+        {
+            if (sti.Ctx.CodecId != CodecId.None) return false; // avcodec_open2: codec id mismatch
+            sti.Ctx.CodecId = forced;
+        }
         bool usable = CodecRegistry.FindDecoder(sti.Ctx.CodecId) is not null && !CodecPolicy.IsBlocked(sti.Ctx.CodecId);
         if (!usable && !HeaderReader.Supports(sti.Ctx.CodecId)) return false;
         var ctx = sti.Ctx; // avcodec_open2 forgets invalid dimensions, also when the decoder then fails
@@ -78,6 +81,7 @@ public abstract partial class Demuxer
         catch (SharpFFException e)
         {
             Log.Warn($"Failed to open codec: {e.Message}");
+            sti.Ctx.ChannelLayout = default; // ff_codec_close frees the options, and this is one of them; a second attempt may succeed
             return false;
         }
         SyncFromDecoder(sti);

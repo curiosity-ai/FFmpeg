@@ -271,6 +271,30 @@ internal sealed class PngEncoder : Encoder
     private static long Scaled(ReadOnlySpan<byte> m, int i, int scale) =>
         (long)Math.Round(BinaryPrimitives.ReadInt32LittleEndian(m[(8 * i)..]) / (double)BinaryPrimitives.ReadInt32LittleEndian(m[(8 * i + 4)..]) * scale, MidpointRounding.ToEven);
 
+    /// <summary>The content of the chunk sTER, cLLI or mDCV for side data of this type, also for APNG; its length, or 0.</summary>
+    internal static int SideChunk(Frame f, int type, Span<byte> buf)
+    {
+        byte[]? d = null;
+        if (f.SideData is { } list) foreach (var sd in list) if (sd.Type == type) { d = sd.Data; break; }
+        if (d is null || d.Length < 8) return 0;
+        if (type == PngDecoder.Stereo3d)
+        {
+            if (d[0] > 1) Log.Warn("Only side-by-side stereo3d flag can be defined within sTER chunk");
+            buf[0] = (byte)(~d[4] & 1);
+            return d[0] == 1 ? 1 : 0;
+        }
+        if (type == PngDecoder.ContentLight)
+        {
+            for (int i = 0; i < 8; i += 4) BinaryPrimitives.WriteUInt32BigEndian(buf[i..], BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(i)) * 10000);
+            return 8;
+        }
+        if (d.Length < 88 || d[80] == 0 || d[84] == 0) return 0;
+        for (int i = 0; i < 8; i++) BinaryPrimitives.WriteUInt16BigEndian(buf[(2 * i)..], (ushort)Scaled(d, i, 50000));
+        BinaryPrimitives.WriteUInt32BigEndian(buf[16..], (uint)Scaled(d, 9, 10000));
+        BinaryPrimitives.WriteUInt32BigEndian(buf[20..], (uint)Scaled(d, 8, 10000));
+        return 24;
+    }
+
     private void Headers(ref ByteWriter bs, Frame f, SideData? icc, byte[]? exif)
     {
         Span<byte> buf = stackalloc byte[1024];
@@ -282,15 +306,7 @@ internal sealed class PngEncoder : Encoder
         BinaryPrimitives.WriteInt32BigEndian(buf[4..], _dpm != 0 ? _dpm : Par.SampleAspectRatio.Den);
         buf[8] = (byte)(_dpm != 0 ? 1 : 0);
         Chunk(ref bs, 0x70485973, buf[..9]);
-        if (f.SideData?.Find(static d => d.Type == PngDecoder.Stereo3d)?.Data is { Length: >= 8 } stereo && stereo[0] != 0)
-        {
-            if (stereo[0] == 1)
-            {
-                buf[0] = (byte)(~stereo[4] & 1);
-                Chunk(ref bs, 0x73544552, buf[..1]);
-            }
-            else Log.Warn("Only side-by-side stereo3d flag can be defined within sTER chunk");
-        }
+        if (SideChunk(f, PngDecoder.Stereo3d, buf) is > 0 and var stereo) Chunk(ref bs, 0x73544552, buf[..stereo]);
         if (exif is not null) Chunk(ref bs, 0x65584966, exif);
         if (icc is { Data.Length: > 0 })
         {
@@ -315,18 +331,8 @@ internal sealed class PngEncoder : Encoder
             (buf[0], buf[1], buf[2], buf[3]) = ((byte)f.ColorPrimaries, (byte)f.ColorTransfer, 0, (byte)(f.ColorRange == ColorRange.Mpeg ? 0 : 1));
             Chunk(ref bs, 0x63494350, buf[..4]);
         }
-        if (f.SideData?.Find(static d => d.Type == PngDecoder.ContentLight)?.Data is { Length: >= 8 } light)
-        {
-            for (int i = 0; i < 8; i += 4) BinaryPrimitives.WriteUInt32BigEndian(buf[i..], BinaryPrimitives.ReadUInt32LittleEndian(light.AsSpan(i)) * 10000);
-            Chunk(ref bs, 0x634C4C49, buf[..8]);
-        }
-        if (f.SideData?.Find(static d => d.Type == PngDecoder.MasteringDisplay)?.Data is { Length: >= 88 } m && m[80] != 0 && m[84] != 0)
-        {
-            for (int i = 0; i < 8; i++) BinaryPrimitives.WriteUInt16BigEndian(buf[(2 * i)..], (ushort)Scaled(m, i, 50000));
-            BinaryPrimitives.WriteUInt32BigEndian(buf[16..], (uint)Scaled(m, 9, 10000));
-            BinaryPrimitives.WriteUInt32BigEndian(buf[20..], (uint)Scaled(m, 8, 10000));
-            Chunk(ref bs, 0x6D444356, buf[..24]);
-        }
+        if (SideChunk(f, PngDecoder.ContentLight, buf) is > 0 and var light) Chunk(ref bs, 0x634C4C49, buf[..light]);
+        if (SideChunk(f, PngDecoder.MasteringDisplay, buf) is > 0 and var mastering) Chunk(ref bs, 0x6D444356, buf[..mastering]);
         var chrm = PngDecoder.Chromaticities(f.ColorPrimaries);
         if (!chrm.IsEmpty)
         {

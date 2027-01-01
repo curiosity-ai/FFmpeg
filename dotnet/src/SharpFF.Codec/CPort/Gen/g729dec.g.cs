@@ -321,6 +321,7 @@ internal partial class G729
             ctx++;
         }
         ff_audiodsp_init(s.adsp);
+        c2cs_saturate(s.adsp);
         return 0;
     }
 

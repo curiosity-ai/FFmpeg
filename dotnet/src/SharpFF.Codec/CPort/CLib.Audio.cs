@@ -100,9 +100,27 @@ internal sealed class AVFloatDSPContext
 internal sealed class AudioDSPContext
 {
     public void Clear() { }
-    public void CopyFrom(AudioDSPContext o) { }
+    public void CopyFrom(AudioDSPContext o) => Saturate = o.Saturate;
+    /// <summary>G.729 has a function of its own, where the sum does not wrap around.</summary>
+    public bool Saturate;
     public int scalarproduct_int16(PS16 a, PS16 b, int n)
     {
+        if (Saturate)
+        {
+            var wide = Vector256<long>.Zero;
+            int k = 0;
+            for (; k <= n - 16; k += 16)
+            {
+                var (al, ah) = Vector256.Widen(CLib.LoadS16(a, k));
+                var (bl, bh) = Vector256.Widen(CLib.LoadS16(b, k));
+                var (p0, p1) = Vector256.Widen(al * bl);
+                var (p2, p3) = Vector256.Widen(ah * bh);
+                wide += p0 + p1 + p2 + p3;
+            }
+            long sum = Vector256.Sum(wide);
+            for (; k < n; k++) sum += a[k] * b[k];
+            return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
+        }
         var s = Vector256<int>.Zero;
         int i = 0;
         for (; i <= n - 16; i += 16) s += Vector256_MultiplyAdd(CLib.LoadS16(a, i), CLib.LoadS16(b, i));
@@ -235,6 +253,7 @@ internal abstract partial class CLib
     // ---- DSP contexts ----
     public static AVFloatDSPContext avpriv_float_dsp_alloc(int bitexact) => new();
     public static void ff_audiodsp_init(AudioDSPContext c) { }
+    public static void c2cs_saturate(AudioDSPContext c) => c.Saturate = true;
     /// <summary>ff_scalarproduct_float_c: strictly sequential.</summary>
     public static float ff_scalarproduct_float_c(PF32 a, PF32 b, int n) { float p = 0; for (int i = 0; i < n; i++) p += a[i] * b[i]; return p; }
 

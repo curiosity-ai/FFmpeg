@@ -135,7 +135,8 @@ decoded:
 MODULES['G7231']['ptrtables'] = ['dc_lsp']
 patch('G7231', {'            goto update;': '{ index = i; max_exp = exp; max_ccr = ccr; max_eng = eng; continue; }', 'update:\n': ''})
 MODULES['Ilbc']['ptrtables'] = ['lsf_weight_30ms']
-patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': ''})
+patch('G729', {'s->adsp.scalarproduct_int16 = scalarproduct_int16_c;': 'c2cs_saturate(&s->adsp);',
+    'static av_cold int decoder_init(': 'void c2cs_saturate(AudioDSPContext *c);\nstatic av_cold int decoder_init('})
 patch('Bonk', {
     """    if (n > buf_size) {
 fail:
