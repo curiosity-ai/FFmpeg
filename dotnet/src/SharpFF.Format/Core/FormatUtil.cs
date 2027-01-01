@@ -161,9 +161,16 @@ internal static class FormatUtil
     }
 
     /// <summary>ff_parse_creation_time_metadata: microseconds since 1970, or null.</summary>
-    public static long? CreationTime(Dictionary<string, string> d) => Meta.Get(d, "creation_time") is { } time &&
-        DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)
-        ? (date - DateTime.UnixEpoch).Ticks / 10 : null;
+    public static long? CreationTime(Dictionary<string, string> d)
+    {
+        if (Meta.Get(d, "creation_time") is not { } time) return null;
+        try { return ParseUtils.Time(time); }
+        catch (SharpFFException)
+        {
+            Log.Warn($"Failed to parse creation_time {time}");
+            return null;
+        }
+    }
 
     /// <summary>-strict: 2 very ... -2 experimental.</summary>
     public static int Strictness(CodecOptions o) => o.GetValueOrDefault("strict") switch
