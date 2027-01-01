@@ -194,6 +194,7 @@ internal sealed class Vc1Decoder : Decoder
         Par.Profile = v.Profile;
         if (v.Profile == PROFILE_ADVANCED) Par.Level = v.Level;
         a.HasBFrames = a.MaxBFrames != 0 ? 1 : 0;
+        (v.S.MbWidth, v.S.MbHeight) = (a.CodedWidth + 15 >> 4, a.CodedHeight + 15 >> 4); // the first packet may split its fields by it
         if (v.ColorPrim is 1 or 5 or 6) Par.ColorPrimaries = v.ColorPrim;
         if (v.TransferChar is 1 or 7) Par.ColorTransfer = v.TransferChar;
         if (v.MatrixCoef is 1 or 6 or 7) Par.ColorSpace = v.MatrixCoef;
@@ -278,6 +279,7 @@ internal sealed class Vc1Decoder : Decoder
         (_pts, _duration, _dts, _position, _size) = (packet.Pts, packet.Duration, packet.Dts, packet.Position, packet.Size);
         ReadOnlySpan<byte> buf = packet.Data;
         v.SecondField = 0;
+        if (Options.LowDelay) s.LowDelay = 1;
         if (buf.Length >= 4 && Rb32(buf[^4..]) == 0x10A) buf = buf[..^4];
         if (buf.Length == 0)
         {
@@ -487,6 +489,7 @@ internal sealed class Vc1Decoder : Decoder
         a.Width = a.CodedWidth = v.OutputWidth;
         a.Height = a.CodedHeight = v.OutputHeight;
         SyncPar();
+        if (SkipFrame >= CodecOptions.DiscardNonRef) return;
         var sd = new SpriteData();
         Check(Vc1ParseSprites(v, v.Gb, sd), "invalid sprite data");
         if (s.CurPic.PtrOrNull is null) throw SharpFFException.InvalidData("got no sprites");
