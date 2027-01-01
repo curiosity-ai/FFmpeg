@@ -2534,9 +2534,9 @@ internal partial class AacFixed : Ac3Base
         // Unref all additional buffers to close leaks
         for (; i < dst.usac.nb_elems; i++)
         {
-            // Set all other properties
-            dst.CopyFrom(src);
         }
+        // Set all other properties
+        dst.CopyFrom(src);
     }
 
     /// <summary>Restore the previous output configuration if and only if the current configuration is unlocked.</summary>

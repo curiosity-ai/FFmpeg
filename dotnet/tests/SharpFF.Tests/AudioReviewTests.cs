@@ -108,4 +108,14 @@ public class AudioReviewTests
         Assert.NotEqual(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code);
         Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
     }
+
+    /// <summary>The fixed point decoder returns to the last good configuration after a damaged program configuration element.</summary>
+    [Fact]
+    public void DamagedAacFixed()
+    {
+        string good = Media("review-octagonal.aac", "-f lavfi -i anoisesrc=d=1.5:r=48000:a=0.1 -af aformat=channel_layouts=octagonal -c:a aac"),
+            f = Media("review-octagonal-damaged.nut", $"-i {good} -c copy -bsf:a noise=amount=-300");
+        const string In = "-c:a aac_fixed", Out = "-c:a pcm_s32le -max_error_rate 1 -f framecrc";
+        Assert.Equal(Ref(f, Out, In), Net(f, Out, In));
+    }
 }
