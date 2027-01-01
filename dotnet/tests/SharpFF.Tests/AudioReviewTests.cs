@@ -90,4 +90,20 @@ public class AudioReviewTests
         loudnorm=I=-80
         loudnorm=print_format=3
         """, Refused);
+
+    [Fact] public void BiquadCommands() => Run("""
+        asendcmd=c='0.2 allpass mix 0.3',allpass
+        asendcmd=c='0.2 bass g 10;0.3 bass f 0;0.4 bass f 1000',bass
+        asendcmd=c='0.1 bass g 10;0.2 bass f 0;0.3 bass mix 0.2',bass=g=5
+        asendcmd=c='0.2 bass w 0;0.3 bass w 1;0.4 bass channels FL',bass=g=3
+        asendcmd=c='0.2 lowpass f 1k;0.3 lowpass p 1;0.4 lowpass precision s16',lowpass=b=1000
+        asendcmd=c='0.1 highpass t h;0.2 highpass w 100;0.3 highpass n 1',highpass=a=svf:r=s16
+        asendcmd=c='0.1 biquad a1 -0.5;0.2 biquad b0 2',biquad=b0=1:a=latt
+        lowpass=f=0:b=1000
+        """, Compare);
+
+    [Fact] public void BiquadRefused() => Run("""
+        equalizer=f=1000000
+        equalizer=t=6
+        """, Refused);
 }
