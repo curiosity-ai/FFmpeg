@@ -39,10 +39,16 @@ public sealed class CodecPackageTests
     [InlineData("aac/foo.aac", "adts")]
     [InlineData("aac/Fd_2_c1_Ms_0x01.mp4", "matroska")]
     [InlineData("aac/latm_stereo_to_51.ts", "matroska")]
+    [InlineData("aac/al22_chCfg0PCE_44.mp4", "matroska")]
+    [InlineData("aac/al_sbr_cm_48_5.1.mp4", "matroska")]
+    [InlineData("aac/al_sbr_ps_06_new.mp4", "matroska")]
     [InlineData("ac3/millers_crossing_4.0.ac3", "matroska")]
     [InlineData("eac3/csi_miami_5.1_256_spx_small.eac3", "matroska")]
     [InlineData("dts/dts.ts", "matroska")]
     [InlineData("dts/dts_es.dts", "matroska")]
+    [InlineData("dts/dcadec-suite/xxch_71_24_48_2046.dtshd", "matroska")]
+    [InlineData("dts/master_audio_7.1_24bit.dts", "matroska")]
+    [InlineData("dts/dcadec-suite/xll_51_24_48_none.dtshd", "matroska")]
     public void StreamsAreCopiedAsByCWithoutThePackages(string sample, string format)
     {
         string[] args = ["-i", Reference.Fate(sample), "-map", "0", "-c", "copy", "-bitexact", "-movflags", "frag_keyframe+empty_moov", "-f", format, "-"];
@@ -50,6 +56,17 @@ public sealed class CodecPackageTests
         Assert.True(port.Exit == 0, port.Log);
         Assert.True(c.Output.Length > 1000);
         Assert.Equal(c.Output, port.Output);
+    }
+
+    /// <summary>A program configuration element in the first ADTS frame.</summary>
+    [Theory]
+    [InlineData("quad")]
+    [InlineData("octagonal")]
+    [InlineData("2.1")]
+    public void AdtsChannelsWithoutThePackages(string layout)
+    {
+        string[] args = ["-i", Reference.Media($"review-pce-{layout}.aac", $"-f lavfi -i anoisesrc=d=0.3:r=48000:a=0.1 -af aformat=channel_layouts={layout} -c:a aac"), "-c", "copy", "-bitexact", "-f", "matroska", "-"];
+        Assert.Equal(Run(false, args).Output, Run(true, args).Output);
     }
 
     [Theory]

@@ -13,7 +13,7 @@ public class AudioReviewTests
 
     /// <summary>The lines of a framecrc file without the checksums.</summary>
     private static string[] Timing(byte[] b) =>
-        [.. Encoding.Latin1.GetString(b).Split('\n').Select(static l => l.StartsWith('#') ? l : l[..Math.Max(l.LastIndexOf(','), 0)])];
+        [.. Encoding.Latin1.GetString(b).Split('\n').Select(static l => l.StartsWith('#') ? l : string.Join(',', l.Split(',').Where(static (_, i) => i != 5)))];
 
     /// <summary>Same frames as C, and no bits of earlier frames decoded as sound after the end of a damaged one.</summary>
     [Theory]
@@ -37,11 +37,8 @@ public class AudioReviewTests
     public void SkipManual(string sample)
     {
         const string In = "-flags2 skip_manual", Out = "-map 0:a -c:a pcm_f32le -f framecrc";
-        Assert.Equal(SideData(Ref(Fate(sample), Out, In)), SideData(Net(Fate(sample), Out, In)));
+        Assert.Equal(Timing(Ref(Fate(sample), Out, In)), Timing(Net(Fate(sample), Out, In)));
         Assert.InRange(CompareFloat(Fate(sample), "-map 0:a", inArgs: In).Snr, 90, double.PositiveInfinity);
-
-        static string[] SideData(byte[] b) =>
-            [.. Encoding.Latin1.GetString(b).Split('\n').Select(static l => l.StartsWith('#') ? l : string.Join(',', l.Split(',').Where(static (_, i) => i != 5)))];
     }
 
     [Theory]
@@ -92,6 +89,22 @@ public class AudioReviewTests
     public void InvalidOptions(string sample, string option)
     {
         string[] args = ["-v", "error", .. option.Split(' '), "-i", Fate(sample), "-f", "null", "-"];
+        Assert.NotEqual(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code);
+        Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+    }
+
+    /// <summary>Lossless encoder: a back center channel in the major sync of TrueHD, the levels and the limits of the options.</summary>
+    [Theory]
+    [InlineData("-c:a truehd -strict -2 -af aformat=channel_layouts=4.0")]
+    [InlineData("-c:a truehd -strict -2 -af aformat=channel_layouts=4.1")]
+    [InlineData("-c:a truehd -strict -2 -prediction_order 2")]
+    [InlineData("-c:a mlp -strict -2 -prediction_order 1")]
+    public void MlpEncoder(string options) => AssertSame(Tone, options + " -f framecrc");
+
+    [Fact]
+    public void MlpEncoderLimits()
+    {
+        string[] args = ["-v", "error", "-i", Tone, "-c:a", "mlp", "-strict", "-2", "-max_interval", "5", "-f", "null", "-"];
         Assert.NotEqual(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code);
         Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
     }
