@@ -113,7 +113,8 @@ internal sealed class FileOptions(bool isInput)
         if (Flag("bitexact")) d["bitexact"] = "1";
         foreach (var o in Library)
         {
-            if (o.Spec.Length > 0 || (o.Use & ~OptionUse.Codec) == 0 && o.Name != "strict") continue;
+            bool analysis = IsInput && o.Name is "err_detect" or "flags2" or "strict" or "apply_defdispwin" or "strict-displaywin"; // setup_find_stream_info_opts
+            if (o.Spec.Length > 0 && !(analysis && o.Spec == "v") || (o.Use & ~OptionUse.Codec) == 0 && !analysis && o.Name != "strict") continue;
             if (o.Name == "fflags") AddFlags(d, o.Name, o.Value); else if (o.Name != "flags") d[o.Name] = o.Value;
         }
         return d;

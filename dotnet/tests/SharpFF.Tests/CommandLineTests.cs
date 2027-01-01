@@ -309,6 +309,13 @@ public class CommandLineTests
     [InlineData("psnr=stats_file=."), InlineData("metadata=print:file=."), InlineData("life=f=.[x];[in][x]overlay"), InlineData("crop=/w=.")]
     public void DirectoryForFilter(string filter) => Run($"crc|-i MP4E -an -vf {filter} -frames:v 2 -c:v rawvideo -bitexact -f framecrc");
 
+    /// <summary>Codec options that are given to a file also reach the decoders that find the parameters of its streams.</summary>
+    [Fact]
+    public void OptionsForAnalysis() => Run("""
+        crc|-flags2 ignorecrop -i fate:h264/h264_intra_first-small.ts -an -c copy -bitexact -f framecrc
+        crc|-flags2:v ignorecrop -i fate:h264/h264_intra_first-small.ts -an -c copy -bitexact -f framecrc
+        """);
+
     /// <summary>-readrate, -apad, -abort_on, -enc_time_base, -timestamp.</summary>
     [Fact]
     public void PaceAndPadding() => Run("""

@@ -53,6 +53,7 @@ internal static partial class AvOptions
         char prefix = type switch { MediaType.Video => 'v', MediaType.Audio => 'a', MediaType.Subtitle => 's', _ => '\0' };
         bool Fits(string? flags) => flags is not null && flags.Contains(encoder ? 'E' : 'D') && (prefix == 0 || flags.Contains(char.ToUpperInvariant(prefix)));
         if (Fits(s_codec.GetValueOrDefault(name)) || codec is null || Fits(s_codecs.ByName.GetValueOrDefault((encoder ? "E:" : "D:") + codec)?.GetValueOrDefault(name))) return name;
+        if (codec.StartsWith("lib", StringComparison.Ordinal) && !s_codecs.ByName.ContainsKey((encoder ? "E:" : "D:") + codec)) return name; // the reference build lacks it
         if (name[0] == prefix && Fits(s_codec.GetValueOrDefault(name[1..]))) return name[1..];
         return CodecOption(name) is null ? name : null; // what the reference build lacks, for example the options of libvpx
     }
