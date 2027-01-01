@@ -10,10 +10,14 @@ internal static partial class Registration
         CParser.Add(avs3_parser.ff_avs3_parser);
         CParser.Add(cri_parser.ff_cri_parser);
         CParser.Add(dirac_parser.ff_dirac_parser);
+        CParser.Add(dnxuc_parser.ff_dnxuc_parser);
         CParser.Add(hdr_parser.ff_hdr_parser);
         CParser.Add(jpeg2000_parser.ff_jpeg2000_parser);
         CParser.Add(jpegxl_parser.ff_jpegxl_parser);
         CParser.Add(jpegxs_parser.ff_jpegxs_parser);
+        CParser.Add(misc4_parser.ff_misc4_parser);
+        CParser.Add(prores_raw_parser.ff_prores_raw_parser);
+        CParser.Add(rw2_parser.ff_rw2_parser);
         CParser.Add(xbm_parser.ff_xbm_parser);
         CParser.Add(xwd_parser.ff_xwd_parser);
     }

@@ -15,6 +15,7 @@ def m(cls, files, **kw):
 
 # Helpers that several of them share
 MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in 'golomb rle mqc mpeg12framerate libavutil/reverse.c jpegls jpeg2000 jpeg2000dwt dirac diractab png lossless_videoencdsp libavutil/half2float.c libavutil/float2half.c libavutil/csp.c'.split()], noreg=True, skip=['ff_rle_count_pixels'],
+    patch={'/ sizeof(*reslevel->band->prec)': '/ 56'}, # sizes of structs are 1 in translated code
     sptr=[('f', 'Jpeg2000Cblk', 'passes'), ('f', 'Jpeg2000Cblk', 'layers')])
 
 m('AliasPix', 'aliaspixdec', patch={

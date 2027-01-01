@@ -572,4 +572,86 @@ public class LosslessReviewTests
         Assert.Equal(expected, Chunks(port));
         foreach (string f in (string[])[file, c, port]) File.Delete(f);
     }
+
+    /// <summary>Every codec id for which C has a parser has one here.</summary>
+    [Fact]
+    public void AllParsers()
+    {
+        List<string> missing = [];
+        foreach (string f in Directory.GetFiles(Path.Combine(DotnetDir, "..", "libavcodec"), "*.c"))
+        {
+            string text = File.ReadAllText(f);
+            for (int at = text.IndexOf("PARSER_CODEC_LIST("); at >= 0; at = text.IndexOf("PARSER_CODEC_LIST(", at + 1))
+                foreach (string id in text[(at + 18)..text.IndexOf(')', at)].Split(','))
+                {
+                    string name = id.Trim()["AV_CODEC_ID_".Length..] switch { "DVD_NAV" => "DVD_NAV_PACKET", "RADIANCE_HDR" => "HDR", var n => n };
+                    CodecId codec = Enum.GetValues<CodecId>().First(v => v.ToString().Replace("_", "").Equals(name.Replace("_", ""), StringComparison.OrdinalIgnoreCase));
+                    if (ParserRegistry.Create(codec) is null) missing.Add($"{Path.GetFileName(f)}: {codec}");
+                }
+        }
+        Assert.True(missing.Count == 0, string.Join(", ", missing));
+    }
+
+    /// <summary>A WAV file in the format 0x0350, whose packets only the parser can find.</summary>
+    [Fact]
+    public void Misc4InWav()
+    {
+        var random = new Random(7);
+        var f = new byte[46 + 4000];
+        "RIFF\0\0\0\0WAVEfmt "u8.CopyTo(f);
+        BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(4), f.Length - 8);
+        BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(16), 18);
+        (f[20], f[21], f[22], f[32], f[34]) = (0x50, 3, 1, 1, 4);
+        BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(24), 16000);
+        BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(28), 8000);
+        "data"u8.CopyTo(f.AsSpan(38));
+        BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(42), f.Length - 46);
+        random.NextBytes(f.AsSpan(46));
+        for (int i = 46; i + 4 < f.Length; i += 100 + random.Next(150)) BinaryPrimitives.WriteInt32BigEndian(f.AsSpan(i), 0x2b2);
+        string file = Temp("misc4.wav", f);
+        AssertSame(file, "-c copy -f framecrc");
+        AssertSame(file, "-max_error_rate 1 -f framecrc");
+        File.Delete(file);
+    }
+
+    /// <summary>A header of DVD-Audio PCM that is shorter than its fields is an error.</summary>
+    [Fact]
+    public void ShortDvdAudioHeaders()
+    {
+        var avi = UnknownAvi(2, 0, 0, 304, 16, 1);
+        int packet = 0;
+        for (int i = 0; i + 20 < avi.Length; i++)
+            if (avi.AsSpan(i).StartsWith("00wb"u8))
+            {
+                // header length, 16 bits, 48 kHz, type 1, two channels
+                ((byte[])[0, 0, (byte)(packet++ * 3), 0, 8, 0, 0x0F, 0x0F, 0, 1, 0x80]).CopyTo(avi, i + 8);
+                i += 300;
+            }
+        string file = Temp("dvda.avi", avi);
+        AssertSame(file, "-f framecrc", "-c:a pcm_dvda -max_error_rate 1");
+        File.Delete(file);
+    }
+
+    /// <summary>A stream of Panasonic pictures is cut by its parser.</summary>
+    [Fact]
+    public void Rw2Pipe()
+    {
+        using var o = new MemoryStream();
+        var random = new Random(3);
+        for (int k = 0; k < 3; k++)
+        {
+            var f = new byte[62 + 500 + 100 * k];
+            random.NextBytes(f.AsSpan(62));
+            ((byte[])[(byte)'I', (byte)'I', (byte)'U', 0, 8, 0, 0, 0, 4, 0]).CopyTo(f, 0);
+            for (int t = 0; t < 4; t++)
+            {
+                (f[10 + 12 * t], f[12 + 12 * t], f[14 + 12 * t]) = (((byte[])[2, 3, 9, 10])[t], 3, 1);
+                f[18 + 12 * t] = ((byte[])[64, 48, 2, 12])[t];
+            }
+            o.Write(f);
+        }
+        string file = Temp("pictures.rw2", o.ToArray());
+        AssertSame(file, "-c copy -f framecrc", "-f rw2_pipe");
+        File.Delete(file);
+    }
 }
