@@ -23,6 +23,7 @@ public sealed class RmMuxer : Muxer
     private StreamInfo[] _st = [];
     private int _dataPos;
 
+    internal override CodecTag[][] TagTables => [Rm.Tags];
     public override bool TsNegative => false;
 
     private void PutStr16(string s)
@@ -119,7 +120,7 @@ public sealed class RmMuxer : Muxer
 
     private void WriteAudioInfo(CodecParameters par)
     {
-        if (par.SampleRate <= 0) throw SharpFFException.InvalidArgument("invalid sample rate");
+        if (par.SampleRate <= 0) throw SharpFFException.InvalidData("invalid sample rate");
         int size = (int)(par.BitRate * AudioUtil.FrameDuration(par, 0) / (8L * par.SampleRate));
         if (size == 557) size--;
         IO.WriteTag(".ra");
@@ -141,7 +142,7 @@ public sealed class RmMuxer : Muxer
         IO.WriteU32BE(0x10);
         IO.WriteU16BE((ushort)par.ChannelLayout.Channels);
         PutStr8("Int0");
-        if (par.CodecTag == 0) throw SharpFFException.InvalidArgument("Invalid codec tag");
+        if (par.CodecTag == 0) throw SharpFFException.InvalidData("Invalid codec tag");
         IO.WriteByte(4);
         IO.WriteU32LE(par.CodecTag);
         IO.Fill(0, 7);
@@ -156,7 +157,7 @@ public sealed class RmMuxer : Muxer
         IO.WriteTag(rv10 ? "RV10" : "RV20");
         IO.WriteU16BE((ushort)s.Par.Width);
         IO.WriteU16BE((ushort)s.Par.Height);
-        if (fps > 65535) throw SharpFFException.InvalidArgument($"Frame rate {fps} is too high");
+        if (fps > 65535) throw SharpFFException.InvalidData($"Frame rate {fps} is too high");
         IO.WriteU16BE((ushort)fps);
         IO.WriteU32BE(0);
         IO.WriteU16BE((ushort)fps);
@@ -175,7 +176,7 @@ public sealed class RmMuxer : Muxer
             st.Id = n;
             par.CodecTag = RiffTags.ResolveMuxTag(Rm.Tags, par);
             bool audio = par.CodecType == MediaType.Audio;
-            if (!audio && par.CodecType != MediaType.Video) throw SharpFFException.InvalidArgument("only audio and video streams are supported");
+            if (!audio && par.CodecType != MediaType.Video) throw new SharpFFException(ErrorCode.Failed, "only audio and video streams are supported");
             _st[n] = new() { Num = n, BitRate = (int)par.BitRate, Par = par, FrameRate = audio ? new(par.SampleRate, AudioUtil.FrameDuration(par, 0)) : new(st.TimeBase.Den, st.TimeBase.Num), MaxSize = audio ? 1024 : 4096 };
         }
         WriteFileHeader(0);

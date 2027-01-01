@@ -110,13 +110,13 @@ internal sealed class SwfMuxer(bool avm2) : Muxer
             if (par.CodecType == MediaType.Audio)
             {
                 if (_audio is not null) throw SharpFFException.InvalidArgument("swf muxer supports at most one stream of type audio");
-                _audio = par.CodecId == CodecId.Mp3 ? par : throw SharpFFException.InvalidArgument("SWF muxer only supports MP3");
+                _audio = par.CodecId == CodecId.Mp3 ? par : throw new SharpFFException(ErrorCode.Failed, "SWF muxer only supports MP3");
             }
             else
             {
                 if (_video is not null) throw SharpFFException.InvalidArgument("swf muxer supports at most one stream of type video");
                 if (SwfTags.VideoTag(par.CodecId) == 0 && par.CodecId is not (CodecId.Png or CodecId.Mjpeg))
-                    throw SharpFFException.InvalidArgument("SWF muxer only supports VP6, FLV, Flash Screen Video, PNG and MJPEG");
+                    throw new SharpFFException(ErrorCode.Failed, "SWF muxer only supports VP6, FLV, Flash Screen Video, PNG and MJPEG");
                 _video = par;
                 (width, height, rate, rateBase) = (par.Width, par.Height, st.TimeBase.Den, st.TimeBase.Num);
             }
@@ -141,7 +141,7 @@ internal sealed class SwfMuxer(bool avm2) : Muxer
         if (id is CodecId.Mjpeg or CodecId.Png) WriteShape(width, height);
         if (_audio is null) return;
         Begin(SwfTags.StreamHead2);
-        int v = 2 | (_audio.SampleRate switch { 11025 => 1, 22050 => 2, 44100 => 3, _ => throw SharpFFException.InvalidArgument("swf does not support that sample rate, choose from (44100, 22050, 11025).") }) << 2;
+        int v = 2 | (_audio.SampleRate switch { 11025 => 1, 22050 => 2, 44100 => 3, _ => throw new SharpFFException(ErrorCode.Failed, "swf does not support that sample rate, choose from (44100, 22050, 11025).") }) << 2;
         if (_audio.ChannelLayout.Channels == 2) v |= 1;
         IO.WriteByte((byte)v);
         IO.WriteByte((byte)(v | 0x20));
@@ -264,7 +264,7 @@ internal sealed class SwfMuxer(bool avm2) : Muxer
             WriteVideo(par, p.Data, p.IsKey);
             return;
         }
-        if (FifoSize - _fifoFill < p.Size) throw SharpFFException.InvalidArgument("audio fifo too small to mux audio essence");
+        if (FifoSize - _fifoFill < p.Size) throw new SharpFFException(ErrorCode.Failed, "audio fifo too small to mux audio essence");
         p.Data.CopyTo(_fifo.AsSpan(_fifoFill));
         _fifoFill += p.Size;
         _soundSamples += AudioUtil.FrameDuration(par, p.Size);

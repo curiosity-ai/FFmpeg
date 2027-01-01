@@ -43,7 +43,7 @@ public static class RiffWriter
     {
         var id = par.CodecId;
         int ch = par.ChannelLayout.Channels;
-        if (par.CodecTag is 0 or > 0xFFFF) throw SharpFFException.NotSupported($"Codec {CodecDescriptors.GetName(id)} not supported in WAVE format");
+        if (par.CodecTag is 0 or > 0xFFFF) throw new SharpFFException(ErrorCode.Failed, $"Codec {CodecDescriptors.GetName(id)} not supported in WAVE format");
         if (id == CodecId.Adpcm_swf && par.BlockAlign == 0)
             throw SharpFFException.InvalidArgument($"{CodecDescriptors.GetName(id)} can only be written to WAVE with a constant frame size");
         long start = io.Position;

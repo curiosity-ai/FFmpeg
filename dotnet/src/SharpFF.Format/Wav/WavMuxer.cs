@@ -86,7 +86,8 @@ public sealed class WavMuxer : WavMuxerBase
         if (_peak != 2)
         {
             long fmt = RiffWriter.StartTag(io, "fmt ");
-            RiffWriter.WriteWavHeader(io, par);
+            try { RiffWriter.WriteWavHeader(io, par); }
+            catch (SharpFFException e) { throw new SharpFFException(ErrorCode.NotImplemented, e.Message); }
             RiffWriter.EndTag(io, fmt);
             if (_rf64 < 0)
             {   // reserve space: fmt + JUNK will be overwritten by ds64 + fmt

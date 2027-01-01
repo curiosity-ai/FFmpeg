@@ -9,6 +9,10 @@ public enum ErrorCode
     NotImplemented, OutOfRange, Failed, OperationNotSupported, IsDirectory,
     /// <summary>The program does not allow this codec.</summary>
     CodecBlocked,
+    /// <summary>ENOMEM, which damaged files cause with sizes that no packet can have.</summary>
+    NoMemory,
+    /// <summary>AVERROR_UNKNOWN.</summary>
+    Unknown,
 }
 
 /// <summary>Library error. Use <see cref="InvalidData"/> for corrupt input. Never throw in a per-block/per-sample hot path of valid streams.</summary>
