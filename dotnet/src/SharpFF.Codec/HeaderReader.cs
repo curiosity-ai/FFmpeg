@@ -243,7 +243,7 @@ internal sealed class Vp9HeaderReader : HeaderReader
 }
 
 /// <summary>
-/// AAC with ADTS headers, in LATM or with a configuration. Not read: SBR that only the coded frames tell.
+/// AAC with ADTS headers, in LATM or with a configuration. Not read: SBR and parametric stereo that only the coded frames tell.
 /// </summary>
 internal sealed class AacHeaderReader : HeaderReader
 {
@@ -291,7 +291,7 @@ internal sealed class AacHeaderReader : HeaderReader
     private void Export(in Mpeg4AudioConfig c, ChannelLayout? layout)
     {
         bool sbr = c.Sbr == 1, doubled = sbr && c.ExtSampleRate > c.SampleRate;
-        Par.Profile = sbr && c.ObjectType != AudioObjectType.ErAacEld ? 4 : (int)c.ObjectType - 1;
+        Par.Profile = c.Ps == 1 ? 28 : sbr && c.ObjectType != AudioObjectType.ErAacEld ? 4 : (int)c.ObjectType - 1;
         int rate = doubled ? c.SampleRate << 1 : c.SampleRate; // as the decoder, not the rate of the extension
         if (rate > 0) Par.SampleRate = rate;
         // HE-AAC in one channel can have parametric stereo
