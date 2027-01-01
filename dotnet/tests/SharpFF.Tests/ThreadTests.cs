@@ -491,6 +491,12 @@ public class ThreadTests
         return n;
     }
 
+    /// <summary>The kernel removes joined threads a little later.</summary>
+    private static void WaitForWorkers(int count)
+    {
+        for (int i = 0; i < 100 && WorkerCount() > count; i++) Thread.Sleep(10);
+    }
+
     /// <summary>Decodes some packets, flushes, and returns what comes out when the stream starts again.</summary>
     private static List<string> DecodeAfterFlush(CodecParameters par, List<byte[]> packets, string options)
     {
@@ -543,6 +549,7 @@ public class ThreadTests
     public void FlushAndEarlyDispose(string name, string threads)
     {
         var packets = Packets(Sample(name), out var par);
+        WaitForWorkers(0); // those of the test before this one
         int before = WorkerCount();
         Assert.Equal(DecodeAfterFlush(par, packets, ""), Timed(() => DecodeAfterFlush(par, packets, threads)));
         for (int n = 1; n < 10; n++)
@@ -558,7 +565,7 @@ public class ThreadTests
                 if (n > 2) Assert.True(WorkerCount() > before, "no workers");
                 return true;
             }));
-        for (int i = 0; i < 100 && WorkerCount() > before; i++) Thread.Sleep(10); // the kernel removes joined threads a little later
+        WaitForWorkers(before);
         Assert.Equal(before, WorkerCount());
     }
 

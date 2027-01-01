@@ -288,9 +288,9 @@ internal sealed class HevcPps
 /// <summary>HEVCParamSets.</summary>
 internal sealed class HevcParamSets
 {
-    /// <summary>err_detect of the decoder that owns the parameter sets.</summary>
     /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
     public bool IgnoreCrop;
+    /// <summary>err_detect of the decoder that owns the parameter sets.</summary>
     public ErrorDetection Detect;
     public bool Explode => (Detect & ErrorDetection.Explode) != 0;
 
