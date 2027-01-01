@@ -48,6 +48,7 @@ public sealed class AlacEncoder : Encoder
         BinaryPrimitives.WriteInt32BigEndian(x.AsSpan(28), Par.SampleRate * _channels * _bps);
         BinaryPrimitives.WriteInt32BigEndian(x.AsSpan(32), Par.SampleRate);
         if (_level > 0) (x[18], x[19], x[20]) = (HistoryMult, InitialHistory, KModifier);
+        if (Par.BitRate == 0) Par.BitRate = options.GetLong("b", 128000); // unused, but containers write it
         Par.ExtraData = x;
     }
 
