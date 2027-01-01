@@ -17,7 +17,7 @@ internal static partial class KnownOptions
         "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +
         "min_delay min_frag_duration min_partition_order min_prediction_order mixing_level moov_size mov_gamma movflags movie_timescale mpegts_copyts " +
         "mpegts_flags mpegts_m2ts_mode mpegts_original_network_id mpegts_pcr_pid mpegts_pmt_start_pid mpegts_service_id mpegts_service_type " +
-        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period packetsize password preload " +
+        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period non_deterministic page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek2any side_data_prefer_packet seek_flags seek_streams_individually serial_offset " +
@@ -28,10 +28,10 @@ internal static partial class KnownOptions
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
         "aa_fixed_key bit_rate blank_value change_field_order chars_per_frame codebook_search continue_one_color_thresh core_only custom_stride " +
-        "dca_adpcm dither_type frame_rate hca_highkey hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_interval max_strips " +
+        "dca_adpcm discard_damaged_percentage dither_type frame_rate hca_highkey hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_interval max_strips " +
         "merge_alpha min_strips prediction_order quake3_compat rematrix_precision reverb sixteen_color_thresh skip_cursor skip_empty_cb skip_frame_thresh " +
         "per_frame_metadata skip_rate_check start_one_color_thresh start_time stride strip_number_adaptivity version_major version_minor vstrict " +
-        "thread_type name format type " +
+        "thread_type top extern_huff name format type " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
         "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix xmp_gain_map gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +

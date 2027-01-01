@@ -71,7 +71,7 @@ public sealed class HqxDecoder(CodecParameters par, CodecOptions o) : Decoder(pa
         if (code == 0) throw SharpFFException.InvalidData("Invalid DC precision 8.");
         (_dc, _dcBits) = (s_dc[code - 1], code + 8);
         if (!ImageUtil.SizeOk(w, h)) throw SharpFFException.InvalidData($"Invalid stored dimensions {w}x{h}.");
-        if ((long)((w + 15) / 16) * ((h + 15) / 16) * 5 / 100 > 4L * pkt.Size) throw SharpFFException.InvalidData("hqx: frame too small"); // discard_damaged_percentage
+        if ((long)((w + 15) / 16) * ((h + 15) / 16) * (100 - Options.DiscardDamaged) / 100 > 4L * pkt.Size) throw SharpFFException.InvalidData("hqx: frame too small");
         var format = _format switch
         {
             0 => PixelFormat.Yuv422p16le,

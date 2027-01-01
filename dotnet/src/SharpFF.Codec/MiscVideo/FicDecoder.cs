@@ -25,7 +25,7 @@ internal sealed class FicDecoder : KeptFrameDecoder
 
     public FicDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _skipCursor = options.GetInt("skip_cursor", 0) != 0;
+        _skipCursor = options.GetBool("skip_cursor", 0) != 0;
         Par.PixelFormat = PixelFormat.Yuv420p;
         Par.BitsPerRawSample = 8;
     }
@@ -305,11 +305,7 @@ internal ref struct FicBits(ReadOnlySpan<byte> data, int size)
         const int MaxZeros = 12;
         uint window = (uint)(Load(data, position) >> 32);
         int zeros = BitOperations.LeadingZeroCount(window);
-        if (zeros > MaxZeros)
-        {
-            value = 0;
-            return false;
-        }
+        if (zeros > MaxZeros) return ReadLong(data, ref position, end, zeros, out value);
         uint code;
         if (zeros <= 4)
         {
@@ -324,6 +320,19 @@ internal ref struct FicBits(ReadOnlySpan<byte> data, int size)
         }
         int sign = -(int)(code & 1);
         value = ((int)(code >> 1) ^ sign) - sign;
+        return value is >= -2048 and <= 2048;
+    }
+
+    /// <summary>More zeros make values that are too large, except that C takes a cache of zeros (25 to 32 bits are valid in it) for 31 of them and a number of 32 bits.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool ReadLong(ReadOnlySpan<byte> data, ref int position, int end, int zeros, out int value)
+    {
+        value = 0;
+        if (zeros < 32 - (position & 7)) return false;
+        position = Math.Min(position + 31, end);
+        uint code = (uint)(Load(data, position) >> 32) & uint.MaxValue << (position & 7);
+        position = Math.Min(position + 32, end);
+        value = (code & 1) != 0 ? -(int)(code >> 1) : (int)(code >> 1);
         return value is >= -2048 and <= 2048;
     }
 

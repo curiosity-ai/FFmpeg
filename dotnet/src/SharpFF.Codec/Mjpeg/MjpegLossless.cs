@@ -25,7 +25,7 @@ internal sealed partial class MjpegDecoder
     private void LosslessRgbScan()
     {
         int n = _scanComponents, predictor = _ss, pt = _al, mask = ((1 << _bits) - 1) << pt, bias = 1 << (_bits - 1);
-        if (_components < 3 || _vMax != 1 || _hMax != 1 || (_rct || _pegasusRct) && n != _components) throw SharpFFException.InvalidData("invalid lossless scan");
+        if ((Bayer ? _components > 2 || _rct || _pegasusRct : _components < 3) || _vMax != 1 || _hMax != 1 || (_rct || _pegasusRct) && n != _components) throw SharpFFException.InvalidData("invalid lossless scan");
         if (_bits == 9 && !_rct && !_pegasusRct) throw SharpFFException.NotSupported("9 bit lossless JPEG");
         if (_line.Length < _mbWidth * 4) _line = new ushort[_mbWidth * 4];
         var line = _line.AsSpan(0, _mbWidth * 4);
@@ -73,6 +73,12 @@ internal sealed partial class MjpegDecoder
                     d[o + 2] = (byte)(s[2] + d[o + 1]);
                     if (o != 0) d[0] = (byte)s[3];
                 }
+            }
+            else if (Bayer)
+            {
+                if (_bits <= 8) throw SharpFFException.NotSupported("lossless Bayer JPEG with 8 bits");
+                for (int x = 0, step = n; x < _mbWidth; x++)
+                    for (int i = 0; i < n; i++) BinaryPrimitives.WriteUInt16LittleEndian(ptr[(2 * (step * x + i))..], line[4 * x + i]);
             }
             else StoreComponents(ptr, line, n);
         }

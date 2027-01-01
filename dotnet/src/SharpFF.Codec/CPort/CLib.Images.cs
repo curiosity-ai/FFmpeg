@@ -31,6 +31,12 @@ internal abstract partial class CLib
         type == SkipSamples ? f.Trim is { } t ? new() { data = new(t), size = (ulong)t.Length, type = type } : null! :
         type is DisplayMatrix.FrameSideDataType or 15 /* ICC profile */ or Images.Exif.FrameSideDataType ? f.Side?.Find(s => s.type == type)! : null!;
 
+    /// <summary>The chunks of APNG for side data that are structs in C: Images/PngEncoder.cs.</summary>
+    public static int c2cs_side_chunk(AVFrame f, int type, PU8 buf) => f.Source is { } src ? Images.PngEncoder.SideChunk(src, type, buf.Bytes(24)) : 0;
+    /// <summary>The "name" entry of the metadata.</summary>
+    public static AVDictionaryEntry c2cs_profile_name(AVFrameSideData sd) =>
+        sd.Name is { Length: > 0 } n ? new() { value = new([.. System.Text.Encoding.Latin1.GetBytes(n), 0]) } : null!;
+
     public static void av_frame_remove_side_data(AVFrame f, int type) { if (type == SkipSamples) f.Trim = null; else f.Side?.RemoveAll(s => s.type == type); }
 
     /// <summary>av_exif_matrix_to_orientation</summary>

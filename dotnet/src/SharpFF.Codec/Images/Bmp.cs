@@ -1,4 +1,5 @@
-// Ports of libavcodec/bmp.c, bmpenc.c and the 4/8 bit parts of msrledec.c (LGPL-2.1-or-later).
+// Ports of libavcodec/bmp.c and bmpenc.c (LGPL-2.1-or-later).
+using System.Buffers;
 using System.Buffers.Binary;
 using SharpFF.Util;
 
@@ -88,9 +89,9 @@ internal sealed class BmpDecoder(CodecParameters par, CodecOptions o) : ImageDec
 
         if (rle)
         {
-            if (depth == 4) MsRle.Decode4(f, img, height < 0);
-            else if (depth == 8) MsRle.Decode8(f, img, height < 0);
-            else throw SharpFFException.NotSupported($"RLE with depth {depth}");
+            // as in C, an error ends the picture early but does not reject it
+            if (MiscVideo.MsRleDecoder.Decode(f, depth, img) is { } error) Log.Error("MS RLE: " + error);
+            if (height < 0) Flip(f, PixelFormats.Get(Par.PixelFormat).LineSize(0, w));
         }
         else
         {
@@ -117,6 +118,19 @@ internal sealed class BmpDecoder(CodecParameters par, CodecOptions o) : ImageDec
         }
         if (Par.PixelFormat == PixelFormat.Bgra && !HasAlpha(f)) f.PixelFormat = Par.PixelFormat = PixelFormat.Bgr0;
         return true;
+    }
+
+    private static void Flip(Frame f, int bytes)
+    {
+        var temp = ArrayPool<byte>.Shared.Rent(bytes);
+        for (int y = 0; y < f.Height / 2; y++)
+        {
+            Span<byte> a = f.Row(0, y, bytes), b = f.Row(0, f.Height - 1 - y, bytes);
+            a.CopyTo(temp);
+            b.CopyTo(a);
+            temp.AsSpan(0, bytes).CopyTo(b);
+        }
+        ArrayPool<byte>.Shared.Return(temp);
     }
 
     private static bool HasAlpha(Frame f)
@@ -146,92 +160,6 @@ internal sealed class BmpDecoder(CodecParameters par, CodecOptions o) : ImageDec
         bool os2 = palBytes < colors << 2;
         if (os2 && palBytes < colors * 3) throw SharpFFException.InvalidData("palette doesn't fit in packet");
         for (int i = 0; i < colors; i++) BinaryPrimitives.WriteUInt32LittleEndian(pal[(4 * i)..], 0xFF000000u | (os2 ? r.LE24() : r.LE32()));
-    }
-}
-
-/// <summary>ff_msrle_decode for 8 bit output; errors end the picture early, as in C (the return value is ignored by bmp.c).</summary>
-internal static class MsRle
-{
-    public static void Decode4(Frame f, ReadOnlySpan<byte> data, bool topDown)
-    {
-        var gb = new ByteReader(data);
-        int w = f.Width, h = f.Height, line = h - 1, x = 0;
-        while (line >= 0 && x <= w)
-        {
-            if (gb.Left <= 0) { Log.Error("MS RLE: bytestream overrun"); return; }
-            int code = gb.U8();
-            var row = f.Row(0, topDown ? h - 1 - line : line, w);
-            if (code == 0)
-            {
-                int b = gb.U8();
-                if (b == 0) { line--; x = 0; }
-                else if (b == 1) return;
-                else if (b == 2) { x += gb.U8(); line -= gb.U8(); }
-                else
-                {
-                    int odd = b & 1, n = (b + 1) / 2;
-                    if (x + 2 * n - odd > w || gb.Left < n) { Log.Error("MS RLE: frame/stream ptr just went out of bounds (copy)"); return; }
-                    for (int i = 0; i < n; i++)
-                    {
-                        if (x >= w) break;
-                        int v = gb.U8();
-                        row[x++] = (byte)(v >> 4);
-                        if (i + 1 == n && odd != 0) break;
-                        if (x >= w) break;
-                        row[x++] = (byte)(v & 15);
-                    }
-                    if ((n & 1) != 0) gb.Skip(1);
-                }
-                continue;
-            }
-            if (x + code > w + 1) { Log.Error("MS RLE: frame ptr just went out of bounds (run)"); return; }
-            int p = gb.U8();
-            for (int i = 0; i < code && x < w; i++) row[x++] = (byte)((i & 1) == 0 ? p >> 4 : p & 15);
-        }
-    }
-
-    public static void Decode8(Frame f, ReadOnlySpan<byte> data, bool topDown)
-    {
-        var gb = new ByteReader(data);
-        int stride = Math.Abs(f.Stride(0)), h = f.Height, line = h - 1, x = 0;
-        while (gb.Left > 0)
-        {
-            var row = f.Row(0, topDown ? h - 1 - line : line, stride);
-            int p1 = gb.U8();
-            if (p1 != 0)
-            {
-                if (x + p1 > stride) continue;
-                row.Slice(x, p1).Fill(gb.U8());
-                x += p1;
-                continue;
-            }
-            int p2 = gb.U8();
-            if (p2 == 0)
-            {
-                if (--line < 0)
-                {
-                    if (gb.BE16() != 1) Log.Error("Next line is beyond picture bounds");
-                    return;
-                }
-                x = 0;
-            }
-            else if (p2 == 1) return;
-            else if (p2 == 2)
-            {
-                x += gb.U8();
-                line -= gb.U8();
-                if (line < 0 || x >= stride) { Log.Error("Skip beyond picture bounds"); return; }
-            }
-            else if (x + p2 > stride) gb.Skip(2);
-            else if (gb.Left < p2) { Log.Error("bytestream overrun"); return; }
-            else
-            {
-                gb.Copy(row.Slice(x, p2));
-                x += p2;
-                if ((p2 & 1) != 0) gb.Skip(1);
-            }
-        }
-        Log.Warn("MS RLE warning: no end-of-picture code");
     }
 }
 

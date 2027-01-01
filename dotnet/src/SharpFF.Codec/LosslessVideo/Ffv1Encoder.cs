@@ -52,15 +52,15 @@ public sealed class Ffv1Encoder : Encoder
         _desc = PixelFormats.Get(f.PixFmt);
         _threads = o.Threads;
         _gop = o.GetInt("g", 12);
-        _contextModel = Range(o.GetInt("context", 0), 0, 2, "context");
-        int coder = Named(o, "coder", 0, ("rice", 0), ("range_def", -2), ("range_tab", 2), ("ac", 1));
-        f.Ac = Range(coder, -2, 2, "coder") switch { 1 => Ffv1Context.AcRangeCustomTab, -2 => Ffv1Context.AcRangeDefaultTab, var v => v };
+        _contextModel = o.GetInt("context", 0, 0, 2);
+        int coder = o.GetInt("coder", 0, -2, 2, ("rice", 0), ("range_def", -2), ("range_tab", 2), ("ac", 1));
+        f.Ac = coder switch { 1 => Ffv1Context.AcRangeCustomTab, -2 => Ffv1Context.AcRangeDefaultTab, var v => v };
         if (f.Ac < 0) throw SharpFFException.InvalidArgument("ffv1: invalid coder type");
-        int qtable = Range(Named(o, "qtable", -1, ("default", -1), ("8bit", 0), ("greater8bit", 1)), -1, 2, "qtable");
-        _remapMode = Range(Named(o, "remap_mode", -1, ("auto", -1), ("off", 0), ("dualrle", 1), ("flipdualrle", 2)), -1, 2, "remap_mode");
-        int optimizer = Range(o.GetInt("remap_optimizer", 3), 0, 5, "remap_optimizer");
-        f.Ec = Range(o.GetInt("slicecrc", -1), -1, 2, "slicecrc");
-        int slices = o.GetInt("slices", 0), level = o.GetInt("level", -99);
+        int qtable = o.GetInt("qtable", -1, -1, 2, ("default", -1), ("8bit", 0), ("greater8bit", 1));
+        _remapMode = o.GetInt("remap_mode", -1, -1, 2, ("auto", -1), ("off", 0), ("dualrle", 1), ("flipdualrle", 2));
+        int optimizer = o.GetInt("remap_optimizer", 3, 0, 5);
+        f.Ec = o.GetInt("slicecrc", -1, -1, 2);
+        int slices = o.GetInt("slices", 0, 0, int.MaxValue), level = o.GetInt("level", -99);
 
         SetupPlaneInfo();
         if (_remapMode < 0) _remapMode = f.Flt ? 2 : 0;
@@ -73,7 +73,7 @@ public sealed class Ffv1Encoder : Encoder
         _packedAlpha = _packed && f.Transparency;
         _swapped = !_packed && !f.Use32Bit && !f.Transparency;      // the C code reads the planes of GBR formats as b, g, r here
 
-        SetupVersion(slices, level);
+        SetupVersion(slices, level, o.Strict);
         SetupQuantTables((qtable == -1 && f.BitsPerRawSample <= 8) || qtable == 1);
         if (f.Version > 1)
         {
@@ -111,17 +111,6 @@ public sealed class Ffv1Encoder : Encoder
                 for (int p = 0; p < planes; p++) s.FltMap[p] = new int[65536];
         }
         _buf = new byte[(int)Math.Min(BufferSize(), int.MaxValue - 64 - 32)];
-    }
-
-    private static int Range(int v, int min, int max, string name) =>
-        v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
-
-    private static int Named(CodecOptions o, string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
-    {
-        if (o.TryGetValue(name, out var s))
-            foreach (var (n, v) in names)
-                if (n == s) return v;
-        return o.GetInt(name, def);
     }
 
     // ------------------------------------------------------------------ setup
@@ -164,7 +153,7 @@ public sealed class Ffv1Encoder : Encoder
     }
 
     /// <summary>The version negotiation of ff_ffv1_encode_init.</summary>
-    private void SetupVersion(int slices, int level)
+    private void SetupVersion(int slices, int level, int strict)
     {
         var f = _f;
         if (slices > 1) f.Version = Math.Max(f.Version, 2);
@@ -183,6 +172,8 @@ public sealed class Ffv1Encoder : Encoder
             f.Version = Math.Max(f.Version, 4);
             f.CrcRef = 0x7a8c4079;
         }
+        if ((f.Version == 2 || f.Version > 3) && strict > -2)
+            throw SharpFFException.InvalidData("Version 2 or 4 needed for requested features but version 2 or 4 is experimental and not enabled");
         if (f.Ac == Ffv1Context.AcRangeCustomTab) Ver2State.CopyTo(f.StateTransition);
         else
             for (int i = 1; i < 256; i++) f.StateTransition[i] = (byte)RacTables.Default.One(i);
@@ -246,7 +237,7 @@ public sealed class Ffv1Encoder : Encoder
                 if (slices == h * v && slices <= Ffv1Context.MaxSlices) return;
                 if (maxw * maxh <= 360 * 288 && slices == 0) return;
             }
-        throw SharpFFException.NotSupported($"Unsupported number {slices} of slices requested, please specify a supported number with -slices (ex:4,6,9,12,16, ...)");
+        throw new SharpFFException(ErrorCode.NotImplemented, $"Unsupported number {slices} of slices requested, please specify a supported number with -slices (ex:4,6,9,12,16, ...)");
     }
 
     /// <summary>ff_ffv1_write_extradata.</summary>

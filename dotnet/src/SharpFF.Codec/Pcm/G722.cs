@@ -121,7 +121,7 @@ public sealed class G722Decoder : Decoder
         Par.ChannelLayout = ChannelLayout.Mono;
         Par.SampleFormat = SampleFormat.S16;
         if (Par.SampleRate == 0) Par.SampleRate = 16000;
-        _skip = 8 - Math.Clamp(o.GetInt("bits_per_codeword", 8), 6, 8);
+        _skip = 8 - o.GetInt("bits_per_codeword", 8, 6, 8);
     }
 
     protected override void Decode(Packet pkt)

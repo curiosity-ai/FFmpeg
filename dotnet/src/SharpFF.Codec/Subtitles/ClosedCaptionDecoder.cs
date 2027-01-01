@@ -128,14 +128,10 @@ internal sealed class ClosedCaptionDecoder : TextToAssDecoder
 
     public ClosedCaptionDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
-        _realTime = o.GetInt("real_time", 0) != 0;
-        _latencyMs = o.GetInt("real_time_latency_msec", 200);
-        _channel = o.GetInt("data_channel", 1);
-        if (_latencyMs is < 0 or > 500 || _channel is < 1 or > 2) throw SharpFFException.InvalidArgument("cc_dec: option value out of range");
-        _field = o.GetValueOrDefault("data_field", "auto") switch
-        {
-            "auto" or "-1" => -1, "first" or "0" => 0, "second" or "1" => 1, var f => throw SharpFFException.InvalidArgument($"cc_dec: invalid data_field '{f}'"),
-        };
+        _realTime = o.GetBool("real_time", 0) != 0;
+        _latencyMs = o.GetInt("real_time_latency_msec", 200, 0, 500);
+        _channel = o.GetInt("data_channel", 1, 1, 2);
+        _field = o.GetInt("data_field", -1, -1, 1, ("auto", -1), ("first", 0), ("second", 1));
         Header = AssDefaults.Header(o, font: "Monospace"u8, borderStyle: 3);
         Reset();
         _pacRow = 0;
@@ -777,7 +773,7 @@ internal sealed class ClosedCaptionDecoder : TextToAssDecoder
             (sub.Pts, sub.EndDisplayTime) = (_time0, Ms(duration));
             AddRows(sub, Buf.Span);
         }
-        bool end = pkt.Size == 0;
+        bool end = pkt.Size == 0 && pkt.Pts == FFConst.NoPts; // C: no data pointer. A packet without data but with a time is not the end
         if (end && !_realTime && !_disabled) DrainScreen(sub);
         if (_realTime) ShowRealTime(sub, time, end);
         return sub.Rects.Count > 0;
