@@ -11,7 +11,7 @@ internal static partial class KnownOptions
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +
         "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters export_side_data extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
         "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
-        "frame_size framerate g gifflags gifimage global_palette global_quality graph heavy_compr huffman idct ignore_chapters ignore_editlist " +
+        "frame_size framerate g gifflags gifimage global_palette global_quality graph graph_file dumpgraph heavy_compr huffman idct ignore_chapters ignore_editlist " +
         "ignore_length ignore_loop interleaved_read iods_audio_profile iods_video_profile ism_lookahead level live loop loro_cmixlev " +
         "loro_surmixlev lpc_coeff_precision lpc_type ltrt_cmixlev ltrt_surmixlev max_delay max_fps max_packet_size max_partition_order " +
         "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +

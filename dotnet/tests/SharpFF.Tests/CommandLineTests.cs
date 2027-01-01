@@ -288,4 +288,20 @@ public class CommandLineTests
         crc|-i MP4E -an -frames:v 2 -sws_flags:v area -s 100x80 -c:v rawvideo -bitexact -f framecrc
         crc|-operating_point 1 -i MP4E -c copy -bitexact -f framecrc
         """);
+
+    /// <summary>"out+subcc" of the lavfi input: the closed captions of the frames as a subtitle stream.</summary>
+    [Fact]
+    public void LavfiCaptions() => Run("""
+        crc|-f lavfi -i movie=fate:sub/Closedcaption_rollup.m2v[out0+subcc] -map 0:s -c copy -bitexact -f framecrc
+        crc|-real_time 1 -f lavfi -i movie=fate:sub/Closedcaption_rollup.m2v[out0+subcc] -map 0:s -c:s ass -bitexact -f framecrc
+        crc|-f lavfi -i movie=fate:sub/scte20.ts[out+subcc] -c:v rawvideo -bitexact -f framecrc
+        crc|-f lavfi -i testsrc=s=32x32:d=0.1[out0+foo] -c:v rawvideo -bitexact -f framecrc
+        crc|-f lavfi -i testsrc=s=32x32:d=0.1[out00];sine=d=0.1[out1+subcc] -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
+        """);
+
+    /// <summary>A directory in place of the file of a filter: the exit status depends on how C opens it.</summary>
+    [Theory]
+    [InlineData("fsync=."), InlineData("fieldhint=."), InlineData("lut1d=."), InlineData("lut3d=."), InlineData("curves=psfile=."), InlineData("selectivecolor=psfile=."), InlineData("sendcmd=f=.")]
+    [InlineData("psnr=stats_file=."), InlineData("metadata=print:file=."), InlineData("life=f=.[x];[in][x]overlay"), InlineData("crop=/w=.")]
+    public void DirectoryForFilter(string filter) => Run($"crc|-i MP4E -an -vf {filter} -frames:v 2 -c:v rawvideo -bitexact -f framecrc");
 }
