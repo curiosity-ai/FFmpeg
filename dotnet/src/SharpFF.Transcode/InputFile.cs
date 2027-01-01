@@ -554,7 +554,7 @@ internal sealed class InputStream : IDisposable
         }
         (f.TrimStart, f.TrimDuration) = File.Trim;
         (f.AutoRotate, f.Reinit, f.DropChanged) = (_autoRotate, _reinit, _dropChanged);
-        f.Fallback = _decoder.Par;
+        f.Fallback = _decoder.Par.Clone(); // as they are before the first packet
         f.DecoderTimeBase = St.TimeBase;
     }
 
