@@ -183,8 +183,11 @@ public abstract partial class Demuxer : IDisposable
         }
     }
 
+    private int _maxStreams = -1;
     protected internal MediaStream NewStream()
     {
+        if (_maxStreams < 0) _maxStreams = Options.Int("max_streams", 1000, 0);
+        if (Streams.Count >= _maxStreams) throw new SharpFFException(ErrorCode.NoMemory, $"Number of streams exceeds max_streams parameter ({_maxStreams}), see the documentation if you wish to increase it");
         var st = new MediaStream(Streams.Count);
         st.State.Info = new();
         Streams.Add(st);

@@ -48,6 +48,8 @@ public class FormatOptionTests
     [Fact]
     public void DiscardLevels() => Run("""
         crc|-discard:v nokey -i MP4 -map 0 -c copy -bitexact -f framecrc
+        crc|-max_streams 1 -i MP4 -map 0 -c copy -bitexact -f framecrc
+        crc|-max_streams 2 -i MP4 -map 0 -c copy -bitexact -f framecrc
         crc|-discard:v bidir -i MP4 -map 0 -c copy -bitexact -f framecrc
         """);
 
