@@ -40,9 +40,12 @@ public sealed class PullupFilter : VideoFilter
         _strict = Options.I("sb");
         if (_mp + 1 > In.Desc.PlaneCount) throw Invalid("input format does not have such plane");
         int jl = Options.I("jl"), jr = Options.I("jr"), jt = Options.I("jt"), jb = Options.I("jb");
-        long w = (PlaneW(_mp) - ((long)jl + jr) * 8) >> 3, h = (PlaneH(_mp) - ((long)jt + jb) * 2) >> 3;
-        if (w <= 0 || h <= 0) throw Invalid("The borders leave no area to measure");
-        (_metricW, _metricH, _offset) = ((int)w, (int)h, jl * 8 + jt * 2 * PlaneW(_mp));
+        // borders that leave no area to measure count as no difference, unless the product is too negative to be aligned to 0 (the allocation fails in C)
+        int w = (PlaneW(_mp) - (jl + jr << 3)) >> 3, h = (PlaneH(_mp) - (jt + jb << 1)) >> 3;
+        if ((w * h + 15 & ~15) < 0) throw Invalid("The borders leave no area to measure");
+        if (w <= 0 || h <= 0) (w, h) = (0, 0);
+        (_metricW, _metricH, _offset) = (w, h, jl * 8 + jt * 2 * PlaneW(_mp));
+        if (w > 0 && (_offset < 2 * PlaneW(_mp) || _offset + (8 * h + 1L) * PlaneW(_mp) > (long)PlaneW(_mp) * PlaneH(_mp) || w > PlaneW(_mp) / 8)) throw Invalid("The borders are outside the picture");
         for (int i = 0; i < 10; i++) _buffers[i] = new();
         FieldInfo first = NewField(), f = first;
         for (int i = 0; i < 8; i++)
@@ -356,6 +359,7 @@ public sealed class PullupFilter : VideoFilter
     {
         if (GetBuffer() is not { } b)
         {
+            Log.Warn($"[{Instance} @ 0x0] Could not get buffer!");
             if (GetFrame()) ReleaseFrame();
             Graph.Recycle(f);
             return;

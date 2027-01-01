@@ -239,8 +239,9 @@ public sealed class SignatureFilter : VideoFilter
             _streams[i].Current = _streams[i].Segments[0];
         }
         (_mode, _xml, _filename) = (Options.I("detectmode"), Options.I("format") == 1, Options.Get("filename") ?? "");
-        (_wordDistance, _sumDistance, _frameDistance, _minLength, _goodRatio) = (Options.I("th_d"), Options.I("th_dc"), Options.I("th_xh"), Options.I("th_di"), Options.D("th_it"));
-        if (_streams.Length > 1 && _filename.Length > 0 && FileName(0) is null) throw Invalid("The filename must contain %d or %0nd, if you have more than one input");
+        // the C code writes the double th_it into an int field and compares with its low 32 bits: 0 for 0, 0.5 and 1
+        (_wordDistance, _sumDistance, _frameDistance, _minLength, _goodRatio) = (Options.I("th_d"), Options.I("th_dc"), Options.I("th_xh"), Options.I("th_di"), (int)BitConverter.DoubleToInt64Bits(Options.D("th_it")));
+        if (_streams.Length > 1 && _filename.Length > 0 && FileName(0) is null) throw Invalid("The filename must contain %d or %0nd, if you have more than one input.");
     }
 
     /// <summary>get_frame_filename: null if the pattern does not have exactly one %d.</summary>
@@ -270,7 +271,10 @@ public sealed class SignatureFilter : VideoFilter
     {
         // the C code divides by zero
         if (l.Width < 32 || l.Height < 32) throw SharpFFException.NotSupported("signatures of pictures smaller than 32x32");
+        if (IsRounded(l.Width, l.Height)) Log.Warn($"[{Instance} @ 0x0] Input dimension too high for precise calculation, numbers will be rounded.");
     }
+
+    private static bool IsRounded(int w, int h) => (ulong)(w / 32) * (ulong)(w / 32 + 1) * (ulong)(h / 32 * h / 32 + 1) > (ulong)(long.MaxValue / (BlockLcm * 255));
 
     private static ulong BlockSum(ReadOnlySpan<ulong> grid, ReadOnlySpan<byte> b, out int size)
     {
@@ -312,7 +316,7 @@ public sealed class SignatureFilter : VideoFilter
                 x = end;
             }
         }
-        bool divide = (ulong)(w / 32) * (ulong)(w / 32 + 1) * (ulong)(h / 32 * h / 32 + 1) > (ulong)(long.MaxValue / (BlockLcm * 255));
+        bool divide = IsRounded(w, h);
         long cell = h / 32 * (long)(h % 32 != 0 ? h / 32 + 1 : 1) * (w / 32) * (w % 32 != 0 ? w / 32 + 1 : 1);
         scale = divide ? 65536 : BlockLcm;
         ulong divisor = divide ? (ulong)cell : 1;
@@ -400,27 +404,35 @@ public sealed class SignatureFilter : VideoFilter
         var s = _streams[pad];
         if (!_finished)
         {
-            if (_filename.Length > 0) Export(s, Inputs[pad]!, FileName(pad)!);
+            if (_filename.Length > 0 && !Export(s, Inputs[pad]!, FileName(pad)!))
+            {
+                // the C code then ends the output and looks at no other input
+                _finished = true;
+                SendEof(0, Rescale(pts, Inputs[pad]!.TimeBase, Out.TimeBase));
+                return;
+            }
             s.Exported = true;
             if (_mode != 0 && Array.TrueForAll(_streams, static s => s.Exported)) Compare();
         }
         // like request_frame of the C code, which returns the state of the last input
-        if (pad != _streams.Length - 1) return;
+        if (pad != _streams.Length - 1 || _finished) return;
         _finished = true;
         SendEof(0, Rescale(pts, Inputs[pad]!.TimeBase, Out.TimeBase));
     }
 
-    private void Export(Stream s, Link l, string file)
+    private bool Export(Stream s, Link l, string file)
     {
-        if (s.Frames.Count == 0) return;
+        if (s.Frames.Count == 0) return false;
         try
         {
             if (_xml) File.WriteAllText(file, ToXml(s, l), Encoding.ASCII);
             else File.WriteAllBytes(file, ToBinary(s, l));
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            Info($"cannot open file {file}: {e.Message}");
+            Log.Error($"[{Instance} @ 0x0] cannot open {(_xml ? "xml " : "")}file {file}: Invalid argument");
+            return false;
         }
     }
 

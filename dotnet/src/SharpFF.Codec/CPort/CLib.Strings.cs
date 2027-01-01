@@ -92,21 +92,23 @@ internal abstract partial class CLib
     public static long strtol(PS8 s, ref PS8 end, int radix)
     {
         ReadOnlySpan<byte> t = s.A.AsSpan(s.O);
-        int i = 0;
-        while (i < t.Length && (t[i] == ' ' || t[i] is >= (byte)'\t' and <= (byte)'\r')) i++;
-        bool neg = i < t.Length && t[i] == '-';
-        if (i < t.Length && t[i] is (byte)'-' or (byte)'+') i++;
-        int first = i;
-        Int128 v = 0;
-        for (; i < t.Length && t[i] is >= (byte)'0' and <= (byte)'9'; i++) if (v <= long.MaxValue) v = v * 10 + (t[i] - '0');
-        end = i == first ? s : s + i;
-        if (neg) v = -v;
-        return v > long.MaxValue ? long.MaxValue : v < long.MinValue ? long.MinValue : (long)v;
+        if (radix == 0)
+        {
+            int k = 0;
+            while (k < t.Length && Space((char)t[k])) k++;
+            if (k < t.Length && t[k] is (byte)'-' or (byte)'+') k++;
+            radix = k >= t.Length || t[k] != '0' ? 10 : k + 2 < t.Length && (t[k + 1] | 0x20) == 'x' && char.IsAsciiHexDigit((char)t[k + 2]) ? 16 : 8;
+        }
+        long v = CScan.Strtol(t, radix, out int used);
+        end = s + used;
+        return v;
     }
-    public static double av_strtod(PS8 s, object? _) => ScanDouble(Str(s), 0, out int end);
+    /// <summary>isspace; char.IsWhiteSpace also takes 0x85 and 0xA0.</summary>
+    private static bool Space(char c) => c is ' ' or >= '\t' and <= '\r';
+    public static double av_strtod(PS8 s, object? _) => Expr.ParseNumber(Str(s).AsSpan().TrimStart(" \t\n\v\f\r"), out int end);
     private static double ScanDouble(string t, int i, out int end)
     {
-        while (i < t.Length && char.IsWhiteSpace(t[i])) i++;
+        while (i < t.Length && Space(t[i])) i++;
         var m = System.Text.RegularExpressions.Regex.Match(t[i..], @"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?");
         end = m.Success ? i + m.Length : i;
         return m.Success ? double.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
@@ -119,21 +121,21 @@ internal abstract partial class CLib
         int i = 0;
         for (int k = 0; k < f.Length; k++)
         {
-            if (char.IsWhiteSpace(f[k])) { while (i < t.Length && char.IsWhiteSpace(t[i])) i++; continue; }
+            if (Space(f[k])) { while (i < t.Length && Space(t[i])) i++; continue; }
             if (f[k] != '%') { if (i >= t.Length || t[i] != f[k]) return r; i++; continue; }
             bool skip = f[++k] == '*';
             if (skip) k++;
             int width = 0;
             while (f[k] is >= '0' and <= '9') width = width * 10 + f[k++] - '0';
             while (f[k] == 'l') k++;
-            while (i < t.Length && char.IsWhiteSpace(t[i])) i++;
+            while (i < t.Length && Space(t[i])) i++;
             if (i >= t.Length) return r;
             int s = i;
             object v;
             switch (f[k])
             {
                 case 's':
-                    while (i < t.Length && !char.IsWhiteSpace(t[i]) && (width == 0 || i - s < width)) i++;
+                    while (i < t.Length && !Space(t[i]) && (width == 0 || i - s < width)) i++;
                     v = t[s..i];
                     break;
                 case 'f': { double x = ScanDouble(t, i, out i); v = x; break; }
@@ -213,8 +215,9 @@ internal abstract partial class CLib
             bool zero = f[++i] == '0';
             for (; char.IsAsciiDigit(f[i]); i++) width = width * 10 + f[i] - '0';
             if (f[i] == '.') for (i++, digits = 0, zero = false; char.IsAsciiDigit(f[i]); i++) digits = digits * 10 + f[i] - '0';
+            bool wide = f[i] == 'l';
             while (f[i] == 'l') i++;
-            long x = v[k++];
+            long x = wide ? v[k++] : f[i] == 'u' ? (uint)v[k++] : (int)v[k++]; // the format decides, not the type of the argument
             b.Append(x.ToString("D" + (zero ? Math.Max(digits, x < 0 ? width - 1 : width) : digits), System.Globalization.CultureInfo.InvariantCulture).PadLeft(width));
         }
         av_strlcpy(d, Utf8(b.ToString()), n);

@@ -96,8 +96,10 @@ internal partial class SmallBase
                 if (f[++i] == '*') { precision = Convert.ToInt32(v[k++], CultureInfo.InvariantCulture); i++; }
                 else for (; char.IsAsciiDigit(f[i]); i++) precision = precision * 10 + f[i] - '0';
             }
+            bool wide = f[i] is 'l' or 'z' or 'j';
             while (f[i] is 'l' or 'h' or 'z' or 'j') i++;
             object a = v[k++];
+            if (!wide && a is int or uint) a = f[i] is 'u' or 'x' or 'X' ? a is int n ? (uint)n : a : a is uint m ? (int)m : a; // the format decides, not the type of the argument
             string s = f[i] switch
             {
                 'd' or 'i' or 'u' => Convert.ToString(a, CultureInfo.InvariantCulture)!,
@@ -178,24 +180,14 @@ internal partial class SmallBase
     }
     public static ulong strspn(PS8 s, string set) { int n = 0; while (s[n] != 0 && set.Contains((char)(byte)s[n])) n++; return (ulong)n; }
     public static PU8 av_x_if_null(PU8 p, PU8 x) => p.IsNull ? x : p;
-    /// <summary>strtod of a decimal number; hexadecimal numbers, inf and nan are not read.</summary>
     public static double strtod(PS8 s, ref PS8 end)
     {
-        int i = 0, digits = 0;
+        int i = 0;
         while (s[i] is 32 or >= 9 and <= 13) i++;
-        int start = i;
-        if (s[i] is (sbyte)'+' or (sbyte)'-') i++;
-        for (; s[i] is >= 48 and <= 57; i++) digits++;
-        if (s[i] == '.') for (i++; s[i] is >= 48 and <= 57; i++) digits++;
-        if (digits == 0) { end = s; return 0; }
-        if (s[i] is (sbyte)'e' or (sbyte)'E')
-        {
-            int e = i + 1;
-            if (s[e] is (sbyte)'+' or (sbyte)'-') e++;
-            if (s[e] is >= 48 and <= 57) { while (s[e] is >= 48 and <= 57) e++; i = e; }
-        }
-        end = s + i;
-        return double.Parse(Encoding.ASCII.GetString(s.A, s.O + start, i - start), CultureInfo.InvariantCulture);
+        string t = Latin1(s + i);
+        double v = Expr.Strtod(t, out int used);
+        end = used == 0 ? s : s + i + used;
+        return v;
     }
 
     // --- time ---------------------------------------------------------------------------------------------------

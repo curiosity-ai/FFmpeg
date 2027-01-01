@@ -218,15 +218,15 @@ public sealed class DrawBoxFilter(bool grid) : Filter
         for (int i = 0; i <= 5; i++)
         {
             v[13] = l.Width;
-            v[8] = x.Eval(v);
+            v[8] = x.EvalAfresh(v);
             v[13] = l.Height;
-            v[9] = y.Eval(v);
+            v[9] = y.EvalAfresh(v);
             v[13] = l.Width - Math.Truncate(v[8]);
-            v[11] = w.Eval(v);
+            v[11] = w.EvalAfresh(v);
             v[13] = l.Height - Math.Truncate(v[9]);
-            v[10] = h.Eval(v);
+            v[10] = h.EvalAfresh(v);
             v[13] = int.MaxValue;
-            v[12] = t.Eval(v);
+            v[12] = t.EvalAfresh(v);
         }
         const int max = int.MaxValue / 4;
         if (!(Math.Abs(v[8]) <= max && Math.Abs(v[9]) <= max && Math.Abs(v[11]) <= max && Math.Abs(v[10]) <= max && Math.Abs(v[12]) <= int.MaxValue)) throw SharpFFException.InvalidArgument($"{Name}: box is out of range");

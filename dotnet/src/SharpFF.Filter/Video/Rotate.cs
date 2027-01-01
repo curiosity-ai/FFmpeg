@@ -61,11 +61,11 @@ public sealed class RotateFilter : Filter
         _planes = 0;
         _angle = Parse("angle");
         var width = Parse("out_w");
-        _v[4] = _v[5] = width.Eval(_v);
+        _v[4] = _v[5] = width.EvalAfresh(_v);
         double h = Parse("out_h").Eval(_v);
         if (!Valid(h)) return;
         _v[6] = _v[7] = h;
-        double w = width.Eval(_v);
+        double w = width.EvalAfresh(_v);
         if (!Valid(w)) return;
         _v[4] = _v[5] = w;
         (o.Width, o.Height) = (CMath.ToInt(_v[4] + 0.5), CMath.ToInt(_v[6] + 0.5));

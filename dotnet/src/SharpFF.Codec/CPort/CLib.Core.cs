@@ -3,6 +3,8 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using SharpFF.Util;
 
 namespace SharpFF.Codec.CPort;
@@ -314,17 +316,21 @@ internal abstract partial class CLib
     public static float expf(float x) => MathF.Exp(x);
     public static float exp2f(float x) => MathF.Pow(2, x);
     public static float fabsf(float x) => MathF.Abs(x);
-    public static int lrintf(float x) => (int)MathF.Round(x, MidpointRounding.ToEven);
-    public static long lrint(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
-    public static long llrint(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
+    // A conversion in C# saturates; here NaN and values that do not fit give the smallest number, like the instruction that C uses.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long lrintf(float x) => Sse.X64.IsSupported ? Sse.X64.ConvertToInt64(Vector128.CreateScalar(x)) : lrint(x);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long lrint(double x) => Sse2.X64.IsSupported ? Sse2.X64.ConvertToInt64(Vector128.CreateScalar(x)) : x is >= -9223372036854775808d and < 9223372036854775808d ? (long)Math.Round(x, MidpointRounding.ToEven) : long.MinValue;
+    public static long llrint(double x) => lrint(x);
 
     // libavutil/common.h
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int av_clip(int a, int lo, int hi) => a < lo ? lo : a > hi ? hi : a;
     public static int av_clip_c(int a, int lo, int hi) => av_clip(a, lo, hi);
     public static long av_clip64_c(long a, long lo, long hi) => a < lo ? lo : a > hi ? hi : a;
-    public static float av_clipf_c(float a, float lo, float hi) => a < lo ? lo : a > hi ? hi : a;
-    public static double av_clipd_c(double a, double lo, double hi) => a < lo ? lo : a > hi ? hi : a;
+    /// <summary>NaN gives lo.</summary>
+    public static float av_clipf_c(float a, float lo, float hi) => !(a > lo) ? lo : a > hi ? hi : a;
+    public static double av_clipd_c(double a, double lo, double hi) => !(a > lo) ? lo : a > hi ? hi : a;
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte av_clip_uint8_c(int a) => (a & ~0xFF) != 0 ? (byte)(~a >> 31) : (byte)a;
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

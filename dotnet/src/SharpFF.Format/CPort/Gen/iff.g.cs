@@ -245,6 +245,16 @@ internal partial class Fmt_iff : FmtBase
                     st.codecpar.sample_rate = (int)(avio_rb32(pb) / 8u);
                     break;
                 case 540230729u:
+                    ff_id3v2_read(s, "ID3", ref id3v2_extra_meta, (uint)size);
+                    if (id3v2_extra_meta != null)
+                    {
+                        if ((ret = ff_id3v2_parse_apic(s, id3v2_extra_meta)) < 0 || (ret = ff_id3v2_parse_chapters(s, id3v2_extra_meta)) < 0)
+                        {
+                            ff_id3v2_free_extra_meta(ref id3v2_extra_meta);
+                            return ret;
+                        }
+                        ff_id3v2_free_extra_meta(ref id3v2_extra_meta);
+                    }
                     if (size < (ulong)avio_tell(pb) - orig_pos)
                     {
                         return AVERROR_INVALIDDATA;

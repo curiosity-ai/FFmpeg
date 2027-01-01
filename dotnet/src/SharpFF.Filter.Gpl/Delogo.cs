@@ -36,6 +36,7 @@ public sealed class DelogoFilter : VideoFilter
     {
         (_vars[4], _vars[5]) = (In.FrameCount, Seconds(f.Pts, In.TimeBase));
         Eval();
+        if (_x <= 0 || _x + _w > In.Width || _y <= 0 || _y + _h > In.Height) Log.Warn($"[{Instance} @ 0x0] Logo area is outside of the frame, auto set the area inside of the frame");
         if (_x <= 0) _x = 2;
         if (_y <= 0) _y = 2;
         if (_x + _w > In.Width) _w = In.Width - _x;

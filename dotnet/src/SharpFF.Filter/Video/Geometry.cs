@@ -69,9 +69,9 @@ public sealed class CropFilter : Filter
         _v[16] = double.NaN;
         FilterUtil.MaxPixelSteps(d, _step);
         (_hsub, _vsub) = (d.Log2ChromaW, d.Log2ChromaH);
-        _v[4] = _v[5] = _we.Eval(_v);
-        _v[6] = _v[7] = _he.Eval(_v);
-        _v[4] = _v[5] = _we.Eval(_v);
+        _v[4] = _v[5] = _we.EvalAfresh(_v);
+        _v[6] = _v[7] = _he.EvalAfresh(_v);
+        _v[4] = _v[5] = _we.EvalAfresh(_v);
         if (!Normalize(ref _w, _v[4]) || !Normalize(ref _h, _v[6])) throw SharpFFException.InvalidArgument("crop: Too big value or invalid expression for out_w/ow or out_h/oh.");
         if (!_exact)
         {
@@ -195,10 +195,10 @@ public sealed class PadFilter : Filter
         v[12] = v[10] * v[11];
         v[13] = 1 << _draw.HSubMax;
         v[14] = 1 << _draw.VSubMax;
-        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
-        v[6] = v[7] = _h = CMath.ToInt(_he.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.EvalAfresh(v));
+        v[6] = v[7] = _h = CMath.ToInt(_he.EvalAfresh(v));
         if (_h == 0) v[6] = v[7] = _h = l.Height;
-        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.EvalAfresh(v));
         if (_w == 0) v[4] = v[5] = _w = l.Width;
         if (_aspect.Num != 0 && _aspect.Den != 0)
         {
@@ -207,9 +207,9 @@ public sealed class PadFilter : Filter
             if (_h < MathUtil.Rescale(_w, a.Den, a.Num)) v[6] = v[7] = _h = (int)MathUtil.Rescale(_w, a.Den, a.Num);
             else v[4] = v[5] = _w = (int)MathUtil.Rescale(_h, a.Num, a.Den);
         }
-        v[8] = _x = CMath.ToInt(_xe.Eval(v));
-        v[9] = _y = CMath.ToInt(_ye.Eval(v));
-        v[8] = _x = CMath.ToInt(_xe.Eval(v));
+        v[8] = _x = CMath.ToInt(_xe.EvalAfresh(v));
+        v[9] = _y = CMath.ToInt(_ye.EvalAfresh(v));
+        v[8] = _x = CMath.ToInt(_xe.EvalAfresh(v));
         if (_x < 0 || (long)_x + l.Width > _w) _x = (int)(((long)_w - l.Width) / 2);
         if (_y < 0 || (long)_y + l.Height > _h) _y = (int)(((long)_h - l.Height) / 2);
         _w = _draw.RoundDown(false, _w);

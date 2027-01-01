@@ -124,8 +124,10 @@ public sealed class SppFilter : QuantizerFilter
 
     private short[] _temp = [];
     private readonly short[] _block = new short[64];
+    private int _quality;
 
-    protected override bool Active => Options.I("quality") != 0;
+    protected internal override void Init() => _quality = Options.I("quality");
+    protected override bool Active => _quality != 0;
     protected override bool SkipB => !Options.B("use_bframe_qp");
 
     protected internal override void ConfigureOutput(Link o)
@@ -136,7 +138,7 @@ public sealed class SppFilter : QuantizerFilter
 
     protected override void Plane(Frame o, int p, int w, int h)
     {
-        int log2 = Options.I("quality"), count = 1 << log2, size = Depth > 8 ? 2 : 1;
+        int log2 = _quality, count = 1 << log2, size = Depth > 8 ? 2 : 1;
         var offsets = Offsets.Slice(count, count);
         bool soft = Options.I("mode") == 1;
         var (sh, sv) = Shifts(p);
@@ -159,6 +161,19 @@ public sealed class SppFilter : QuantizerFilter
             if (y == 0) continue;
             for (int k = 0; k < Math.Min(8, h + 8 - y); k++) Store(o.Row(p, y - 8 + k, w * size), t.Slice((y + k) * Stride + 8, w), k, 6 - log2);
         }
+    }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("level" or "quality")) return false;
+        // as strtol reads it: the digits at the start count, the rest is ignored
+        var digits = arg.AsSpan().TrimStart(" \t\n\v\f\r");
+        bool minus = digits.StartsWith("-");
+        if (minus || digits.StartsWith("+")) digits = digits[1..];
+        int n = 0, v = 0;
+        while (n < digits.Length && char.IsAsciiDigit(digits[n])) v = Math.Min(v * 10 + digits[n++] - '0', 99);
+        _quality = arg == "max" ? 6 : minus ? 0 : Math.Min(v, 6);
+        return true;
     }
 
     private void Store(Span<byte> d, ReadOnlySpan<short> s, int y, int scale)
