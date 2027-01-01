@@ -46,10 +46,18 @@ internal sealed partial class MjpegDecoder : Decoder
     public MjpegDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         SetScan();
-        _dc[0].Build(JpegTables.BitsDcLuma, JpegTables.ValDc, false);
-        _dc[1].Build(JpegTables.BitsDcChroma, JpegTables.ValDc, false);
-        _ac[0].Build(JpegTables.BitsAcLuma, JpegTables.ValAcLuma, true);
-        _ac[1].Build(JpegTables.BitsAcChroma, JpegTables.ValAcChroma, true);
+        DefaultTables();
+        if (par.CodecId == CodecId.Mjpeg && options.GetBool("extern_huff", 0) != 0 && Par.ExtraData.Length > 0)
+        {
+            _packet = Par.ExtraData;
+            try { DecodeDht(); }
+            catch (SharpFFException)
+            {
+                Log.Error("error using external huffman table, switching back to internal");
+                DefaultTables();
+            }
+            (_packet, _pos) = (default, 0);
+        }
         _origHeight = _codedHeight = Par.Height;
         Par.ChromaLocation = 2; // AVCHROMA_LOC_CENTER
         Par.ColorSpace = 5; // AVCOL_SPC_BT470BG
@@ -58,6 +66,14 @@ internal sealed partial class MjpegDecoder : Decoder
         InitVariant();
         ReadOnlySpan<byte> x = Par.ExtraData;
         if (x.Length > 8 && BinaryPrimitives.ReadUInt32LittleEndian(x) == 0x2C && BinaryPrimitives.ReadUInt32LittleEndian(x[4..]) == 0x18) ParseAvid(x);
+    }
+
+    private void DefaultTables()
+    {
+        _dc[0].Build(JpegTables.BitsDcLuma, JpegTables.ValDc, false);
+        _dc[1].Build(JpegTables.BitsDcChroma, JpegTables.ValDc, false);
+        _ac[0].Build(JpegTables.BitsAcLuma, JpegTables.ValAcLuma, true);
+        _ac[1].Build(JpegTables.BitsAcChroma, JpegTables.ValAcChroma, true);
     }
 
     private static uint Tag(ReadOnlySpan<byte> s) => BinaryPrimitives.ReadUInt32LittleEndian(s);

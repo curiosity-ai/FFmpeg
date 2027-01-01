@@ -36,6 +36,8 @@ internal sealed partial class TiffDecoder(CodecParameters par, CodecOptions o) :
         public uint Get(uint type) => type switch { 1 => U8(), 3 => U16(), 4 => U32(), _ => uint.MaxValue };
     }
 
+    private readonly bool _getThumbnail = o.GetBool("thumbnail", 0) != 0, _getSub = o.GetBool("subimage", 0) != 0;
+    private readonly uint _getPage = (uint)o.GetInt("page", 0, 0, 65535);
     private bool _le, _planar, _thumbnail, _tiled, _paletteSet, _isJpeg;
     private int _width, _height, _bpp, _bppCount, _photometric, _compression, _fillOrder, _faxOptions, _predictor;
     private int _strips, _rps, _tileW, _tileH;
@@ -59,13 +61,11 @@ internal sealed partial class TiffDecoder(CodecParameters par, CodecOptions o) :
         if (gb.U16() != 42) throw SharpFFException.InvalidData("Invalid TIFF header");
         uint off = gb.U32(), lastOff = 0;
         CheckIfd(off, d.Length);
-        bool getThumbnail = Options.GetBool("thumbnail", 0) != 0, getSub = Options.GetBool("subimage", 0) != 0;
-        uint getPage = (uint)Options.GetInt("page", 0, 0, 65535);
         while (true)
         {
             ReadIfd(ref gb, off);
-            if (getThumbnail && !_thumbnail) { Log.Write(LogLevel.Info, "No embedded thumbnail present"); return false; }
-            bool retrySub = _subIfd != 0 && (getSub || !getThumbnail && _thumbnail), retryPage = getPage != 0 && _page + 1 < getPage;
+            if (_getThumbnail && !_thumbnail) { Log.Write(LogLevel.Info, "No embedded thumbnail present"); return false; }
+            bool retrySub = _subIfd != 0 && (_getSub || !_getThumbnail && _thumbnail), retryPage = _getPage != 0 && _page + 1 < _getPage;
             if (!retrySub && !retryPage) break;
             off = retryPage ? gb.U32() : _subIfd;
             if (off == 0) throw SharpFFException.InvalidData("Requested entry not found");
