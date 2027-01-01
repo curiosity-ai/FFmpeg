@@ -298,6 +298,16 @@ public sealed class IOReader : IDisposable
         return pos;
     }
 
+    /// <summary>
+    /// avio_seek moves over short distances by reading on, and fails when the file ends before the target; longer seeks behind the end succeed.
+    /// The position of C's buffer is estimated.
+    /// </summary>
+    internal bool SeekWouldFail(long pos)
+    {
+        const int Block = 32768; // IO_BUFFER_SIZE and SHORT_SEEK_THRESHOLD
+        return Length >= 0 && pos > Length && pos <= Math.Min(Length, (Position + Block - 1) / Block * Block) + Block;
+    }
+
     /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
     public void Skip(long n) { if (n != 0) Seek(Position + n); }
 
