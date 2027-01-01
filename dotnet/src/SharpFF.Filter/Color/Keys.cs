@@ -58,6 +58,9 @@ public sealed class ChromaKeyFilter : VideoFilter
         Send(0, f);
     }
 
+    /// <summary>av_clipd to 0..1: NaN, from a distance of 16 bit samples that overflows, becomes 0.</summary>
+    private static double Part(double x) => x > 0 ? Math.Min(x, 1) : 0;
+
     private double Distance(int u, int v, double scale) => Math.Sqrt(((u - _u) * (u - _u) + (v - _v) * (v - _v)) / scale);
 
     private void Distances<T>(Frame f, int y, double[] d) where T : struct, IPix
@@ -107,7 +110,7 @@ public sealed class ChromaKeyFilter : VideoFilter
                     foreach (double t in q) diff += t;
                 }
                 diff /= 9.0;
-                T.Put(d, x, _blend > 0.0001 ? (int)(Math.Clamp((diff - _similarity) / _blend, 0.0, 1.0) * _max) : diff > _similarity ? _max : 0);
+                T.Put(d, x, _blend > 0.0001 ? (int)(Part((diff - _similarity) / _blend) * _max) : diff > _similarity ? _max : 0);
             }
         }
     }
@@ -125,7 +128,7 @@ public sealed class ChromaKeyFilter : VideoFilter
                 double diff = Distance(u, v, scale);
                 if (_blend > 0.0001)
                 {
-                    double k = 1.0 - Math.Clamp((diff - _similarity) / _blend, 0.0, 1.0);
+                    double k = 1.0 - Part((diff - _similarity) / _blend);
                     T.Put(ru, x, (int)(mid + (u - mid) * k));
                     T.Put(rv, x, (int)(mid + (v - mid) * k));
                 }

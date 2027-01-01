@@ -19,22 +19,18 @@ public sealed class WaveformFilter : VideoScopeFilter
     private string? OutputList()
     {
         if (In.Out.Formats?.Items is not { Count: > 0 } offered) return null;
-        // C looks at what is offered, and if that differs from its own first format, at what both sides know
-        int[] own = List($"waveform.in_{InputList}_pix_fmts");
-        bool all = Options.I("input") == 0;
-        PixFmtDescriptor first = PixelFormats.Get((PixelFormat)offered[0]), mine = PixelFormats.Get((PixelFormat)own[0]);
-        var set = ValueSet<int>.Of([.. offered]);
-        if (first.NbComponents != mine.NbComponents || first.Comp[0].Depth != mine.Comp[0].Depth) set = ValueSet<int>.Of([.. offered.Where(f => Array.IndexOf(own, f) >= 0)]);
-        if (!Uniform(set, out bool rgb, out int bits, all) || bits is not (8 or 9 or 10 or 12)) return null;
-        int n = PixelFormats.Get((PixelFormat)set.Items![0]).NbComponents;
+        PixFmtDescriptor first = PixelFormats.Get((PixelFormat)offered[0]), mine = PixelFormats.Get((PixelFormat)(In.In.Formats?.Items is { Count: > 0 } taken ? taken : [.. KnownInputFormats!])[0]);
+        if (first.NbComponents != mine.NbComponents || first.Comp[0].Depth != mine.Comp[0].Depth) return null;
+        if (!Uniform(In.Out.Formats, out bool rgb, out int bits, Options.I("input") == 0) || bits is not (8 or 9 or 10 or 12)) return null;
+        int n = first.NbComponents;
         return n == 1 && Options.I("filter") == Lowpass ? "gray" + bits : n > 2 ? (rgb ? "rgb" : "yuv") + bits : null;
     }
 
+    protected internal override int[]? KnownInputFormats => List($"waveform.in_{InputList}_pix_fmts");
     protected internal override bool FormatsReady => OutputList() is not null;
 
     protected internal override void QueryFormats()
     {
-        In.In.Formats = ValueSet<int>.Of(List($"waveform.in_{InputList}_pix_fmts"));
         Out.Out.Formats = ValueSet<int>.Of(List($"waveform.out_{OutputList()}_lowpass_pix_fmts"));
     }
 

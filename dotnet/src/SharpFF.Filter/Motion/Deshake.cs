@@ -24,7 +24,9 @@ public sealed class DeshakeFilter : VideoFilter
         _blockSize = Math.Clamp(Options.I("blocksize") / 2, 4, 128);
         _smart = Options.I("search") == 1 && _rx != 0 && _ry != 0;
         if (_rx % 16 != 0) throw Invalid("rx must be a multiple of 16");
-        _log = StatsFile.Open(Options.Get("filename"));
+        // C goes on without the log
+        try { _log = StatsFile.Open(Options.Get("filename")); }
+        catch (SharpFFException e) when (e.InnerException is not null) { Log.Write(LogLevel.Error, e.Message); }
         _log?.Write("Ori x, Avg x, Fin x, Ori y, Avg y, Fin y, Ori angle, Avg angle, Fin angle, Ori zoom, Avg zoom, Fin zoom\n");
         if (_cx > 0)
         {

@@ -43,6 +43,7 @@ public sealed class CurvesFilter : Filter
     private static readonly string[] s_names = ["red", "green", "blue", "master"];
     private string? _all;
     private bool _pchip, _psfileRead, _plotted;
+    private int _preset;
 
     protected override bool GenericTimeline => true;
     protected override bool NeedsWritable => true;
@@ -52,6 +53,7 @@ public sealed class CurvesFilter : Filter
     {
         for (int i = 0; i < 4; i++) _points[i] = Options.Get(s_names[i]);
         _all = Options.Get("all");
+        _preset = Options.I("preset");
         SetPoints();
     }
 
@@ -59,7 +61,7 @@ public sealed class CurvesFilter : Filter
     {
         byte[] b;
         try { b = File.ReadAllBytes(file); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw SharpFFException.InvalidArgument($"curves: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of("curves", e); }
         int pos = 2, curves = Read();
         for (int i = 0; i < Math.Min(curves, 4); i++)
         {
@@ -233,7 +235,7 @@ public sealed class CurvesFilter : Filter
                 if (points[i].Length > 0) w.Write("e\n");
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw SharpFFException.InvalidArgument($"curves: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { Log.Write(LogLevel.Error, $"Cannot open file '{file}' for writing: {e.Message}"); }
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -291,7 +293,8 @@ public sealed class CurvesFilter : Filter
             ReadPhotoshop(file);
             _psfileRead = true;
         }
-        for (int i = 0; i < 4; i++) _points[i] ??= s_presets[Options.I("preset")][i];
+        for (int i = 0; i < 4; i++) _points[i] ??= s_presets[_preset][i];
+        _preset = 0; // a later command starts without it
     }
 
     protected override bool OnCommand(string cmd, string arg)
@@ -303,6 +306,7 @@ public sealed class CurvesFilter : Filter
         else
         {
             if (cmd == "psfile") _psfileRead = false;
+            if (cmd == "preset") _preset = Options.I("preset");
             _all = cmd == "all" ? arg : null;
             Array.Clear(_points);
         }

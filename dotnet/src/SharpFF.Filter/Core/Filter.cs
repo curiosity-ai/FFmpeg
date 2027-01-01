@@ -80,6 +80,8 @@ public abstract class Filter : IDisposable
     protected internal virtual void Init() { }
     /// <summary>False while the formats of this filter still depend on lists of its neighbours (AVERROR(EAGAIN)).</summary>
     protected internal virtual bool FormatsReady => true;
+    /// <summary>What the first input takes, for a filter that may not be ready: this list is merged with what the input offers before the next attempt.</summary>
+    protected internal virtual int[]? KnownInputFormats => null;
     /// <summary>query_formats: fills the link lists; what is left unset becomes "anything, same on all pads".</summary>
     protected internal virtual void QueryFormats() { }
     /// <summary>config_props of an input pad.</summary>

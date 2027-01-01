@@ -50,7 +50,7 @@ public sealed class GuidedFilter : SyncFilter
         if (In.Width != Inputs[1]!.Width || In.Height != Inputs[1]!.Height) throw Invalid("Width and height of input videos must be same.");
         ConfigureAll(SyncExtend.Infinity, SyncExtend.Infinity);
         Sync[0].Sync = 2;
-        Sync.Configure(null);
+        Sync.Configure(null); // C copies the time base before this, when it is not known yet: that of the first input stays
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -190,6 +190,7 @@ public sealed class VariableBlurFilter : SyncFilter
         else if (Depth <= 16) _sat64 = new ulong[n];
         else _satF = new double[n];
         Sync.ConfigureDual(In, Inputs[1]!, Options);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()
@@ -317,9 +318,11 @@ public sealed class YaepBlurFilter : VideoFilter
     private int _radius;
     private ulong[] _sat = [], _square = [];
 
+    private void SetRadius(Link l) => _radius = Math.Min(Options.I("radius"), (Math.Min(l.Width, l.Height) + 1) >> 1);
+
     protected internal override void ConfigureInput(Link l)
     {
-        _radius = Math.Min(Options.I("radius"), (Math.Min(l.Width, l.Height) + 1) >> 1);
+        SetRadius(l);
         _sat = new ulong[(l.Width + 1) * (l.Height + 1)];
         _square = new ulong[_sat.Length];
     }
@@ -368,7 +371,7 @@ public sealed class YaepBlurFilter : VideoFilter
         }
     }
 
-    protected override void OnOptionsChanged() => _radius = Options.I("radius");
+    protected override void OnOptionsChanged() => SetRadius(In);
 }
 
 public sealed class AverageBlurFilter : VideoFilter

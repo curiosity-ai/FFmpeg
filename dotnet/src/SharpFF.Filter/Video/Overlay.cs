@@ -94,7 +94,7 @@ public sealed class OverlayFilter : Filter
     private void Blend()
     {
         var m = _sync.Take(0)!;
-        m.Pts = Rescale(_sync.Pts, _sync.TimeBase, Out.TimeBase);
+        m.Pts = MathUtil.RescaleQ(_sync.Pts, _sync.TimeBase, Out.TimeBase);
         var o = Enabled ? _sync.Peek(1) : null;
         if (o is not null)
         {

@@ -356,6 +356,8 @@ public sealed class Bm3dFilter : SyncFilter
         Sync.Configure(null);
     }
 
+    protected override bool UsesFrameSync => _ref;
+
     protected override void OnFrame(int pad, Frame f)
     {
         if (_ref) base.OnFrame(pad, f);
@@ -378,7 +380,7 @@ public sealed class Bm3dFilter : SyncFilter
     protected override void OnEvent()
     {
         Frame src = Sync.Peek(0)!, r = Sync.Peek(1)!;
-        long pts = Rescale(src.Pts, Sync.TimeBase, Out.TimeBase);
+        long pts = MathUtil.RescaleQ(src.Pts, Sync.TimeBase, Out.TimeBase);
         var o = Filter(src, r);
         o.Pts = pts;
         Send(0, o);

@@ -99,7 +99,7 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     /// <summary>-ss of the output file, subtracted from all timestamps.</summary>
     public long TsOffset;
     public string EncoderTimeBase = "";
-    public string ScaleOptions = "flags=bicubic";
+    public string ScaleOptions = "";
     public FrameRateSync? Sync;
     // of graphs that stand for a stream group
     public (int Top, int Bottom, int Left, int Right)? Crop;
@@ -372,7 +372,7 @@ internal sealed class FilterRunner : IDisposable
                 foreach (var (n, args) in AutoRotation.Filters(matrix.Data)) Append(g, ref last, ref pad, n, args);
                 o.SideData.Remove(matrix);
             }
-            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out_" + o.Name);
+            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}" + (o.ScaleOptions.Length > 0 ? ":" + o.ScaleOptions : ""), "scaler_out_" + o.Name);
             string? trim = TrimArgs(o.TrimStart, o.TrimDuration, false);
             if (shown && o.Type == MediaType.Video && VideoFormatArgs(o) is { Length: > 0 } video) Append(g, ref last, ref pad, "format", video);
             if (trim is not null || shown)

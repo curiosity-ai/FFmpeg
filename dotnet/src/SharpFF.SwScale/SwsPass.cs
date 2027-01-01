@@ -16,6 +16,12 @@ internal sealed record SwsConfig
     /// <summary>False for contexts that libswscale creates internally and never passes to sws_setColorspaceDetails.</summary>
     public bool HasDetails = true;
     public int SrcHPos = -513, SrcVPos = -513, DstHPos = -513, DstVPos = -513;
+    /// <summary>Flags that replace the scaler in <see cref="Flags"/>; contexts of a cascade do not get them.</summary>
+    public SwsFlags LumaScaler, ChromaScaler;
+    public SwsAlphaBlend AlphaBlend;
+    public bool Gamma;
+    /// <summary>The middle context of a gamma cascade (is_internal_gamma).</summary>
+    public bool InternalGamma;
     public int[] InvTable = Tables.Yuv2RgbCoeffs[5], Table = Tables.Yuv2RgbCoeffs[5];
 }
 
@@ -23,9 +29,11 @@ internal sealed class SwsPass : IDisposable
 {
     private readonly FmtInfo _s, _d;
     private readonly int _srcW, _srcH, _dstW, _dstH, _src0Alpha;
-    private readonly SwsPass[]? _cascade;
-    private readonly Frame[]? _tmp;
+    private SwsPass[]? _cascade;
+    private Frame[]? _tmp;
     private readonly Unscaled? _unscaled;
+    private readonly AlphaBlendAway? _blend;
+    private readonly bool _gamma;
     private readonly Frame? _alphaTmp;
 
     // scaler state
@@ -56,7 +64,7 @@ internal sealed class SwsPass : IDisposable
 
     public PixelFormat DstFormat => _d.Fmt;
 
-    public SwsPass(SwsConfig c, bool allowCascade = true)
+    public SwsPass(SwsConfig c)
     {
         var flags = c.Flags;
         var dither = c.Dither;
@@ -88,25 +96,12 @@ internal sealed class SwsPass : IDisposable
             flags ^= SwsFlags.FastBilinear | SwsFlags.Bilinear;
             scaler = SwsFlags.Bilinear;
         }
-        var lumScaler = scaler == SwsFlags.Bicublin ? SwsFlags.Bicubic : scaler;
-        var chrScaler = scaler == SwsFlags.Bicublin ? SwsFlags.Bilinear : scaler;
-
-        if (_s.IsYuv | _s.IsGray && _d.IsYuv | _d.IsGray && !c.InvTable.AsSpan().SequenceEqual(c.Table) && allowCascade)
-        {
-            // sws_setColorspaceDetails: different matrices go through RGB
-            bool alpha = _s.IsAlpha && _d.IsAlpha;
-            var tmpF = _d.IsN || _d.Is16 ? alpha ? Bgra64le : Bgr48le : alpha ? Bgra : Bgr24;
-            bool small = _srcW * (long)_srcH > _dstW * (long)_dstH;
-            int tw = small ? _dstW : _srcW, th = small ? _dstH : _srcH;
-            var baseCfg = c with { SrcRange = srcRange, DstRange = dstRange };
-            _cascade =
-            [
-                new SwsPass(baseCfg with { DstW = tw, DstH = th, Dst = tmpF, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto }),
-                new SwsPass(baseCfg with { SrcW = tw, SrcH = th, Src = tmpF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto }),
-            ];
-            _tmp = [NewFrame(tmpF, tw, th)];
-            return;
-        }
+        bool bicublin = scaler == SwsFlags.Bicublin;
+        var chrSet = c.ChromaScaler != 0 ? c.ChromaScaler : c.LumaScaler;
+        var lumScaler = c.LumaScaler != 0 ? c.LumaScaler : bicublin ? SwsFlags.Bicubic : scaler;
+        var chrScaler = chrSet != 0 ? chrSet : bicublin ? SwsFlags.Bilinear : scaler;
+        bool matrixDiffers = (_s.IsYuv | _s.IsGray) && (_d.IsYuv | _d.IsGray) && !c.InvTable.AsSpan().SequenceEqual(c.Table);
+        _gamma = c.InternalGamma;
 
         // chroma subsampling decisions
         int chrSrcH = _s.Desc.Log2ChromaW, chrSrcV = _s.Desc.Log2ChromaH, chrDstH = _d.Desc.Log2ChromaW, chrDstV = _d.Desc.Log2ChromaH;
@@ -155,6 +150,25 @@ internal sealed class SwsPass : IDisposable
         }
         if (Math.Min(Math.Min(lumXInc, lumYInc), Math.Min(chrXInc, chrYInc)) < 10) throw SharpFFException.InvalidArgument("sws: scaling ratio out of range");
 
+        // what libswscale passes on to the contexts it creates itself; only one of them gets the colour details
+        var def = Tables.Yuv2RgbCoeffs[5];
+        var sub = c with
+        {
+            Src = srcF, Dst = dstF, Flags = flags, Dither = SwsDither.Auto, LumaScaler = 0, ChromaScaler = 0, AlphaBlend = SwsAlphaBlend.None, Gamma = false, InternalGamma = false,
+            SrcHPos = -513, SrcVPos = -513, DstHPos = -513, DstVPos = -513, HasDetails = false, SrcRange = false, DstRange = false, InvTable = def, Table = def,
+        };
+        var main = c.HasDetails ? sub with { HasDetails = true, SrcRange = srcRange, DstRange = dstRange, InvTable = c.InvTable, Table = c.Table } : sub;
+
+        if (!unscaled && c.Gamma && (srcF != Rgba64le || dstF != Rgba64le))
+        {
+            var toLinear = new SwsPass(main with { DstW = _srcW, DstH = _srcH, Dst = Rgba64le, SrcHPos = c.SrcHPos, SrcVPos = c.SrcVPos });
+            var scale = new SwsPass(sub with { Src = Rgba64le, Dst = Rgba64le, InternalGamma = true });
+            _cascade = dstF == Rgba64le ? [toLinear, scale] :
+                [toLinear, scale, new SwsPass(sub with { SrcW = _dstW, SrcH = _dstH, Src = Rgba64le, DstHPos = c.DstHPos, DstVPos = c.DstVPos })];
+            _tmp = dstF == Rgba64le ? [NewFrame(Rgba64le, _srcW, _srcH)] : [NewFrame(Rgba64le, _srcW, _srcH), NewFrame(Rgba64le, _dstW, _dstH)];
+            return;
+        }
+
         if (unscaled && !_s.IsGray)
         {
             if (_d.Desc.Log2ChromaW != 0 && FilterInit.CenterOffset(chrSrcH, c.SrcHPos) != FilterInit.CenterOffset(chrDstH, c.DstHPos)) unscaled = false;
@@ -164,14 +178,36 @@ internal sealed class SwsPass : IDisposable
         {
             // demosaic first; the second context keeps the default colour space and range like in C
             var tf = _s.Desc.Comp[0].Step == 2 ? Rgb48le : Rgb24;
-            var def = Tables.Yuv2RgbCoeffs[5];
             _cascade =
             [
-                new SwsPass(c with { Flags = flags, DstW = _srcW, DstH = _srcH, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = false, DstRange = false }),
-                new SwsPass(c with { Flags = flags, HasDetails = false, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
-                    SrcRange = false, DstRange = false, InvTable = def, Table = def }),
+                new SwsPass(main with { DstW = _srcW, DstH = _srcH, Dst = tf, SrcRange = false, DstRange = false }),
+                new SwsPass(sub with { Src = tf, DstHPos = c.DstHPos, DstVPos = c.DstVPos }),
             ];
             _tmp = [NewFrame(tf, _srcW, _srcH)];
+            return;
+        }
+
+        if (c.AlphaBlend != SwsAlphaBlend.None && _src0Alpha == 0 && _s.IsAlpha && !_d.IsAlpha && AlphaBlendAway.Target(srcF) is not None and var opaque)
+        {
+            if (!unscaled || dstF != opaque || srcRange != dstRange)
+            {
+                _cascade =
+                [
+                    new SwsPass(sub with { DstW = _srcW, DstH = _srcH, Dst = opaque, AlphaBlend = c.AlphaBlend }),
+                    new SwsPass(main with { Src = opaque, SrcRange = srcRange, DstRange = dstRange, SrcHPos = c.SrcHPos, SrcVPos = c.SrcVPos, DstHPos = c.DstHPos, DstVPos = c.DstVPos }),
+                ];
+                _tmp = [NewFrame(opaque, _srcW, _srcH)];
+                return;
+            }
+            if (!matrixDiffers)
+            {
+                _blend = new AlphaBlendAway(_s, _srcW, _srcH, c.AlphaBlend == SwsAlphaBlend.Checkerboard);
+                return;
+            }
+        }
+        if (unscaled && matrixDiffers)
+        {
+            ThroughRgb();
             return;
         }
 
@@ -199,15 +235,17 @@ internal sealed class SwsPass : IDisposable
             if (_srcW * (long)_srcH <= _dstW * (long)_dstH * 4) throw SharpFFException.InvalidArgument("sws: initFilter failed");
             int tw = (int)Math.Sqrt(_srcW * (long)_dstW), th = (int)Math.Sqrt(_srcH * (long)_dstH);
             var tf = _s.IsAlpha ? Yuva420p : Yuv420p;
-            var def = Tables.Yuv2RgbCoeffs[5];
             _cascade =
             [
-                new SwsPass(c with { Flags = flags, Src = srcF, DstW = tw, DstH = th, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto,
-                    SrcRange = c.HasDetails && srcRange, DstRange = c.HasDetails && dstRange }, false),
-                new SwsPass(c with { Flags = flags, HasDetails = false, SrcW = tw, SrcH = th, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
-                    SrcRange = false, DstRange = false, InvTable = def, Table = def }, false),
+                new SwsPass(main with { DstW = tw, DstH = th, Dst = tf, SrcHPos = c.SrcHPos, SrcVPos = c.SrcVPos }),
+                new SwsPass(sub with { SrcW = tw, SrcH = th, Src = tf, DstHPos = c.DstHPos, DstVPos = c.DstVPos }),
             ];
             _tmp = [NewFrame(tf, tw, th)];
+            return;
+        }
+        if (matrixDiffers)
+        {
+            ThroughRgb();
             return;
         }
         _hLum = new HFilter(hl, _srcW, _dstW);
@@ -253,6 +291,21 @@ internal sealed class SwsPass : IDisposable
             _pu = new byte[2 * _chrDstW + 64];
             _pv = new byte[2 * _chrDstW + 64];
         }
+
+        // sws_setColorspaceDetails: different matrices go through RGB
+        void ThroughRgb()
+        {
+            bool alpha = _s.IsAlpha && _d.IsAlpha;
+            var tmpF = _d.IsN || _d.Is16 ? alpha ? Bgra64le : Bgr48le : alpha ? Bgra : Bgr24;
+            bool small = _srcW * (long)_srcH > _dstW * (long)_dstH;
+            int tw = small ? _dstW : _srcW, th = small ? _dstH : _srcH;
+            _cascade =
+            [
+                new SwsPass(main with { DstW = tw, DstH = th, Dst = tmpF, AlphaBlend = c.AlphaBlend, SrcHPos = c.SrcHPos, SrcVPos = c.SrcVPos }),
+                new SwsPass(main with { SrcW = tw, SrcH = th, Src = tmpF, DstHPos = c.DstHPos, DstVPos = c.DstVPos }),
+            ];
+            _tmp = [NewFrame(tmpF, tw, th)];
+        }
     }
 
     private static bool NoHalfInput(FmtInfo f) => f.Fmt is Rgb8 or Bgr8 or Rgb4 or Bgr4 or Rgb4_byte or Bgr4_byte || (f.IsPlanarRgb && f.Depth > 8);
@@ -268,10 +321,15 @@ internal sealed class SwsPass : IDisposable
     {
         if (_cascade is not null)
         {
-            _cascade[0].Run(src, _tmp![0]);
-            _cascade[1].Run(_tmp[0], dst);
+            for (int i = 0; i < _cascade.Length; i++) _cascade[i].Run(i == 0 ? src : _tmp![i - 1], i == _cascade.Length - 1 ? dst : _tmp![i]);
             return;
         }
+        if (_blend is not null)
+        {
+            _blend.Run(src, dst);
+            return;
+        }
+        if (_gamma) GammaTable.Apply(src, _srcW, _srcH, GammaTable.Input);
         if (_alphaTmp is not null)
         {
             int x = _src0Alpha - 1, n = 4 * _srcW;
@@ -292,6 +350,7 @@ internal sealed class SwsPass : IDisposable
         else
         {
             Scale(src, dst);
+            if (_gamma) GammaTable.Apply(dst, _dstW, _dstH, GammaTable.Output);
             if (_roundXyz) for (int y = 0; y < _dstH; y++) Xyz.Round12(dst.Row(0, y, 6 * _dstW), _d.BE);
         }
         if (!_dstXyz) return;

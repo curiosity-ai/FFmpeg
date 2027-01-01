@@ -98,7 +98,7 @@ public sealed class Lut1dFilter : VideoFilter
         }
         string text;
         try { text = File.ReadAllText(file, System.Text.Encoding.Latin1); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Invalid($"{file}: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(file, e); }
         int dot = file.LastIndexOf('.');
         var r = new Lut3dTable.Reader(text);
         switch (dot < 0 ? "" : file[(dot + 1)..].ToLowerInvariant())
