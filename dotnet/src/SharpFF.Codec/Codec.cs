@@ -53,6 +53,11 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    /// <summary>-export_side_data, the AV_CODEC_EXPORT_DATA_* flags.</summary>
+    internal int ExportSideData => GetFlags("export_side_data", 0, ("mvs", 1), ("prft", 2), ("venc_params", 4), ("film_grain", 8), ("enhancements", 16));
+    /// <summary>AV_CODEC_FLAG2_EXPORT_MVS.</summary>
+    internal bool ExportVectors => HasFlag("flags2", "export_mvs") || (Flags2 & 1 << 28) != 0 || (ExportSideData & 1) != 0;
+
     private bool HasFlag(string name, string flag)
     {
         if (!TryGetValue(name, out var s)) return false;
@@ -117,7 +122,8 @@ public abstract partial class Decoder : IDisposable
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
     /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>
-    protected bool ExportFilmGrain => Options.TryGetValue("export_side_data", out var s) && s.Contains("film_grain");
+    protected bool ExportFilmGrain => _exportFilmGrain ??= (Options.ExportSideData & 8) != 0;
+    private bool? _exportFilmGrain;
     protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
