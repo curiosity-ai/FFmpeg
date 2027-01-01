@@ -162,7 +162,7 @@ public sealed class PixScopeFilter : DataScope
 
     protected internal override void ConfigureInput(Link l)
     {
-        Draw = DrawContext.Create(l);
+        Draw = DrawContext.CreateDefault(l.Desc);
         _dark = Make(0, 0, 0, (byte)(Options.F("o") * 255));
         _black = Make(0, 0, 0);
         _white = Make(255, 255, 255);
@@ -252,7 +252,7 @@ public sealed class OscilloscopeFilter : DataScope
 
     protected internal override void ConfigureInput(Link l)
     {
-        Draw = DrawContext.Create(l);
+        Draw = DrawContext.CreateDefault(l.Desc);
         _white = Make(255, 255, 255);
         _gray = Make(128, 128, 128);
         _dark = Make(0, 0, 0, (byte)(Options.F("o") * 255));
