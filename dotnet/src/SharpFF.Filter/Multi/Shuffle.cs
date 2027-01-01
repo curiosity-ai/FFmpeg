@@ -119,7 +119,7 @@ public sealed class SwapRectFilter : VideoFilter
         Span<int> v = stackalloc int[6];
         for (int i = 0; i < 6; i++)
         {
-            double d = Math.Truncate(_exprs[i].Eval(_vars));
+            double d = Math.Truncate(_exprs[i].EvalAfresh(_vars));
             if (!double.IsFinite(d) || d < int.MinValue || d > int.MaxValue) throw Invalid($"swaprect: invalid value of '{s_names[i]}'");
             v[i] = (int)d;
         }

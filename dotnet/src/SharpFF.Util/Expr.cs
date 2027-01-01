@@ -77,6 +77,13 @@ public sealed class Expr
         Array.Clear(_prng);
     }
 
+    /// <summary>av_expr_parse_and_eval for an expression that is already parsed: starts with fresh variables and random numbers.</summary>
+    public double EvalAfresh(ReadOnlySpan<double> values = default)
+    {
+        Reset();
+        return Eval(values);
+    }
+
     /// <summary>av_expr_count_vars: true if the constant is used anywhere.</summary>
     public bool UsesConstant(int index) => Uses(_root, index);
     private static bool Uses(Node? n, int index) => n is not null && (n.Op == Op.Const && n.Index == index || Uses(n.A, index) || Uses(n.B, index) || Uses(n.C, index));
