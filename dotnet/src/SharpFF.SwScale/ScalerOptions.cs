@@ -16,6 +16,9 @@ public enum SwsFlags
 
 public enum SwsDither { None, Auto, Bayer, ErrorDiffusion, ADither, XDither }
 
+/// <summary>SwsAlphaBlend: what happens to transparent pixels when the output has no alpha.</summary>
+public enum SwsAlphaBlend { None, Uniform, Checkerboard }
+
 /// <summary>Options of a <see cref="Scaler"/>; the defaults are those of libswscale.</summary>
 public sealed record ScalerOptions
 {
@@ -33,47 +36,51 @@ public sealed record ScalerOptions
     /// <summary>AVChromaLocation values (0 = unspecified).</summary>
     public int SrcChromaLocation { get; init; }
     public int DstChromaLocation { get; init; }
+    /// <summary>Chroma positions in 1/256 luma samples that replace those of the chroma locations; -513: not set.</summary>
+    public int SrcHChromaPos { get; init; } = -513;
+    public int SrcVChromaPos { get; init; } = -513;
+    public int DstHChromaPos { get; init; } = -513;
+    public int DstVChromaPos { get; init; } = -513;
+    /// <summary>One scaler flag that replaces the one in <see cref="Flags"/> for luma, and the one for chroma (default: the same as luma).</summary>
+    public SwsFlags Scaler { get; init; }
+    public SwsFlags ScalerSub { get; init; }
+    public SwsAlphaBlend AlphaBlend { get; init; }
+    /// <summary>Scale in linear light.</summary>
+    public bool Gamma { get; init; }
+    /// <summary>Scale the two fields on their own.</summary>
+    public bool Interlaced { get; init; }
 
-    /// <summary>Parses "bicubic+accurate_rnd", "0x4" and similar as the sws_flags AVOption does.</summary>
+    private static readonly string[] s_flagNames = ["fast_bilinear", "bilinear", "bicubic", "experimental", "neighbor", "area", "bicublin", "gauss", "sinc", "lanczos", "spline",
+        "print_info", "accurate_rnd", "full_chroma_int", "full_chroma_inp", "bitexact", "error_diffusion", "unstable", "strict", "default", "max", "min", "none", "all"];
+    private static readonly double[] s_flagValues = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 1 << 12, 1 << 18, 1 << 13, 1 << 14, 1 << 19, 1 << 23, 1 << 20, 1 << 11, 4, uint.MaxValue, 0, 0, -1];
+
+    /// <summary>Parses "bicubic+accurate_rnd", "0x4" and similar as the sws_flags AVOption does (set_string_number in opt.c).</summary>
     public static SwsFlags ParseFlags(string s, SwsFlags initial = SwsFlags.None)
     {
-        var flags = initial;
+        long flags = (uint)initial;
         int i = 0;
-        bool first = true;
-        while (i < s.Length)
+        do
         {
-            char op = '\0';
-            if (s[i] is '+' or '-') op = s[i++];
+            char op = i < s.Length && s[i] is '+' or '-' ? s[i++] : '\0';
             int e = i;
             while (e < s.Length && s[e] is not ('+' or '-')) e++;
-            var tok = s.AsSpan(i, e - i);
+            double d = Expr.Parse(s[i..e], s_flagNames).Eval(s_flagValues);
+            long v = d is > long.MinValue and < long.MaxValue ? (long)d : long.MinValue;
+            if (op == '+') d = flags | v;
+            else if (op == '-') d = flags & ~v;
+            if (!(d is >= 0 and <= uint.MaxValue) && d != -1) throw SharpFFException.OutOfRange($"Value {s} for parameter 'sws_flags' out of range [0 - {uint.MaxValue}]");
+            flags = (uint)(long)d;
             i = e;
-            if (tok.IsEmpty) continue;
-            int v = ParseFlag(tok);
-            if (op == '+') flags |= (SwsFlags)v;
-            else if (op == '-') flags &= ~(SwsFlags)v;
-            else if (first) flags = (SwsFlags)v;
-            first = false;
-        }
-        return flags;
+        } while (i < s.Length);
+        if ((flags & 0x30000) != 0 && flags != uint.MaxValue) throw SharpFFException.NotSupported("sws_flags: leaving out lines of chroma (SWS_SRC_V_CHR_DROP)");
+        return (SwsFlags)(int)(uint)flags;
     }
 
-    private static int ParseFlag(ReadOnlySpan<char> t)
+    /// <summary>The flag of a value of the "scaler" option (SwsScaler), 0 for automatic.</summary>
+    public static SwsFlags ScalerFlag(int scaler) => scaler switch
     {
-        if (t.StartsWith("0x") && int.TryParse(t[2..], System.Globalization.NumberStyles.HexNumber, null, out int h)) return h;
-        if (int.TryParse(t, out int n)) return n;
-        return (int)(t switch
-        {
-            "fast_bilinear" => SwsFlags.FastBilinear, "bilinear" => SwsFlags.Bilinear, "bicubic" => SwsFlags.Bicubic,
-            "experimental" => SwsFlags.Experimental, "neighbor" => SwsFlags.Point, "area" => SwsFlags.Area,
-            "bicublin" => SwsFlags.Bicublin, "gauss" => SwsFlags.Gauss, "sinc" => SwsFlags.Sinc, "lanczos" => SwsFlags.Lanczos,
-            "spline" => SwsFlags.Spline, "print_info" => SwsFlags.PrintInfo, "accurate_rnd" => SwsFlags.AccurateRnd,
-            "full_chroma_int" => SwsFlags.FullChromaInt, "full_chroma_inp" => SwsFlags.FullChromaInp, "bitexact" => SwsFlags.BitExact,
-            "error_diffusion" => SwsFlags.ErrorDiffusion, "unstable" => SwsFlags.Unstable, "strict" => SwsFlags.Strict,
-            "direct_bgr" => SwsFlags.DirectBgr,
-            _ => throw SharpFFException.InvalidArgument($"unknown sws flag '{t}'"),
-        });
-    }
+        1 => SwsFlags.Bilinear, 2 => SwsFlags.Bicubic, 3 => SwsFlags.Point, 4 => SwsFlags.Area, 5 => SwsFlags.Gauss, 6 => SwsFlags.Sinc, 7 => SwsFlags.Lanczos, 8 => SwsFlags.Spline, _ => 0,
+    };
 
     public static SwsDither ParseDither(string s) => s switch
     {

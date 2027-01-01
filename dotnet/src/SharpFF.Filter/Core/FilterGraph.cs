@@ -16,8 +16,8 @@ public sealed class FilterGraph : IDisposable
     private int _autoCount;
     internal IReadOnlyList<Filter> Filters => _filters;
 
-    /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
-    public string ScaleOptions { get; set; } = "flags=bicubic";
+    /// <summary>Options for scale filters that do not set them (e.g. "sws_flags=bilinear").</summary>
+    public string ScaleOptions { get; set; } = "";
     public string ResampleOptions { get; set; } = "";
     /// <summary>The stereo downmix matrix in the side data of the input, for the conversions of its layout.</summary>
     public double[]? DownmixMatrix { get; set; }

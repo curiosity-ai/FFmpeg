@@ -195,13 +195,11 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             _runner = new(For("filter") ?? (Type == MediaType.Video ? "null" : "anull"), true, resample);
             graph = _runner.Outputs[0];
             if (_runner.Inputs[0].Type != Type || graph.Type != Type) throw SharpFFException.InvalidArgument($"Media type mismatch between the filtergraph and the {Type} stream");
-            string scale = "flags=" + (Options.TryGetValue("sws_flags", out var f) ? f : "bicubic");
-            if (Options.TryGetValue("sws_dither", out var d)) scale += ":sws_dither=" + d;
-            graph.ScaleOptions = scale;
         }
         else if (For("filter") is { } filter)
             throw SharpFFException.InvalidArgument($"Filtergraph '{filter}' was specified through the -vf/-af/-filter option for output stream {File.Index}:{St.Index}, which is fed from a complex filtergraph. -vf/-af/-filter and -filter_complex cannot be used together for the same stream.");
         else _runner = graph.Runner;
+        graph.ScaleOptions = string.Join(':', KnownOptions.Scaler.Where(Options.ContainsKey).Select(x => $"{x}={Options[x]}"));
         (graph.Target, graph.Name) = (this, $"#{File.Index}:{St.Index}");
         (graph.TrimStart, graph.TrimDuration) = (File.StartTime, File.RecordingTime);
         graph.TsOffset = File.StartTime == FFConst.NoPts ? 0 : File.StartTime;

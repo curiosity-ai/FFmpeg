@@ -24,7 +24,7 @@ internal static partial class KnownOptions
         "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
         "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
         "channel_order highpass max_order msbc non_pcm_mode non_pcm_options postfilter sbc_delay max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
-        "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
+        "stereo stereo_rematrixing strict subimage surround_mixlev tables_version target_level threads thumbnail " +
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
         "aa_fixed_key bit_rate blank_value change_field_order chars_per_frame codebook_search continue_one_color_thresh core_only custom_stride " +
@@ -51,5 +51,9 @@ internal static partial class KnownOptions
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids x264_build skip_gray noref_gray apply_defdispwin strict-displaywin").Split(' ')];
 
-    public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || SharpFF.Codec.CodecOptions.IsDecoderOption(name);
+    /// <summary>The options of libswscale that no codec or container has too; they go to every scale filter of a simple graph and to the one of -s.</summary>
+    public static readonly string[] Scaler = ["sws_flags", "sws_dither", "scaler", "scaler_sub", "param0", "param1", "alphablend", "intent", "sws_backends",
+        "src_range", "dst_range", "src_v_chr_pos", "src_h_chr_pos", "dst_v_chr_pos", "dst_h_chr_pos"];
+
+    public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || Scaler.Contains(name) || SharpFF.Codec.CodecOptions.IsDecoderOption(name);
 }
