@@ -41,7 +41,7 @@ internal sealed class AdtsDemuxer : Demuxer
     public override void ReadHeader()
     {
         var leading = new Dictionary<string, string>();
-        var extra = Id3.ReadV2(IO, leading);
+        var extra = Id3.ReadV2(IO, leading, LegacyId3);
         var st = NewStream();
         st.Par.CodecType = MediaType.Audio;
         st.Par.CodecId = CodecId.Aac;
@@ -88,7 +88,7 @@ internal sealed class AdtsDemuxer : Demuxer
             {
                 // ID3 headers between frames
                 if (b.Length < Id3.V2HeaderSize) throw SharpFFException.InvalidData("truncated ADTS data");
-                if (Id3.IsV2(b)) Id3.ReadV2(IO, Metadata);
+                if (Id3.IsV2(b)) Id3.ReadV2(IO, Metadata, LegacyId3);
                 else
                 {
                     IO.Skip(Id3.V2HeaderSize);

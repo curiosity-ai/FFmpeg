@@ -86,6 +86,9 @@ namespace SharpFF.Codec
             ParserRegistry.Add(CodecId.Vp9, static () => new Vpx.Vp9Parser());
             ParserRegistry.Add(CodecId.Vp3, static () => new Vpx.Vp3Parser(0x80));
             ParserRegistry.Add(CodecId.Theora, static () => new Vpx.Vp3Parser(0x40));
+            ParserRegistry.Add(CodecId.Vp6, static () => new Vpx.Vp3Parser(0x80));
+            ParserRegistry.Add(CodecId.Vp6f, static () => new Vpx.Vp3Parser(0x80));
+            ParserRegistry.Add(CodecId.Vp6a, static () => new Vpx.Vp3Parser(0x80));
         }
     }
 }

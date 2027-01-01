@@ -121,7 +121,7 @@ internal sealed class DtsHdDemuxer : Demuxer
                     }
                     var value = IO.ReadBytes((int)size);
                     value[^1] = 0;
-                    Metadata["fileinfo"] = Encoding.UTF8.GetString(value.AsSpan(0, value.AsSpan().IndexOf((byte)0)));
+                    Meta.Set(Metadata, "fileinfo", Encoding.UTF8.GetString(value.AsSpan(0, value.AsSpan().IndexOf((byte)0))));
                     break;
             }
             if (!IO.TrySkip(next - IO.Position) && skip) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");

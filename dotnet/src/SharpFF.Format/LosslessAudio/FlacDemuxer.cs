@@ -107,14 +107,14 @@ public sealed class FlacDemuxer : Demuxer
     }
 
     /// <summary>AVFMT_FLAG_FAST_SEEK.</summary>
-    private bool FastSeek => Options.TryGetValue("fflags", out var f) && f.Contains("fastseek", StringComparison.Ordinal);
+    private bool FastSeek => (FormatFlags & FormatFlags.FastSeek) != 0;
 
     private bool ReadChapter(string key, string val)
     {
         if (!VorbisComment.ParseChapter(key, val, out int id, out long start, out var title)) return false;
         if (title is null) return NewChapter(id, new(1, 1000), start, FFConst.NoPts, null) is not null;
         if (Chapters.Find(c => c.Id == id) is not { } ch) return false;
-        ch.Metadata["title"] = title;
+        Meta.Set(ch.Metadata, "title", title);
         return true;
     }
 
@@ -145,7 +145,7 @@ public sealed class FlacDemuxer : Demuxer
         else ulong.TryParse(t, out mask);
         if (mask == 0 || (mask & ~0x3FFFFUL) != 0) { Log.Warn("Invalid value of WAVEFORMATEXTENSIBLE_CHANNEL_MASK"); return; }
         st.Par.ChannelLayout = ChannelLayout.FromMask(mask);
-        Metadata.Remove(Metadata.Keys.First(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)));
+        Meta.Remove(Metadata, key);
     }
 
     public override bool ReadPacket(Packet pkt)

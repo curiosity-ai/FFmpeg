@@ -187,7 +187,7 @@ internal sealed class Id3Writer(int version)
     /// <summary>ff_id3v2_write_metadata; as in C the keys of the muxer's metadata become frame names.</summary>
     public void Metadata(Muxer m)
     {
-        if (FormatUtil.CreationTime(m.Metadata) is { } time) FormatUtil.SetTimestamp(m.Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(m.Metadata);
         Metadata(_tag, m.Metadata);
         if (m.Chapters.Count == 0) return;
         var body = new MemoryStream();

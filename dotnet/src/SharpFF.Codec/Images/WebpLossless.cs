@@ -104,13 +104,12 @@ internal sealed class WebpLossless
     private readonly uint[] _cache = new uint[2048], _fullPalette = new uint[256];
     private int _width, _height, _reduced;
 
-    /// <summary>Decodes the header; the caller allocates the output and calls <see cref="Decode"/> with the same data.</summary>
-    public static (int Width, int Height) ReadHeader(ReadOnlySpan<byte> d)
+    /// <summary>The header without the signature; the caller allocates the output and calls <see cref="Decode"/> with the data behind it.</summary>
+    public static (int Width, int Height, bool Alpha, int Version) ReadHeader(ReadOnlySpan<byte> d)
     {
         if (d.Length < 5 || d[0] != 0x2F) throw SharpFFException.InvalidData("Invalid WebP Lossless signature");
         uint v = BinaryPrimitives.ReadUInt32LittleEndian(d[1..]);
-        if (v >> 29 != 0) throw SharpFFException.InvalidData("Invalid WebP Lossless version");
-        return ((int)(v & 0x3FFF) + 1, (int)(v >> 14 & 0x3FFF) + 1);
+        return ((int)(v & 0x3FFF) + 1, (int)(v >> 14 & 0x3FFF) + 1, (v >> 28 & 1) != 0, (int)(v >> 29));
     }
 
     /// <summary>vp8_lossless_decode_frame; d starts after the header. Returns width * height pixels.</summary>
@@ -427,11 +426,6 @@ internal sealed class WebpLossless
         var all = Active;
         all[0] = Add(all[0], 0xFF000000);
         for (int x = 1; x < w; x++) all[x] = Add(all[x], all[x - 1]);
-        for (int x = 1, end; x < w; x = end) // C also checks the unused modes of the first row
-        {
-            end = Math.Min((x >> bits) + 1 << bits, w);
-            if ((_predictor.Pixels[x >> bits] >> 8 & 0xFF) > 13) throw SharpFFException.InvalidData("invalid predictor mode");
-        }
         for (int y = 1; y < _height; y++)
         {
             var row = all.Slice(y * w, w);

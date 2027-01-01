@@ -1,4 +1,6 @@
 // Port of libavcodec/mpeg12dec.c and the parts of mpegvideo.c, mpegvideo_dec.c and mpegpicture.c it needs (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
+using System.Runtime.CompilerServices;
 using SharpFF.Codec.Dsp;
 using SharpFF.Util;
 
@@ -29,6 +31,22 @@ internal sealed partial class Mpeg12Decoder : Decoder
     }
 
     private readonly bool _exportVectors, _exportQuantisers;
+
+    private readonly IdctKind _idct;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void PutIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.PutTransposed(block, dst, stride);
+        else DecoderIdct.Put(_idct, block, dst, stride);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.AddTransposed(block, dst, stride);
+        else DecoderIdct.Add(_idct, block, dst, stride);
+    }
 
     private readonly Stack<Picture> _picturePool = new();
     private Picture? _cur, _last, _next;
@@ -72,15 +90,20 @@ internal sealed partial class Mpeg12Decoder : Decoder
     private int _pktSize;
     private PtsCorrection _ptsCorrection = new();
 
+    protected override bool HandlesSkipFrame => true;
+    private readonly int _skipIdct, _skipTop, _skipBottom;
+
     public Mpeg12Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _codecTag = UpperTag(par.CodecTag);
         _mpeg2 = par.CodecId == CodecId.Mpeg2video;
         Par.ColorRange = ColorRange.Mpeg;
         _ccFormat = options.TryGetValue("cc_format", out var s) ? s switch { "a53" => 1, "scte20" => 2, "dvd" => 3, "dish" => 4, _ => 0 } : 0;
-        _concealment = options.ErrorConcealment != 0;
+        _concealment = options.ErrorConcealment;
         (_exportVectors, _exportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
-        SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
+        (_skipIdct, _skipTop, _skipBottom) = (options.Discard("skip_idct"), options.GetInt("skip_top", 0), options.GetInt("skip_bottom", 0));
+        _idct = DecoderIdct.Select(options);
+        DecoderIdct.PermuteScan(_idct, Mpeg12Data.ZigZag, _scan);
         if (par.CodecId == CodecId.Ipu) InitIpu();
         else if (options.SliceThreads && options.Threads > 1 && !Explode && !_exportVectors && !_exportQuantisers)
         {
@@ -182,7 +205,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         for (int i = 0; i < 64; i++)
         {
-            int z = Mpeg12Data.ZigZag[i], j = z >> 3 | (z & 7) << 3;
+            int j = DecoderIdct.Permute(_idct, Mpeg12Data.ZigZag[i]);
             int v = (int)br.Read(8);
             if (v == 0) { Log.Error("matrix damaged"); return; }
             if (intra && i == 0 && v != 8) v = 8; // needed by pink.mpg / issue1046
@@ -191,9 +214,9 @@ internal sealed partial class Mpeg12Decoder : Decoder
         }
     }
 
-    private static void DefaultMatrix(bool intra, ushort[] m0, ushort[] m1)
+    private void DefaultMatrix(bool intra, ushort[] m0, ushort[] m1)
     {
-        for (int i = 0; i < 64; i++) m0[i >> 3 | (i & 7) << 3] = m1[i >> 3 | (i & 7) << 3] = intra ? Mpeg12Data.DefaultIntraMatrix[i] : (ushort)16;
+        for (int i = 0; i < 64; i++) m0[DecoderIdct.Permute(_idct, i)] = m1[DecoderIdct.Permute(_idct, i)] = intra ? Mpeg12Data.DefaultIntraMatrix[i] : (ushort)16;
     }
 
     /// <summary>mpeg1_decode_sequence; errors leave the previous dimensions in place.</summary>
@@ -230,7 +253,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (LowDelayFlag) _lowDelay = true;
     }
 
-    private bool LowDelayFlag => Options.TryGetValue("flags", out var f) && f.Contains("low_delay");
+    private bool LowDelayFlag => Options.LowDelay;
 
     private void DecodeSequenceExtension(ref BitReader br)
     {
@@ -299,7 +322,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _repeatFirstField = br.ReadBit();
         br.Skip(1); // chroma_420_type
         _progressiveFrame = br.ReadBit();
-        SimpleIdct.TransposeScan(_alternateScan ? Mpeg12Data.AlternateVerticalScan : Mpeg12Data.ZigZag, _scan);
+        DecoderIdct.PermuteScan(_idct, _alternateScan ? Mpeg12Data.AlternateVerticalScan : Mpeg12Data.ZigZag, _scan);
     }
 
     /// <summary>mpeg1_decode_picture.</summary>
@@ -644,7 +667,9 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (_last is null && _pictType == PictureType.B && !_closedGop) { skipFrame = true; return pos; } // open GOP
         if (_pictType == PictureType.I || ShowAll) _sync = true;
         if (_next is null && _pictType == PictureType.P && !_sync) { skipFrame = true; return pos; }
+        if (Skips(_pictType)) { skipFrame = true; return pos; }
         if (!_contextInitialized) return pos;
+        if (_mpeg2 && (mbY < _skipTop || mbY >= _mbHeight - _skipBottom)) return pos;
         if (_pictType == PictureType.None) 
         {
             Log.Error("Missing picture start code");
@@ -690,7 +715,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     /// <summary>mpeg_field_start.</summary>
     private void FieldStart(int bufSize)
     {
-        if (_mbWidth * _mbHeight * 11L / (33 * 2 * 8) > bufSize) throw SharpFFException.InvalidData("packet too small for a picture");
+        if (!Options.Chunks && _mbWidth * _mbHeight * 11L / (33 * 2 * 8) > bufSize) throw SharpFFException.InvalidData("packet too small for a picture");
         bool secondField = false;
         if (_firstField || _pictureStructure == PictFrame)
         {

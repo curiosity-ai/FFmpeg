@@ -35,7 +35,7 @@ public sealed class AuDemuxer : PcmDemuxerBase
             s = s[(eq + 1)..];
             int end = s.IndexOfAny((byte)0, (byte)'\n');
             if (end < 0) return;
-            if (key is "title" or "artist" or "album" or "track" or "genre") Metadata[key] = Encoding.UTF8.GetString(s[..end]);
+            if (key is "title" or "artist" or "album" or "track" or "genre") Meta.Set(Metadata, key, Encoding.UTF8.GetString(s[..end]));
             if (s[end] == 0) return;
             s = s[(end + 1)..];
         }

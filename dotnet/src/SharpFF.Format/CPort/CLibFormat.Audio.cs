@@ -64,7 +64,7 @@ internal abstract partial class CLibFormat
     public static void ff_id3v2_read(AVFormatContext s, string magic, ref ID3v2ExtraMeta extra, uint size)
     {
         Id3.Extra? x = null;
-        Tags(s, d => x = Id3.ReadV2(s.pb.R, d));
+        Tags(s, d => x = Id3.ReadV2(s.pb.R, d, (s.flags & 0x400000) != 0));
         extra = new() { X = x! };
     }
 

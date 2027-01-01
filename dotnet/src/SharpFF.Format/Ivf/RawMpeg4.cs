@@ -79,7 +79,7 @@ internal static class RawMpeg4
     {
         FormatRegistry.Add(new DemuxerInfo("dnxhd", "", ProbeDnxhd, static () => new RawEsDemuxer(MediaType.Video, CodecId.Dnxhd)));
         FormatRegistry.Add(new MuxerInfo("dnxhd", "dnxhd,dnxhr", CodecId.Dnxhd, CodecId.None, static () => new RawVideoEsMuxer()));
-        FormatRegistry.Add(new DemuxerInfo("m4v", "m4v", ProbeM4v, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mpeg4, more: DemuxerFlags.TsDiscont)));
+        FormatRegistry.Add(new DemuxerInfo("m4v", "m4v", ProbeM4v, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mpeg4)));
         FormatRegistry.Add(new DemuxerInfo("h263", "", ProbeH263, static () => new RawEsDemuxer(MediaType.Video, CodecId.H263)));
         FormatRegistry.Add(new MuxerInfo("m4v", "m4v", CodecId.Mpeg4, CodecId.None, static () => new RawVideoEsMuxer()));
         FormatRegistry.Add(new MuxerInfo("h263", "h263", CodecId.H263, CodecId.None, static () => new RawVideoEsMuxer()));

@@ -55,7 +55,7 @@ internal static class AsfCommon
         pkt.StreamIndex = st.Index;
         pkt.Flags |= PacketFlags.Key;
         st.AttachedPic = pkt;
-        if (descr.Length > 0) st.Metadata["title"] = descr;
+        if (descr.Length > 0) Meta.Set(st.Metadata, "title", descr);
         Meta.Set(st.Metadata, "comment", Id3.PictureType(type));
     }
 }

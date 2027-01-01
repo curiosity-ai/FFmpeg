@@ -72,7 +72,7 @@ public sealed class AviDemuxer : Demuxer
         if (pos < 0) return false;
         try { IO.Seek(pos); }
         catch (Exception e) when (e is IOException or ArgumentException or SharpFFException) { return false; }
-        return true;
+        return !IO.Eof; // a short seek behind the end fails
     }
 
     public override DemuxerFlags Flags => _dv is null ? DemuxerFlags.None : DemuxerFlags.NoHeader;
@@ -172,7 +172,7 @@ public sealed class AviDemuxer : Demuxer
                     break;
                 case "indx":
                     long pos = pb.Position;
-                    if (pb.CanSeek && Options.GetInt("use_odml", 1) != 0 && !ReadOdmlIndex(0) && Explode) throw SharpFFException.InvalidData("invalid OpenDML index");
+                    if (pb.CanSeek && (FormatFlags & FormatFlags.IgnoreIndex) == 0 && Options.GetInt("use_odml", 1) != 0 && !ReadOdmlIndex(0) && Explode) throw SharpFFException.InvalidData("invalid OpenDML index");
                     TrySeek(pos + size);
                     break;
                 case "vprp":
@@ -210,9 +210,9 @@ public sealed class AviDemuxer : Demuxer
         if (_indexLoaded == 0 && pb.CanSeek) LoadIndex();
         CalculateBitRate();
         _indexLoaded |= 1;
-        _nonInterleaved |= GuessNonInterleaved();
+        _nonInterleaved |= GuessNonInterleaved() | (FormatFlags & FormatFlags.SortDts) != 0;
 
-        if (Metadata.TryGetValue("ISFT", out var isft) && isft == "PotEncoder")
+        if (Meta.Get(Metadata, "ISFT") is { } isft && isft == "PotEncoder")
             foreach (var st in Streams)
                 if (st.Par.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video) st.NeedParsing = ParseMode.Full;
 
@@ -430,9 +430,9 @@ public sealed class AviDemuxer : Demuxer
         if (f.Length >= 5 && int.TryParse(f[2], out int day) && int.TryParse(f[4].TrimEnd('\n', '\r'), out int year))
         {
             int m = Array.FindIndex(s_months, x => x.Equals(f[1], StringComparison.OrdinalIgnoreCase));
-            if (m >= 0) Metadata["creation_time"] = $"{year:D4}-{m + 1:D2}-{day:D2} {f[3]}";
+            if (m >= 0) Meta.Set(Metadata, "creation_time", $"{year:D4}-{m + 1:D2}-{day:D2} {f[3]}");
         }
-        else if (date.Length > 7 && date[4] == '/' && date[7] == '/') Metadata["creation_time"] = $"{date[..4]}-{date[5..7]}-{date[8..]}";
+        else if (date.Length > 7 && date[4] == '/' && date[7] == '/') Meta.Set(Metadata, "creation_time", $"{date[..4]}-{date[5..7]}-{date[8..]}");
     }
     private static readonly string[] s_months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -451,7 +451,7 @@ public sealed class AviDemuxer : Demuxer
                 var buf = new byte[Math.Min(size2, 63)];
                 size2 -= pb.ReadExact(buf);
                 if (tag2 == 0x13 && buf.Length > 7 && buf[4] == ':' && buf[7] == ':') buf[4] = buf[7] = (byte)'-';
-                if (tag2 switch { 3 => "maker", 4 => "model", 0x13 => "creation_time", _ => null } is { } name) Metadata[name] = RiffReader.CString(buf);
+                if (tag2 switch { 3 => "maker", 4 => "model", 0x13 => "creation_time", _ => null } is { } name) Meta.Set(Metadata, name, RiffReader.CString(buf));
                 pb.Skip(size2);
             }
         }
@@ -818,7 +818,7 @@ public sealed class AviDemuxer : Demuxer
         string title = Encoding.Unicode.GetString(d.Slice(4, (int)length & ~1));
         int end = title.IndexOf('\0');
         if (end >= 0) title = title[..end];
-        if (title.Length > 0) st.Metadata["title"] = title;
+        if (title.Length > 0) Meta.Set(st.Metadata, "title", title);
         int at = 4 + (int)length + 6; // flags, data size
         if (at > d.Length) return false;
         var (info, score) = FormatRegistry.ProbeData(d[at..]);
@@ -909,7 +909,7 @@ public sealed class AviDemuxer : Demuxer
             if (size == 0)
             {
                 pkt.Alloc(0);
-                pkt.Position = _lastPktPos;
+                pkt.Position = -1; // av_get_packet resets an empty packet: after a seek it is not dropped
             }
             else if (!IO.ReadPacket(pkt, size)) { pkt.Unref(); return false; }
             if (pkt.Size < size) pkt.Flags |= PacketFlags.Corrupt;

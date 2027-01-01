@@ -521,7 +521,7 @@ public sealed class RmDemuxer : RealDemuxer
         IO.ReadU32BE();
         int head = ver == 0 ? 18 : 30;
         if (dataOffset == 0) dataOffset = (uint)(IO.Position - head);
-        if (index == 0 || !IO.CanSeek || (long)index < 0) return;
+        if (index == 0 || !IO.CanSeek || (FormatFlags & FormatFlags.IgnoreIndex) != 0 || (long)index < 0) return;
         IO.Seek((long)index);
         ReadIndex();
         IO.Seek((long)dataOffset + head);
@@ -631,7 +631,7 @@ public sealed class RmDemuxer : RealDemuxer
                 if ((flags & 2) != 0 && (seq & 0x7F) == 1) AddIndexEntry(st, pos, timestamp, 0, 0, IndexFlags.Keyframe);
                 if (res != Parsed.Packet) continue;
             }
-            if (!st.Discard) return true;
+            if (!st.Discard && (st.DiscardLevel < 32 || (flags & 2) != 0)) return true;
             pkt.Unref();
         }
     }

@@ -94,7 +94,7 @@ namespace SharpFF.Codec.Parsers
     internal sealed class CavsParser : Parser
     {
         private readonly FrameCombiner _combiner = new();
-        private uint _state = uint.MaxValue;
+        private uint _state;
         private bool _found;
 
         public CavsParser() => PictureType = PictureType.None;

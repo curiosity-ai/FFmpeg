@@ -455,8 +455,7 @@ internal sealed class ObuDemuxer : Av1RawDemuxer
 internal static class MoreVideoOptions
 {
     /// <summary>The "framerate" option of raw video demuxers.</summary>
-    public static Rational FrameRate(IReadOnlyDictionary<string, string> options, int def) =>
-        options.TryGetValue("framerate", out var s) ? ParseUtils.VideoRate(s) : new(def, 1);
+    public static Rational FrameRate(IReadOnlyDictionary<string, string> options, int def) => options.TryGetValue("framerate", out var s) ? ParseUtils.VideoRate(s) : new(def, 1);
 }
 
 /// <summary>ff_obu_muxer: always with temporal delimiters.</summary>

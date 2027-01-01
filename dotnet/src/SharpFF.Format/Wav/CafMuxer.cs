@@ -111,7 +111,7 @@ public sealed class CafMuxer : Muxer
             io.WriteByte(0);
             io.WriteByte(1); // frames per sample
         }
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         if (Metadata.Count > 0)
         {
             long size = 4;

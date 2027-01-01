@@ -53,6 +53,8 @@ internal sealed class Svq1Decoder : Decoder
         base.Dispose(disposing);
     }
 
+    protected override bool HandlesSkipFrame => true;
+
     protected override void Decode(Packet packet)
     {
         var data = packet.PaddedData;
@@ -98,6 +100,7 @@ internal sealed class Svq1Decoder : Decoder
         }
         if (br.BitsLeft <= 0) throw SharpFFException.InvalidData("truncated header");
         (_width, _height) = (width, height);
+        if (SkipFrame >= CodecOptions.DiscardNonRef && (nonRef || !intra && SkipFrame >= CodecOptions.DiscardNonKey || SkipFrame >= CodecOptions.DiscardAll)) return;
         if (width != Par.Width || height != Par.Height) Images.ImageUtil.SetDimensions(Par, width, height);
         int aw = MathUtil.Align(width, 16), ah = MathUtil.Align(height, 16);
         if (br.BitsLeft < aw * ah / 256) throw SharpFFException.InvalidData("packet too small");

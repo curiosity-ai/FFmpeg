@@ -10,7 +10,9 @@ public enum IndexFlags : byte { None = 0, Keyframe = 1, Discard = 2 }
 public struct IndexEntry
 {
     public long Pos, Timestamp;
-    public int Size, MinDistance;
+    /// <summary>The size. C has a field of 30 bits with a sign, so sizes of 2^29 and more are negative; writers have to do the same.</summary>
+    public int Size;
+    public int MinDistance;
     public IndexFlags Flags;
 }
 
@@ -69,7 +71,7 @@ public sealed class StreamIndex
             Count++;
         }
         else if (_e[index].Pos == pos && distance < _e[index].MinDistance) distance = _e[index].MinDistance;
-        _e[index] = new() { Pos = pos, Timestamp = timestamp, MinDistance = distance, Size = size, Flags = flags };
+        _e[index] = new() { Pos = pos, Timestamp = timestamp, MinDistance = distance, Size = size << 2 >> 2, Flags = flags };
         return index;
     }
 

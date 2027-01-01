@@ -145,7 +145,7 @@ internal sealed class Rv60Decoder : Decoder
         f.Ref(src.Frame);
         if (pts is { } p) f.Pts = p;
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
     }
 
@@ -195,6 +195,8 @@ internal sealed class Rv60Decoder : Decoder
 
     private void Swap(int a, int b) => (_s.LastFrame[a], _s.LastFrame[b]) = (_s.LastFrame[b], _s.LastFrame[a]);
 
+    protected override bool HandlesSkipFrame => true;
+
     /// <summary>rv60_decode_frame.</summary>
     protected override void Decode(Packet packet)
     {
@@ -209,6 +211,7 @@ internal sealed class Rv60Decoder : Decoder
         InitGetBits8(gb, data, size);
         Check(Rv60.Header(s, gb, _size), "invalid frame header");
         var (width, height) = (_size[0], _size[1]);
+        if (Skips((PictureType)s.PictType)) return;
         bool b = s.PictType == AV_PICTURE_TYPE_B;
         if (!b) Swap(Next, Last);
         if (s.PictType != AV_PICTURE_TYPE_I && s.LastFrame[Last].Data[0].IsNull || b && s.LastFrame[Next].Data[0].IsNull) throw SharpFFException.InvalidData("missing reference frame");
@@ -227,6 +230,8 @@ internal sealed class Rv60Decoder : Decoder
         fr.SampleAspectRatio = Par.SampleAspectRatio;
         (fr.ColorRange, fr.ColorPrimaries, fr.ColorTransfer, fr.ColorSpace, fr.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (fr.Pts, fr.Duration, fr.PacketPosition, fr.PacketSize) = (packet.Pts, packet.Duration, packet.Position, packet.Size);
+        fr.Flags = fr.Flags & ~FrameFlags.Discard | PacketDiscardFlag;
+        CopySideData(fr, packet);
 
         Check(Rv60.SliceSizes(s, gb), "invalid slice sizes");
         int ofs = GetBitsCount(gb) / 8;

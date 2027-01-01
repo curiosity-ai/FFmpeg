@@ -70,7 +70,7 @@ internal sealed class GifDemuxer : Demuxer
                     while ((len = IO.ReadByte()) != 0) text.Write(data[..IO.ReadExact(data[..len])]);
                     var all = text.GetBuffer().AsSpan(0, (int)text.Length);
                     int end = all.IndexOf((byte)0);
-                    Metadata["comment"] = Encoding.UTF8.GetString(end < 0 ? all : all[..end]);
+                    Meta.Set(Metadata, "comment", Encoding.UTF8.GetString(end < 0 ? all : all[..end]));
                 }
                 else if (sub == 0xf9)
                 {

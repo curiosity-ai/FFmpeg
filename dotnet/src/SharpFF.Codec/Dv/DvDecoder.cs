@@ -1,4 +1,5 @@
 // Port of libavcodec/dvdec.c and the 2-4-8 transform of simple_idct.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -51,9 +52,19 @@ internal sealed class DvDecoder : Decoder
     private DvProfile? _sys;
     private Rational _sar;
 
+    private readonly IdctKind _idct;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void PutIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.PutTransposed(block, dst, stride);
+        else DecoderIdct.Put(_idct, block, dst, stride);
+    }
+
     public DvDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        SimpleIdct.TransposeScan(MpegVideo.Mpeg12Data.ZigZag, _scan88);
+        _idct = DecoderIdct.Select(options);
+        DecoderIdct.PermuteScan(_idct, MpegVideo.Mpeg12Data.ZigZag, _scan88);
         Par.ChromaLocation = 3; // top left
         _sar = par.SampleAspectRatio;
     }
@@ -256,7 +267,7 @@ internal sealed class DvDecoder : Decoder
     {
         var block = _blocks.AsSpan(n * 64, 64);
         if (_info[n].Is248) Put248(block, dst, stride);
-        else SimpleIdct.PutTransposed(block, dst, stride);
+        else PutIdct(block, dst, stride);
     }
 
     private void PutMacroblock(ReadOnlySpan<byte> buf, int coordinates, int n, int field, Frame frame)
@@ -319,7 +330,7 @@ internal sealed class DvDecoder : Decoder
     private void PutLastRow(int n, Span<byte> dst, int distance, int stride)
     {
         var block = _blocks.AsSpan(n * 64, 64);
-        SimpleIdct.Transform(block, transposed: true);
+        DecoderIdct.Transform(_idct, block);
         for (int i = 0; i < 4; i++)
         {
             var a = Vector128.Create((ReadOnlySpan<short>)block.Slice(i * 8, 8));

@@ -91,7 +91,7 @@ internal sealed class DvDemuxer : Demuxer
         start = IO.Position;
         if (IO.ReadExact(_buf.AsSpan(0, 3 * 80)) == 3 * 80)
         {
-            if (Timecode(_buf, p) is { } tc) Metadata["timecode"] = tc;
+            if (Timecode(_buf, p) is { } tc) Meta.Set(Metadata, "timecode", tc);
             else Log.Error("Detected timecode is invalid");
         }
         IO.Seek(start);

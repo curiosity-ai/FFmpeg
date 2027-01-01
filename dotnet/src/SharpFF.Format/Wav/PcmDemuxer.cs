@@ -43,6 +43,7 @@ public abstract class PcmDemuxerBase : Demuxer
         if (pos > (long.MaxValue - Math.Max(DataOffset, 0)) / ba) return false;
         pos *= ba;
         UpdateCurDts(st, MathUtil.Rescale(pos, st.TimeBase.Den, rate * st.TimeBase.Num));
+        if (IO.SeekWouldFail(pos + DataOffset)) return false;
         IO.Seek(pos + DataOffset);
         return true;
     }

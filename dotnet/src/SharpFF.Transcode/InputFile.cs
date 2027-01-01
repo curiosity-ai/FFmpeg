@@ -23,7 +23,7 @@ internal sealed class InputFile : IDisposable
     private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
     private int _loop;
-    private long _offsetDiscont, _lastTs = FFConst.NoPts, _duration;
+    private long _offsetDiscont, _lastTs, _duration; // like C, the first packet is compared with 0
     private Rational _durationTb = new(1, 1);
     private (long Ts, Rational Tb) _maxPts = (FFConst.NoPts, new(1, 1)), _minPts = (FFConst.NoPts, new(1, 1));
     private readonly Packet _pkt = new(), _filtered = new();
@@ -72,7 +72,7 @@ internal sealed class InputFile : IDisposable
                 if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
         Demuxer = global.Job is { } job && job.Sources.TryGetValue(o.Url, out var source) ? FormatRegistry.Open(source, o.Url, opts)
             : global.Job is { } j && j.Streams.TryGetValue(o.Url, out var stream) ? FormatRegistry.Open(stream, format, opts)
-            : FormatRegistry.Open(o.Url == "-" ? "pipe:" : o.Url, format, opts);
+            : FormatRegistry.Open(o.Url == "-" ? "fd:" : o.Url, format, opts);
         try
         {
             if (LacksData) throw IndexAtEnd();
@@ -199,6 +199,7 @@ internal sealed class InputFile : IDisposable
             b.Merge = e.Merge = new(b.St, e.St);
             (e.IsEnhancement, e.St.Discard) = (true, false);
         }
+        foreach (var p in Demuxer.Programs) p.Discard = !p.StreamIndexes.Exists(i => !Streams[i].St.Discard); // discard_unused_programs
         Finished = !Streams.Exists(static s => s.Used);
     }
 
@@ -554,7 +555,9 @@ internal sealed class InputStream : IDisposable
         }
         (f.TrimStart, f.TrimDuration) = File.Trim;
         (f.AutoRotate, f.Reinit, f.DropChanged) = (_autoRotate, _reinit, _dropChanged);
-        f.Fallback = _decoder.Par;
+        f.Fallback = _decoder.Par.Clone(); // as they are before the first packet
+        // some decoders here forget the format when they are opened, those of C keep the one that the stream analysis found
+        if (_isVideo && f.Fallback.PixelFormat == PixelFormat.None) f.Fallback.PixelFormat = Par.PixelFormat;
         f.DecoderTimeBase = St.TimeBase;
     }
 

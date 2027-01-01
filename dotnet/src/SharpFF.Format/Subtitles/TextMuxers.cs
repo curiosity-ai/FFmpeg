@@ -205,7 +205,7 @@ internal sealed class LrcMuxer() : SubtitleMuxer(CodecId.Subrip, CodecId.Text)
         _precision = Options.GetInt("precision", 2, 1, 6);
         for (int i = 0; i < _precision; i++) _fraction *= 10;
         st.SetTimeBase(1, 1000000);
-        if (FormatUtil.CreationTime(Metadata) is { } time) FormatUtil.SetTimestamp(Metadata, "creation_time", time);
+        FormatUtil.StandardizeCreationTime(Metadata);
         LrcDemuxer.ConvertKeys(Metadata, toNative: true);
         if (BitExact) Meta.Remove(Metadata, "ve");
         else Meta.Set(Metadata, "ve", "63.24.100");

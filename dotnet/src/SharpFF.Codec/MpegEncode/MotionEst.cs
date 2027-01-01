@@ -21,6 +21,8 @@ internal sealed partial class MpvContext
     }
 
     // ---- MotionEstContext
+    /// <summary>The search of a block overwrites the predictions of the blocks before it, as in C, and the score of all four includes that.</summary>
+    private bool _keepScratch;
     public bool MeSkip, PrePass, UnrestrictedMv;
     private int[] _coMv = new int[8], _directMv = new int[8]; // [block * 2 + xy]
     private uint _mapGeneration;
@@ -57,6 +59,8 @@ internal sealed partial class MpvContext
         _bidirMap = old._bidirMap;
         _source = old._source;
         _bidirPred = old._bidirPred;
+        (_predX, _predY, MeSkip) = (old._predX, old._predY, old.MeSkip);
+        (_prePenalty, _penalty, _subPenalty, _mbPenalty, _mvPen) = (old._prePenalty, old._penalty, old._subPenalty, old._mbPenalty, old._mvPen);
     }
 
     private bool NoRndHpel => NoRounding;
@@ -229,7 +233,7 @@ internal sealed partial class MpvContext
             }
             else
             {
-                if (type == Cmp.Sad && !NoRndHpel && !Snow && (flags & FlagChroma) == 0)
+                if (type == Cmp.Sad && !NoRndHpel && !Snow && !_keepScratch && (flags & FlagChroma) == 0)
                 {
                     // the same as interpolating into the scratch buffer first
                     return size == 0 ? MeCmp.Sad16Hpel(s0.B, s0.O, r0.B, ro, stride, h, dxy, false) : MeCmp.Sad8Hpel(s0.B, s0.O, r0.B, ro, stride, h, dxy, false);
@@ -1003,6 +1007,7 @@ internal sealed partial class MpvContext
     private int Mv4Search(int mx, int my, int shift)
     {
         int dminSum = 0, sx = 0, sy = 0, stride = _stride, ms = B8Stride;
+        _keepScratch = M.Opt.SubCmpFn != M.Opt.MbCmpFn;
         bool same = true, clip = UnrestrictedMv && (Width & 15) != 0 && (Height & 15) != 0;
         int[] p = _p;
         for (int i = 1; i < 4; i++)
@@ -1075,6 +1080,7 @@ internal sealed partial class MpvContext
             mv[xy] = new Vec(mx4, my4);
             if (mx4 != mx || my4 != my) same = false;
         }
+        _keepScratch = false;
         if (same) return int.MaxValue;
         if (M.Opt.SubCmpFn != M.Opt.MbCmpFn) dminSum += Compare(MbCmp, 0, New.B, New.O0 + MbX * 16 + MbY * 16 * stride, Scratch, 0, stride, 16);
         if (MbCmpChroma)

@@ -27,13 +27,12 @@ public static class RiffWriter
         return io.Position;
     }
 
-    /// <summary>ff_end_tag: pads to even size and patches the chunk size (when seekable).</summary>
+    /// <summary>ff_end_tag: pads to even size and patches the chunk size (if it can still be reached).</summary>
     public static void EndTag(IOWriter io, long start)
     {
         long pos = io.Position;
         if ((pos & 1) != 0) io.WriteByte(0);
-        if (!io.CanSeek) return;
-        io.Seek(start - 4);
+        if (!io.TrySeek(start - 4)) return;
         io.WriteU32LE((uint)(pos - start));
         io.Seek(pos + (pos & 1));
     }

@@ -82,4 +82,8 @@ public class Vp9Tests
         Fuzz.Run(Reference.Fate("vp9-test-vectors/vp90-2-16-intra-only.webm"), 45, maxFrames: 30);
         Fuzz.Run(Reference.Media("vpx-vp9-resize.webm", $"-i {Reference.Fate("vp9-test-vectors/vp90-2-05-resize.ivf")} -c copy"), 60);
     }
+
+    /// <summary>The whole header is checked before it changes anything: padding bits that are not zero leave the frame out.</summary>
+    [Fact]
+    public void DamagedHeader() => Reference.AssertDamagedSame("vp9-test-vectors/vp90-2-02-size-34x64.webm", "975:62", "-f framecrc");
 }

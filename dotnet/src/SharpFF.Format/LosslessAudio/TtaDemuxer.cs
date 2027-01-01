@@ -19,7 +19,7 @@ public sealed class TtaDemuxer : Demuxer
     public override void ReadHeader()
     {
         var leading = new Dictionary<string, string>();
-        var extra = Id3.ReadV2(IO, leading);
+        var extra = Id3.ReadV2(IO, leading, LegacyId3);
         Id3.ReadV1(IO, Metadata);
         var h = IO.ReadBytes(22);
         if (h.Length != 22 || !h.AsSpan().StartsWith("TTA1"u8)) throw SharpFFException.InvalidData("not a TTA file");

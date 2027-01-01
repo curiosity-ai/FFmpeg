@@ -71,7 +71,7 @@ internal abstract partial class CLib
         if ((c.FF.caps_internal & 256) == 0) // FF_CODEC_CAP_SETS_FRAME_PROPS
         {
             var p = c.@internal.last_pkt_props;
-            (f.pts, f.duration) = (p.pts, p.duration);
+            (f.pts, f.duration, f.PacketPosition, f.PacketSize) = (p.pts, p.duration, p.pos, p.size);
             if ((p.flags & 4) != 0) f.flags |= 4;
         }
         f.Trim ??= c.@internal.Trim;
@@ -84,6 +84,7 @@ internal abstract partial class CLib
         if (f.color_trc == 2) f.color_trc = c.color_trc;
         if (f.colorspace == 2) f.colorspace = c.colorspace;
         if (f.color_range == 0) f.color_range = c.color_range;
+        if (f.alpha_mode == 0) f.alpha_mode = c.alpha_mode;
         if (f.chroma_location == 0) f.chroma_location = c.chroma_sample_location;
         if (c.codec_type == 0)
         {

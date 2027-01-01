@@ -236,6 +236,7 @@ port differs. No crash or hang.
 - [x] 15 of the 18 fixed: order of tasks after an error and reading past the end of the slice (VVC), headers reading past the end and motion data of
   missing references (HEVC). For the other 3 C has no fixed result either: 12 runs gave 3 different ones, the pictures show old buffer content.
 - 36 newly damaged HEVC and VVC files afterwards: 31 identical (1 of them to C without SIMD), 4 where C is not repeatable, 1 differs
-- [ ] that one: `vvc-conformance/TILE_A_2.bit` with an error in the first picture, frames 1-3 differ
+- [x] that one: `vvc-conformance/TILE_A_2.bit` with an error in the first picture. C with its default threads gives other pictures in every run;
+  with `-threads 1` it is repeatable, and there the port is identical (4 damaged copies, 9 frames each)
 - C's output for damaged VVC depends on the number of CPUs (number of frame contexts), the port follows it. Checked with 4 CPUs; with one CPU
   cut `SUBPIC_A_3` and `SUBPIC_C_ERICSSON_1` still differ

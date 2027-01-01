@@ -96,6 +96,7 @@ internal sealed class FifoMuxer : Muxer
             if (_child.Mux.Streams.Count == 0) _child.CloneAll(this);
             _child.OpenFile();
             _child.WriteHeader();
+            _child.CheckOptions(_formatOptions);
         }
         if (header) return;
         if (p is null) { _child.Flush(); return; }
@@ -115,7 +116,7 @@ internal sealed class FifoMuxer : Muxer
         finally { _child.Close(); }
     }
 
-    private bool Recoverable(Exception e) => _recover && (_recoverAny || e is not SharpFFException { Code: ErrorCode.InvalidArgument or ErrorCode.NotSupported or ErrorCode.EndOfFile });
+    private bool Recoverable(Exception e) => _recover && (_recoverAny || e is not SharpFFException { Code: ErrorCode.InvalidArgument or ErrorCode.NotSupported or ErrorCode.NotImplemented or ErrorCode.EndOfFile });
 
     /// <summary>fifo_thread_recover: restarts the muxer until the packet is written; throws when it gives up.</summary>
     private void Recover(Packet? p, bool header, Exception error)

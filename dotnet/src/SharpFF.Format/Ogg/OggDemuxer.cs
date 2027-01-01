@@ -12,7 +12,7 @@ public sealed partial class OggDemuxer : Demuxer
 
     private static readonly OggMapping[] s_mappings =
     [
-        new OggSkeleton(), new OggSpeex(), new OggVorbis(), new OggTheora(), new OggFlac(), new OggOpus(), new OggVp8(),
+        new OggSkeleton(), new OggDirac(), new OggSpeex(), new OggVorbis(), new OggTheora(), new OggFlac(), new OggOpus(), new OggVp8(),
         new OggOldDirac(), new OggOldFlac(), new OgmVideo(), new OgmAudio(), new OgmText(), new OgmOld(),
     ];
 
@@ -106,7 +106,7 @@ public sealed partial class OggDemuxer : Demuxer
             return true;
         }
         if (Chapters.Find(c => c.Id == id) is not { } ch) return false;
-        ch.Metadata["title"] = title;
+        Meta.Set(ch.Metadata, "title", title);
         return true;
     }
 
@@ -475,7 +475,10 @@ public sealed partial class OggDemuxer : Demuxer
                 os.Private = null;
             }
             else if (os.Mapping is { } m && os.HeaderCount < m.HeaderCount)
+            {
                 Log.Warn($"Headers mismatch for stream {i}: expected {m.HeaderCount} received {os.HeaderCount}.");
+                if (Explode) throw SharpFFException.InvalidData("headers mismatch");
+            }
             if (os.StartGranule != OggStream.NoGranule) os.LastPts = Streams[i].StartTime = ToPts(i, os.StartGranule);
         }
         GetLength();

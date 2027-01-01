@@ -74,6 +74,7 @@ internal sealed partial class MovMuxer
                 continue;
             }
             var t = _streamTracks[i] = new() { St = Streams[i], Par = Streams[i].Par };
+            if (!grouped && t.Par.CodecId == CodecId.Timed_id3) continue; // written as event messages, without a track in the file
             _tracks.Add(t);
             if (grouped) (shared, t.Iamf, t.Tag) = (t, iamf, Fcc("iamf"));
         }
@@ -102,7 +103,7 @@ internal sealed partial class MovMuxer
                 {
                     if (j == g.MetadataIndex) continue;
                     var o = _streamTracks[g.StreamIndexes[j]];
-                    if (o.St != Streams[g.StreamIndexes[j]]) throw SharpFFException.InvalidArgument("a track reference group has a stream without a track");
+                    if (o.St != Streams[g.StreamIndexes[j]] || !_tracks.Contains(o)) throw SharpFFException.InvalidArgument("a track reference group has a stream without a track");
                     t.Sources.Add(_tracks.IndexOf(o));
                 }
             }

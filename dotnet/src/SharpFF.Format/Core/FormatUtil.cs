@@ -157,7 +157,8 @@ internal static class FormatUtil
     {
         if (timestamp < -DateTime.UnixEpoch.Ticks / 10 || timestamp > (DateTime.MaxValue - DateTime.UnixEpoch).Ticks / 10) return; // C goes beyond the years 1 to 9999
         long ticks = timestamp * 10 + DateTime.UnixEpoch.Ticks;
-        Meta.Set(d, key, new DateTime(ticks, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture));
+        var date = new DateTime(ticks, DateTimeKind.Utc);
+        Meta.Set(d, key, string.Create(CultureInfo.InvariantCulture, $"{date.Year}-{date:MM-dd'T'HH:mm:ss.ffffff'Z'}"));
     }
 
     /// <summary>ff_parse_creation_time_metadata: microseconds since 1970, or null.</summary>
@@ -170,6 +171,12 @@ internal static class FormatUtil
             Log.Warn($"Failed to parse creation_time {time}");
             return null;
         }
+    }
+
+    /// <summary>ff_standardize_creation_time.</summary>
+    public static void StandardizeCreationTime(Dictionary<string, string> d)
+    {
+        if (CreationTime(d) is { } time) SetTimestamp(d, "creation_time", time);
     }
 
     /// <summary>-strict: 2 very ... -2 experimental.</summary>

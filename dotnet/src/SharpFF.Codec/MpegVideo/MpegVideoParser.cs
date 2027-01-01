@@ -9,7 +9,7 @@ public sealed class MpegVideoParser : Parser
     private const uint PictureStart = 0x100, SliceMin = 0x101, SliceMax = 0x1af, SeqStart = 0x1b3, ExtStart = 0x1b5, SeqEnd = 0x1b7;
 
     private readonly FrameCombiner _combiner = new();
-    private uint _state = uint.MaxValue;
+    private uint _state;
     private int _found;               // frame_start_found
     private Rational _frameRate;
     private bool _progressiveSequence;
@@ -33,7 +33,7 @@ public sealed class MpegVideoParser : Parser
     public override void Reset()
     {
         _combiner.Reset();
-        _state = uint.MaxValue;
+        _state = 0;
         _found = 0;
     }
 

@@ -1,43 +1,30 @@
-// Port of libavcodec/av1_parser.c and of the header syntax it needs from cbs_av1.c and cbs_av1_syntax_template.c (LGPL-2.1-or-later).
+// Port of libavcodec/av1_parser.c and of cbs_av1_read_unit (LGPL-2.1-or-later).
+using SharpFF.Codec.Av1;
+using SharpFF.Codec.CPort;
 using SharpFF.Util;
+using static SharpFF.Codec.Av1.Av1;
 
 namespace SharpFF.Codec.Parsers;
 
 /// <summary>
-/// Reads sequence and frame headers of complete AV1 temporal units. A frame header is only read up to the render size: nothing that
-/// follows influences the parser output or the reference state it keeps.
+/// Reads the headers of complete AV1 temporal units. They are read to their end although the parser needs only the size: with an error
+/// anywhere C takes nothing from the unit.
 /// </summary>
 internal sealed class Av1Parser : Parser
 {
-    private const int NumRefs = 8, RefsPerFrame = 7, SelectTools = 2;
-    private const int FrameKey = 0, FrameInter = 1, FrameIntraOnly = 2, FrameSwitch = 3;
-
-    private sealed class Sequence
-    {
-        public int Profile, Level, Points, BufferRemovalLength, PresentationLength, WidthBits, HeightBits, MaxWidth, MaxHeight, DeltaIdLength, IdLength, OrderHintBits;
-        public int ForceScreenContent, ForceIntegerMv, BitDepth, SubX, SubY, Primaries, Transfer, Matrix;
-        public bool Reduced, DecoderModel, EqualInterval, FrameIds, Superres, Mono, FullRange;
-        public Rational FrameRate = new(0, 1);
-        public readonly int[] PointIdc = new int[32];
-        public readonly bool[] PointHasModel = new bool[32];
-    }
-
-    private struct RefState
-    {
-        public bool Valid;
-        public int Id, UpscaledWidth, Height, RenderWidth, RenderHeight, Type, BitDepth, OrderHint;
-    }
-
-    private Sequence? _seq;
-    private readonly RefState[] _refs = new RefState[NumRefs];
-    private readonly int[] _refIndex = new int[RefsPerFrame];
+    private readonly Av1Cbs _cbs = new();
+    private readonly BitCtx _bits = new();
+    private readonly AV1RawFrame _frame = new();
+    private readonly AV1RawTileGroup _tiles = new();
+    private byte[] _unit = new byte[HeaderSize + Padding];
+    /// <summary>More than the header of a frame can have; the tiles behind it are not copied.</summary>
+    private const int HeaderSize = 4096, Padding = 64;
     private byte[] _extraData = [];
     private bool _extraDataParsed;
-    private int _temporalId, _spatialId, _bitDepth;
 
-    // the last frame header
-    private int _type, _frameWidth, _frameHeight, _renderWidth, _renderHeight;
-    private bool _show, _showExisting, _hasFrame;
+    // the last visible frame of the packet
+    private (int Width, int Height, int RenderWidth, int RenderHeight) _size;
+    private bool _hasFrame;
 
     public Av1Parser() => PictureType = PictureType.None;
 
@@ -55,40 +42,54 @@ internal sealed class Av1Parser : Parser
 
     public override void ParseComplete(ReadOnlySpan<byte> data) => ParseComplete(data, out _);
 
+    /// <summary>AVCHROMA_LOC_*, which only the decoder sets; 0 when unknown.</summary>
+    internal int ChromaLocation => _cbs.SequenceHeader?.ColorConfig.ChromaSamplePosition switch { 1 => 1, 2 => 3, _ => 0 };
     /// <summary>The maximum frame size of the sequence.</summary>
-    internal (int Width, int Height) SequenceSize => _seq is { } s ? (s.MaxWidth, s.MaxHeight) : default;
+    internal (int Width, int Height) SequenceSize => _cbs.SequenceHeader is { } s ? (s.MaxFrameWidthMinus1 + 1, s.MaxFrameHeightMinus1 + 1) : default;
 
     /// <summary>False when the data is damaged; frame: there is one that has to be decoded.</summary>
     internal bool ParseComplete(ReadOnlySpan<byte> data, out bool frame)
     {
-        IsKey = null;
-        _hasFrame = false;
-        PictureType = PictureType.None;
         if (_extraData.Length > 0 && !_extraDataParsed)
         {
             _extraDataParsed = true;
             ReadOnlySpan<byte> e = _extraData;
-            if ((e[0] & 0x80) == 0) ReadUnits(e, false);
-            else if ((e[0] & 0x7f) == 1 && e.Length > 4) ReadUnits(e[4..], false);
+            if ((e[0] & 0x80) == 0) ReadUnits(e);
+            else if ((e[0] & 0x7f) == 1 && e.Length > 4) ReadUnits(e[4..]);
         }
-        bool ok = ReadUnits(data, true);
+        (IsKey, PictureType, _hasFrame, _size) = (null, PictureType.None, false, default);
+        bool ok = ReadUnits(data);
         frame = _hasFrame;
-        if (!ok || _seq is not { } s)
+        if (!ok || _cbs.SequenceHeader is not { } s)
         {
             (IsKey, PictureType) = (null, PictureType.None);
             return ok && !frame;
         }
 
         Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
+        if (_size.Width > 0)
+        {
+            (Par.Width, Par.Height) = (_size.Width, _size.Height);
+            Par.SampleAspectRatio = Rational.Reduce((long)_size.Height * _size.RenderWidth, (long)_size.Width * _size.RenderHeight);
+        }
+        var c = s.ColorConfig;
         // C takes the pixel format from its AV1 decoder, which does not know the RGB formats
-        Par.PixelFormat = Format(s);
-        (Par.Profile, Par.Level) = (s.Profile, s.Level);
-        (Par.ColorSpace, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorRange) = (s.Matrix, s.Primaries, s.Transfer, s.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg);
-        if (s.FrameRate.Num != 0) Par.FrameRate = s.FrameRate;
+        Par.PixelFormat = Format(c, s.SeqProfile == 2 && c.TwelveBit != 0 ? 12 : c.HighBitdepth != 0 ? 10 : 8);
+        (Par.Profile, Par.Level) = (s.SeqProfile, s.SeqLevelIdx[0]);
+        (Par.ColorSpace, Par.ColorPrimaries, Par.ColorTransfer) = (c.MatrixCoefficients, c.ColorPrimaries, c.TransferCharacteristics);
+        Par.ColorRange = c.ColorRange != 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
+        if (s.TimingInfoPresentFlag != 0) SetFrameRate(s.TimingInfo);
         return true;
     }
 
-    private static PixelFormat Format(Sequence s) => (s.Mono, s.SubX, s.SubY, s.BitDepth) switch
+    /// <summary>ff_av1_framerate.</summary>
+    private void SetFrameRate(AV1RawTimingInfo t)
+    {
+        long ticks = 1L + t.NumTicksPerPictureMinus1;
+        Par!.FrameRate = ticks < long.MaxValue / t.NumUnitsInDisplayTick ? Rational.Reduce(t.TimeScale, t.NumUnitsInDisplayTick * ticks) : new(0, 1);
+    }
+
+    private static PixelFormat Format(AV1RawColorConfig c, int depth) => (c.MonoChrome != 0, c.SubsamplingX, c.SubsamplingY, depth) switch
     {
         (true, _, _, 8) => PixelFormat.Gray, (true, _, _, 10) => PixelFormat.Gray10le, (true, _, _, _) => PixelFormat.Gray12le,
         (_, 0, _, 8) => PixelFormat.Yuv444p, (_, 0, _, 10) => PixelFormat.Yuv444p10le, (_, 0, _, _) => PixelFormat.Yuv444p12le,
@@ -97,7 +98,7 @@ internal sealed class Av1Parser : Parser
     };
 
     /// <summary>cbs_av1_split_fragment + cbs_av1_read_unit; false when the data is damaged.</summary>
-    private bool ReadUnits(ReadOnlySpan<byte> d, bool frames)
+    private bool ReadUnits(ReadOnlySpan<byte> d)
     {
         // C splits the whole fragment before it looks at the units
         for (var rest = d; !rest.IsEmpty;)
@@ -105,55 +106,88 @@ internal sealed class Av1Parser : Parser
             if (!UnitSize(rest, out _, out int total)) return false;
             rest = rest[total..];
         }
-        bool seenHeader = false;
-        while (!d.IsEmpty)
+        try
         {
-            UnitSize(d, out int start, out int total);
-            int type = d[0] >> 3 & 15;
-            bool extension = (d[0] & 4) != 0;
-            (_temporalId, _spatialId) = extension ? (d[1] >> 5, d[1] >> 3 & 3) : (0, 0);
-            var payload = d[start..total];
-            d = d[total..];
-            if (extension && type is not (1 or 2) && _seq is { } q && q.PointIdc[0] is not 0 and var idc && ((idc >> _temporalId & 1) == 0 || (idc >> (_spatialId + 8) & 1) == 0)) continue;
-            switch (type)
+            while (!d.IsEmpty)
             {
-                case 1:
-                    seenHeader = false;
-                    if (!ReadSequence(payload)) return false;
-                    break;
-                case 3 or 6 or 7: // frame header, frame, redundant frame header
-                    if (seenHeader) break; // a copy of the previous one
-                    if (!ReadFrameHeader(payload)) return false;
-                    seenHeader = type != 6 && !_showExisting;
-                    _hasFrame |= !_showExisting;
-                    if (frames && type != 7) Describe();
-                    break;
-                case 4: // tile group: assume the frame is complete
-                    seenHeader = false;
-                    break;
+                UnitSize(d, out int start, out int total);
+                if (!ReadUnit(d[..total], start)) return false;
+                d = d[total..];
             }
+            return true;
         }
-        return true;
+        catch (SharpFFException)
+        {
+            return false;
+        }
+    }
+
+    private bool ReadUnit(ReadOnlySpan<byte> d, int start)
+    {
+        int type = d[0] >> 3 & 15;
+        bool extension = (d[0] & 4) != 0;
+        (_cbs.TemporalId, _cbs.SpatialId) = extension ? (d[1] >> 5, d[1] >> 3 & 3) : (0, 0);
+        if (type is not (1 or 2 or 3 or 4 or 6 or 7)) return true;
+        if (extension && type is not (1 or 2) && _cbs.SequenceHeader is { } q && q.OperatingPointIdc[0] is not 0 and var idc &&
+            ((idc >> _cbs.TemporalId & 1) == 0 || (idc >> (_cbs.SpatialId + 8) & 1) == 0)) return true;
+
+        int size = type is 4 or 6 ? Math.Min(d.Length, HeaderSize) : d.Length;
+        if (_unit.Length < size + Padding) _unit = new byte[Math.Max(size + Padding, 2 * _unit.Length)];
+        d[..size].CopyTo(_unit);
+        _unit.AsSpan(size, Padding).Clear();
+        _bits.Init(new(_unit, 0), size * 8);
+        _bits.Index = start * 8;
+        _cbs.OutBits = _cbs.DerivedCount = 0;
+        switch (type)
+        {
+            case 1:
+                var seq = new AV1RawSequenceHeader();
+                if (Av1SequenceHeaderObu(_cbs, _bits, seq) < 0) return false;
+                _cbs.SequenceHeader = seq;
+                break;
+            case 2: Av1TemporalDelimiterObu(_cbs, _bits); break;
+            case 3 or 7:
+                bool copy = _cbs.SeenFrameHeader != 0;
+                if (Av1FrameHeaderObu(_cbs, _bits, _frame.Header, type == 7 ? 1 : 0) < 0) return false;
+                if (!copy) Describe(type);
+                break;
+            default:
+                if (type == 6)
+                {
+                    if (Av1FrameObu(_cbs, _bits, _frame) < 0) return false;
+                    Describe(type);
+                }
+                if (_cbs.SeenFrameHeader == 0 || _bits.Index >= _bits.SizeInBits || Av1TileGroupObu(_cbs, _bits, _tiles) < 0) return false;
+                return _bits.Index < _bits.SizeInBits;
+        }
+        if (d.Length == start) return true;
+        int left = _bits.SizeInBits - _bits.Index;
+        return left > 0 && Av1TrailingBits(_cbs, _bits, left) >= 0;
     }
 
     /// <summary>The body of the loop in av1_parser_parse.</summary>
-    private void Describe()
+    private void Describe(int type)
     {
-        if (!_show && !_showExisting) return;
-        Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
+        var h = _frame.Header;
+        bool existing = h.ShowExistingFrame != 0;
+        _hasFrame |= !existing;
+        if (type == 7 || h.ShowFrame == 0 && !existing) return;
         // the size of the last layer: of the decoder in C
-        (Par.Width, Par.Height) = (_frameWidth, _frameHeight);
-        Par.SampleAspectRatio = Rational.Reduce((long)_frameHeight * _renderWidth, (long)_frameWidth * _renderHeight);
-        if (_spatialId > 0) return;
-        IsKey = _type == FrameKey && !_showExisting;
-        PictureType = _type switch { FrameKey or FrameIntraOnly => PictureType.I, FrameInter => PictureType.P, _ => PictureType.SP };
+        _size = (h.FrameWidthMinus1 + 1, h.FrameHeightMinus1 + 1, h.RenderWidthMinus1 + 1, h.RenderHeightMinus1 + 1);
+        if (_cbs.SpatialId > 0) return;
+        IsKey = h.FrameType == AV1_FRAME_KEY && !existing;
+        PictureType = h.FrameType switch { AV1_FRAME_KEY or AV1_FRAME_INTRA_ONLY => PictureType.I, AV1_FRAME_INTER => PictureType.P, _ => PictureType.SP };
     }
 
     private static bool UnitSize(ReadOnlySpan<byte> d, out int start, out int total)
     {
         (start, total) = (1, 0);
-        if (d.IsEmpty || (d[0] & 0x80) != 0) return false;
-        if ((d[0] & 4) != 0) start++;
+        if (d.IsEmpty || (d[0] & 0x81) != 0) return false;
+        if ((d[0] & 4) != 0)
+        {
+            if (d.Length < 2 || (d[1] & 7) != 0) return false;
+            start++;
+        }
         ulong size = 0;
         if ((d[0] & 2) != 0)
         {
@@ -172,252 +206,12 @@ internal sealed class Av1Parser : Parser
         return true;
     }
 
-    private bool ReadSequence(ReadOnlySpan<byte> d)
-    {
-        var r = new BitReader(d);
-        var s = new Sequence { Profile = (int)r.Read(3) };
-        if (s.Profile > 2) return false;
-        r.Skip(1);
-        s.Reduced = r.ReadBit();
-        if (s.Reduced) s.Level = (int)r.Read(5);
-        else
-        {
-            int delayLength = 0;
-            if (r.ReadBit())
-            {
-                uint units = r.Read(32), scale = r.Read(32);
-                if (units == 0 || scale == 0) return false;
-                long ticks = 1;
-                s.EqualInterval = r.ReadBit();
-                if (s.EqualInterval)
-                {
-                    int zeros = 0;
-                    while (r.BitsLeft > 0 && !r.ReadBit()) zeros++;
-                    if (zeros >= 32) return false;
-                    ticks = 1L + ((1L << zeros) - 1) + (zeros > 0 ? r.Read(zeros) : 0);
-                }
-                if (ticks < long.MaxValue / units)
-                {
-                    var f = Rational.Reduce(scale, units * ticks);
-                    s.FrameRate = f;
-                }
-                s.DecoderModel = r.ReadBit();
-                if (s.DecoderModel)
-                {
-                    delayLength = (int)r.Read(5) + 1;
-                    if (r.Read(32) == 0) return false;
-                    s.BufferRemovalLength = (int)r.Read(5) + 1;
-                    s.PresentationLength = (int)r.Read(5) + 1;
-                }
-            }
-            bool initialDelay = r.ReadBit();
-            s.Points = (int)r.Read(5) + 1;
-            for (int i = 0; i < s.Points; i++)
-            {
-                s.PointIdc[i] = (int)r.Read(12);
-                int level = (int)r.Read(5);
-                if (i == 0) s.Level = level;
-                if (level > 7) r.Skip(1);
-                if (s.DecoderModel && r.ReadBit())
-                {
-                    s.PointHasModel[i] = true;
-                    r.Read(delayLength);
-                    r.Read(delayLength);
-                    r.Skip(1);
-                }
-                if (initialDelay && r.ReadBit()) r.Skip(4);
-            }
-        }
-        s.WidthBits = (int)r.Read(4) + 1;
-        s.HeightBits = (int)r.Read(4) + 1;
-        s.MaxWidth = (int)r.Read(s.WidthBits) + 1;
-        s.MaxHeight = (int)r.Read(s.HeightBits) + 1;
-        s.FrameIds = !s.Reduced && r.ReadBit();
-        if (s.FrameIds)
-        {
-            s.DeltaIdLength = (int)r.Read(4) + 2;
-            s.IdLength = (int)r.Read(3) + s.DeltaIdLength + 1;
-        }
-        r.Skip(3); // superblock size, filter intra, intra edge filter
-        s.ForceScreenContent = s.ForceIntegerMv = SelectTools;
-        if (!s.Reduced)
-        {
-            r.Skip(4); // compound, warped motion, dual filter
-            bool orderHint = r.ReadBit();
-            if (orderHint) r.Skip(2);
-            if (!r.ReadBit()) s.ForceScreenContent = r.ReadBit1();
-            if (s.ForceScreenContent > 0 && !r.ReadBit()) s.ForceIntegerMv = r.ReadBit1();
-            if (orderHint) s.OrderHintBits = (int)r.Read(3) + 1;
-        }
-        s.Superres = r.ReadBit();
-        r.Skip(2); // cdef, restoration
-
-        bool high = r.ReadBit();
-        s.BitDepth = !high ? 8 : s.Profile == 2 && r.ReadBit() ? 12 : 10;
-        s.Mono = s.Profile != 1 && r.ReadBit();
-        (s.Primaries, s.Transfer, s.Matrix) = r.ReadBit() ? ((int)r.Read(8), (int)r.Read(8), (int)r.Read(8)) : (2, 2, 2);
-        if (s.Mono) (s.FullRange, s.SubX, s.SubY) = (r.ReadBit(), 1, 1);
-        else if (s is { Primaries: 1, Transfer: 13, Matrix: 0 }) s.FullRange = true;
-        else
-        {
-            s.FullRange = r.ReadBit();
-            if (s.Profile == 0) (s.SubX, s.SubY) = (1, 1);
-            else if (s.Profile == 2)
-            {
-                if (s.BitDepth != 12) s.SubX = 1;
-                else
-                {
-                    s.SubX = r.ReadBit1();
-                    if (s.SubX != 0) s.SubY = r.ReadBit1();
-                }
-            }
-            if (s.SubX != 0 && s.SubY != 0) r.Skip(2);
-        }
-        r.Skip(s.Mono ? 1 : 2); // separate_uv_delta_q, film_grain_params_present
-        if (r.BitsLeft < 0) return false;
-        _seq = s;
-        _bitDepth = s.BitDepth;
-        return true;
-    }
-
-    /// <summary>uncompressed_header.</summary>
-    private bool ReadFrameHeader(ReadOnlySpan<byte> d)
-    {
-        if (_seq is not { } s) return false;
-        var r = new BitReader(d);
-        int refresh = 0xFF, id = 0, orderHint = 0;
-        bool resilient = false, sizeOverride = false;
-        (_type, _show, _showExisting) = (FrameKey, true, false);
-        if (!s.Reduced)
-        {
-            _showExisting = r.ReadBit();
-            if (_showExisting)
-            {
-                var f = _refs[(int)r.Read(3)];
-                if (!f.Valid) return false;
-                (_type, _show) = (f.Type, false);
-                (_frameWidth, _frameHeight, _renderWidth, _renderHeight) = (f.UpscaledWidth, f.Height, f.RenderWidth, f.RenderHeight);
-                if (_type != FrameKey) return true;
-                _bitDepth = f.BitDepth;
-                Array.Fill(_refs, f);
-                return true;
-            }
-            _type = (int)r.Read(2);
-            _show = r.ReadBit();
-            if (_show && s.DecoderModel && !s.EqualInterval) r.Read(s.PresentationLength);
-            if (!_show) r.Skip(1);
-            resilient = _type == FrameSwitch || _type == FrameKey && _show || r.ReadBit();
-        }
-        bool intra = _type is FrameKey or FrameIntraOnly, keyShown = _type == FrameKey && _show;
-        if (keyShown)
-            foreach (ref var f in _refs.AsSpan()) (f.Valid, f.OrderHint) = (false, 0);
-        r.Skip(1);
-        bool screenContent = s.ForceScreenContent == SelectTools ? r.ReadBit() : s.ForceScreenContent != 0;
-        if (screenContent && s.ForceIntegerMv == SelectTools) r.Skip(1);
-        if (s.FrameIds)
-        {
-            id = (int)r.Read(s.IdLength);
-            int diff = 1 << s.DeltaIdLength;
-            foreach (ref var f in _refs.AsSpan())
-                if (id > diff ? f.Id > id || f.Id < id - diff : f.Id > id && f.Id < (1 << s.IdLength) + id - diff) f.Valid = false;
-        }
-        sizeOverride = _type == FrameSwitch || !s.Reduced && r.ReadBit();
-        if (s.OrderHintBits > 0) orderHint = (int)r.Read(s.OrderHintBits);
-        if (!intra && !resilient) r.Skip(3);
-        if (s.DecoderModel && r.ReadBit())
-            for (int i = 0; i < s.Points; i++)
-            {
-                int idc = s.PointIdc[i];
-                if (s.PointHasModel[i] && (idc == 0 || (idc >> _temporalId & 1) != 0 && (idc >> (_spatialId + 8) & 1) != 0)) r.Read(s.BufferRemovalLength);
-            }
-        if (_type != FrameSwitch && !keyShown) refresh = (int)r.Read(8);
-        if ((!intra || refresh != 0xFF) && s.OrderHintBits > 0 && resilient)
-            foreach (ref var f in _refs.AsSpan())
-                if ((int)r.Read(s.OrderHintBits) != f.OrderHint) f.Valid = false;
-
-        if (!intra)
-        {
-            bool shortSignaling = s.OrderHintBits > 0 && r.ReadBit();
-            if (shortSignaling) SetFrameRefs(s, (int)r.Read(3), (int)r.Read(3), orderHint);
-            for (int i = 0; i < RefsPerFrame; i++)
-            {
-                if (!shortSignaling) _refIndex[i] = (int)r.Read(3);
-                if (s.FrameIds) r.Read(s.DeltaIdLength);
-            }
-        }
-        bool found = false;
-        if (!intra && sizeOverride && !resilient)
-            for (int i = 0; i < RefsPerFrame && !found; i++)
-            {
-                if (!r.ReadBit()) continue;
-                ref var f = ref _refs[_refIndex[i]];
-                if (!f.Valid) return false;
-                (_frameWidth, _frameHeight, _renderWidth, _renderHeight) = (f.UpscaledWidth, f.Height, f.RenderWidth, f.RenderHeight);
-                found = true;
-            }
-        if (!found)
-        {
-            (_frameWidth, _frameHeight) = sizeOverride ? ((int)r.Read(s.WidthBits) + 1, (int)r.Read(s.HeightBits) + 1) : (s.MaxWidth, s.MaxHeight);
-            if (s.Superres && r.ReadBit()) r.Skip(3);
-            (_renderWidth, _renderHeight) = r.ReadBit() ? ((int)r.Read(16) + 1, (int)r.Read(16) + 1) : (_frameWidth, _frameHeight);
-        }
-        if (r.BitsLeft < 0) return false;
-        for (int i = 0; i < NumRefs; i++)
-            if ((refresh >> i & 1) != 0)
-                _refs[i] = new()
-                {
-                    Valid = true, Id = id, UpscaledWidth = _frameWidth, Height = _frameHeight, RenderWidth = _renderWidth, RenderHeight = _renderHeight,
-                    Type = _type, BitDepth = _bitDepth, OrderHint = orderHint,
-                };
-        return true;
-    }
-
-    /// <summary>set_frame_refs.</summary>
-    private void SetFrameRefs(Sequence s, int last, int golden, int orderHint)
-    {
-        Span<int> hints = stackalloc int[NumRefs];
-        Span<bool> used = stackalloc bool[NumRefs];
-        used.Clear();
-        int current = 1 << (s.OrderHintBits - 1);
-        for (int i = 0; i < NumRefs; i++)
-        {
-            int diff = _refs[i].OrderHint - orderHint;
-            hints[i] = current + (diff & (current - 1)) - (diff & current);
-        }
-        _refIndex.AsSpan().Fill(-1);
-        (_refIndex[0], _refIndex[3]) = (last, golden);
-        used[last] = used[golden] = true;
-        int latest = hints[last], earliest = hints[golden], found = -1;
-
-        for (int i = 0; i < NumRefs; i++) // ALTREF
-            if (!used[i] && hints[i] >= current && (found < 0 || hints[i] >= latest)) (found, latest) = (i, hints[i]);
-        if (found >= 0) (_refIndex[6], used[found]) = (found, true);
-        for (int k = 4; k <= 5; k++) // BWDREF, ALTREF2
-        {
-            found = -1;
-            for (int i = 0; i < NumRefs; i++)
-                if (!used[i] && hints[i] >= current && (found < 0 || hints[i] < earliest)) (found, earliest) = (i, hints[i]);
-            if (found >= 0) (_refIndex[k], used[found]) = (found, true);
-        }
-        foreach (int k in (ReadOnlySpan<int>)[1, 2, 4, 5, 6])
-        {
-            if (_refIndex[k] >= 0) continue;
-            found = -1;
-            for (int i = 0; i < NumRefs; i++)
-                if (!used[i] && hints[i] < current && (found < 0 || hints[i] >= latest)) (found, latest) = (i, hints[i]);
-            if (found >= 0) (_refIndex[k], used[found]) = (found, true);
-        }
-        found = -1;
-        for (int i = 0; i < NumRefs; i++)
-            if (found < 0 || hints[i] < earliest) (found, earliest) = (i, hints[i]);
-        foreach (ref int x in _refIndex.AsSpan()) if (x < 0) x = found;
-    }
-
     public override void Reset()
     {
         // the parser is recreated after a seek in C
-        _seq = null;
+        _cbs.SequenceHeader = null!;
+        _cbs.SeenFrameHeader = 0;
         _extraDataParsed = false;
-        Array.Clear(_refs);
+        for (int i = 0; i < _cbs.Ref.Length; i++) _cbs.Ref[i] = new();
     }
 }

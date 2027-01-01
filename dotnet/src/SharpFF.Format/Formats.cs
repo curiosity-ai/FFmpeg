@@ -31,7 +31,7 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
-    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV and ASF demuxers skip frames for it, as in C.</summary>
+    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV, ASF, MOV, NUT and RM demuxers skip frames for it, as in C.</summary>
     public int DiscardLevel;
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;
@@ -76,6 +76,8 @@ public sealed class MediaProgram(int id)
     public List<int> StreamIndexes { get; } = [];
     public Dictionary<string, string> Metadata = [];
     public int PmtPid, PcrPid, PmtVersion = -1;
+    /// <summary>No stream of the program is wanted, so the demuxer can skip it.</summary>
+    public bool Discard;
     public long StartTime = FFConst.NoPts, EndTime = FFConst.NoPts;
     internal long WrapReference = FFConst.NoPts;
     internal int WrapBehavior;
@@ -125,7 +127,11 @@ public abstract partial class Demuxer : IDisposable
 {
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
+    internal bool LegacyId3 => (FormatFlags & FormatFlags.LegacyId3CommKeys) != 0;
     /// <summary>-err_detect; unlike decoders, demuxers check CRCs unless told otherwise.</summary>
     protected ErrorDetection Detect => ErrorDetectionOption.Get(Options, ErrorDetection.CrcCheck);
     protected bool Explode => (Detect & ErrorDetection.Explode) != 0;
@@ -180,8 +186,18 @@ public abstract partial class Demuxer : IDisposable
         }
     }
 
-    protected internal MediaStream NewStream()
+    private int _maxStreams = -1;
+    protected internal MediaStream NewStream() => TryNewStream() ?? throw new SharpFFException(ErrorCode.NoMemory, "No more streams are allowed");
+
+    /// <summary>avformat_new_stream: null when the limit of the option max_streams is reached.</summary>
+    protected internal MediaStream? TryNewStream()
     {
+        if (_maxStreams < 0) _maxStreams = Options.Int("max_streams", 1000, 0);
+        if (Streams.Count >= _maxStreams)
+        {
+            Log.Error($"Number of streams exceeds max_streams parameter ({_maxStreams}), see the documentation if you wish to increase it");
+            return null;
+        }
         var st = new MediaStream(Streams.Count);
         st.State.Info = new();
         Streams.Add(st);
@@ -228,7 +244,10 @@ public abstract class Muxer : IDisposable
     public List<MediaProgram> Programs { get; } = [];
     public IOWriter IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
@@ -238,6 +257,17 @@ public abstract class Muxer : IDisposable
     public bool AvoidNegativeTsUsePts;
     /// <summary>max_interleave_delta in microseconds: how long a stream without packets may hold up the others; 0 = until it has one.</summary>
     public long MaxInterleaveDelta = 10_000_000;
+    private bool? _flush;
+    /// <summary>
+    /// flush_if_needed: what is written cannot be changed any more if the output is not seekable. Without -flush_packets C flushes files when
+    /// 256 kB are waiting, which the buffer does here, and everything else after each packet.
+    /// </summary>
+    internal void FlushIfNeeded()
+    {
+        if (IO is not { } io) return;
+        int option = _flush is null ? Options.Int("flush_packets", -1, -1, 1) : 0;
+        if (_flush ??= option == 1 || (FormatFlags & FormatFlags.FlushPackets) != 0 || option != 0 && !io.CanSeek) io.Flush();
+    }
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
     /// <summary>AVFormatContext.duration: the length the output is limited to, in microseconds, or 0. Some headers have it.</summary>
@@ -252,6 +282,8 @@ public abstract class Muxer : IDisposable
 
     /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
     public virtual bool TsNonStrict => false;
+    /// <summary>AVFMT_NOTIMESTAMPS: packets may come without or in the wrong order of decoding times.</summary>
+    internal bool NoTimestamps;
     /// <summary>AVFMT_TS_NEGATIVE: when false, the caller shifts all streams so that the first decoding time is not negative.</summary>
     public virtual bool TsNegative => true;
     /// <summary>check_bitstream: the filter this stream needs, if any. Called for every packet of the stream until done is set.</summary>
@@ -287,7 +319,7 @@ public abstract class Muxer : IDisposable
             }
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw SharpFFException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
-            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
+            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && (long)a.Num * b.Den != (long)b.Num * a.Den && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw SharpFFException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
             if (RegisteredAs is not null) StreamLimits.Check(RegisteredAs, par, count);
             CheckTag(par);
@@ -334,6 +366,16 @@ public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCode
     /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
     public bool GlobalHeader => Name is "iamf" or "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
         or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk" or "ass" or "avif" or "lrc" or "mcc" or "rcwt" or "scc" or "ttml";
+
+    private static readonly HashSet<string> s_noTimestamps =
+    [
+        "ac3", "ac4", "adts", "adx", "amr", "aptx", "aptx_hd", "apv", "ass", "astc", "au", "avs2", "avs3", "cavsvideo", "chromaprint", "codec2", "codec2raw", "crc", "data",
+        "daud", "dfpwm", "dirac", "dnxhd", "dts", "eac3", "evc", "ffmetadata", "fits", "flac", "g722", "g723_1", "g726", "g726le", "gsm", "h261", "h263", "h264", "hevc", "iamf",
+        "ico", "ilbc", "image2", "image2pipe", "iterm2", "jpeg_mpf", "ktx", "latm", "lc3", "lcevc", "m4v", "microdvd", "mjpeg", "mlp", "mp2", "mp3", "mpeg1video", "mpeg2video",
+        "mpjpeg", "mxf", "mxf_d10", "mxf_opatom", "null", "obu", "oma", "pdv", "rawvideo", "rso", "sbc", "sox", "spdif", "truehd", "vc1", "voc", "vvc", "wv",
+    ];
+    /// <summary>AVFMT_NOTIMESTAMPS.</summary>
+    internal bool NoTimestamps => s_noTimestamps.Contains(Name);
 }
 
 public static class FormatRegistry
@@ -385,9 +427,9 @@ public static class FormatRegistry
             info ??= Probe(io, url, out score) ?? throw SharpFFException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
+            OptionLimits.Check(d.Options, info.Name, false);
             d.ProbeScore = score;
             d.SetForcedCodecs();
-            CheckOptions(d.Options);
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;
@@ -404,21 +446,6 @@ public static class FormatRegistry
         }
     }
 
-    /// <summary>Options of several demuxers that the headers or packets may not need: C rejects wrong values before it reads anything.</summary>
-    private static void CheckOptions(CodecOptions o)
-    {
-        if (o.Count == 0) return;
-        o.GetInt("raw_packet_size", 1, 1, int.MaxValue);
-        o.GetInt("stride", 0, 0, int.MaxValue);
-        o.GetInt("start_number", 0);
-        o.GetInt("start_number_range", 1, 1, int.MaxValue);
-        o.GetInt("pattern_type", 0, 0, int.MaxValue, "glob_sequence", "glob", "sequence", "none");
-        o.GetInt("ts_from_file", 0, 0, 2, "none", "sec", "ns");
-        foreach (string name in (ReadOnlySpan<string>)["loop", "usetoc", "eia608_extract", "export_path_metadata", "export_xmp", "ignore_loop", "merge_alpha", "strict_mime_boundary", "timestamp_map", "usebgcolor"]) o.GetBool(name, 0);
-        if (o.TryGetValue("video_size", out var size)) ParseUtils.VideoSize(size);
-        if (o.TryGetValue("subfps", out var rate) && ParseUtils.Ratio(rate, int.MaxValue) is var r && (r.Num < 0 || r.Den < 0)) throw SharpFFException.OutOfRange($"Value {rate} for parameter 'subfps' out of range");
-    }
-
     /// <summary>avformat_open_input on a reader of a demuxer that contains demuxers. It belongs to the result, also when this fails.</summary>
     internal static Demuxer OpenNested(IOReader io, string url, DemuxerInfo info, CodecOptions options, bool analyze, Action<Demuxer>? prepare = null)
     {
@@ -427,6 +454,7 @@ public static class FormatRegistry
         try
         {
             prepare?.Invoke(d);
+            OptionLimits.Check(d.Options, info.Name, false);
             d.ReadHeader();
             d.HeaderDone();
             if (analyze) d.Analyze();
@@ -510,13 +538,10 @@ public static class FormatRegistry
     private static Muxer CreateMuxer(MuxerInfo info, IOWriter io, string url, CodecOptions? options)
     {
         var m = info.Create();
-        (m.IO, m.Url, m.Options) = (io, url, options ?? []);
-        if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
-        m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
-        {
-            "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,
-            var x => throw SharpFFException.InvalidArgument($"invalid avoid_negative_ts '{x}'"),
-        };
+        (m.IO, m.Url, m.Options, m.NoTimestamps) = (io, url, options ?? [], info.NoTimestamps);
+        OptionLimits.Check(m.Options, info.Name, true);
+        m.MaxInterleaveDelta = m.Options.Long("max_interleave_delta", m.MaxInterleaveDelta, 0);
+        m.AvoidNegativeTs = m.Options.Enum("avoid_negative_ts", -1, ("auto", -1), ("disabled", 0), ("make_non_negative", 1), ("make_zero", 2));
         return m;
     }
 }

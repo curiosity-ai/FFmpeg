@@ -103,6 +103,15 @@ internal sealed partial class MovDemuxer
         pb.ReadU16BE();
     }
 
+    private void ReadVmhd(IOReader pb)
+    {
+        pb.ReadU32BE();
+        int mode = pb.ReadU16BE();
+        if (LastStream is not { Par.CodecType: MediaType.Video } st) return;
+        st.Par.AlphaMode = mode switch { 0x100 => 2, 0x102 => 1, _ => 0 };
+        if (mode is not (0 or 0x40 or 0x100 or 0x102)) Log.Warn($"Unhandled graphics mode: 0x{mode:x}");
+    }
+
     private void ReadTkhd(IOReader pb)
     {
         if (LastStream is not { } st) return;
@@ -297,7 +306,9 @@ internal sealed partial class MovDemuxer
         sc.StblIndexEntries = st.PacketIndex.Count;
         UpdateSampleDurations(st, sc);
         if (sc.Iamf is not null) UpdateIamfStreams(st, sc);
-        sc.Readable = true;
+        if (sc.DataPaths is { } paths && (uint)(sc.DrefId - 1) < (uint)paths.Count && paths[sc.DrefId - 1] is { } path)
+            Log.Warn($"Skipped opening external track: stream {st.Index}, alias: path='{path}'. External tracks are not supported.");
+        else sc.Readable = true;
 
         var par = st.Par;
         if (par.CodecType == MediaType.Video)

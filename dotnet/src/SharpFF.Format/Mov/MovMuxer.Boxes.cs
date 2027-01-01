@@ -377,7 +377,9 @@ internal sealed partial class MovMuxer
             pb.WriteU32BE(20);
             pb.WriteTag("vmhd");
             pb.WriteU32BE(1);
-            pb.WriteU64BE(0); // graphics mode "copy": CodecParameters has no alpha mode
+            pb.WriteU16BE((ushort)(t.Mode == Mode.Mov ? t.Par.AlphaMode switch { 1 => 0x102, 2 => 0x100, _ => 0 } : 0)); // mov_graphics_mode
+            pb.WriteU16BE(0);
+            pb.WriteU32BE(0);
         }
         else if (t.Par.CodecType == MediaType.Audio)
         {
@@ -876,6 +878,7 @@ internal sealed partial class MovMuxer
         }
         if (mp4 && !(fragment && baseMoof)) pb.WriteTag("mp41");
         if (Has(MovFlags.Dash) && Has(MovFlags.GlobalSidx)) pb.WriteTag("dash");
+        // C also has the brand aid3, for files with timed ID3, but looks for it in the tracks, where such streams never are
         End(pb, pos);
     }
 

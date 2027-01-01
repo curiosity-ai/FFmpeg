@@ -5,10 +5,10 @@ using SharpFF.Util;
 
 namespace SharpFF.Transcode;
 
-/// <summary>-color_primaries, -color_trc, -colorspace, -color_range and -chroma_sample_location, for decoders and encoders.</summary>
+/// <summary>-color_primaries, -color_trc, -colorspace, -color_range, -chroma_sample_location and -alpha_mode, for decoders and encoders.</summary>
 internal static class ColorOptions
 {
-    public static readonly string[] Names = ["color_primaries", "color_trc", "colorspace", "color_range", "chroma_sample_location"];
+    public static readonly string[] Names = ["color_primaries", "color_trc", "colorspace", "color_range", "chroma_sample_location", "alpha_mode"];
 
     // position = value; several names of one value are separated by |
     private static readonly string[] s_primaries = ["", "bt709", "unknown|unspecified", "", "bt470m", "bt470bg", "smpte170m", "smpte240m", "film", "bt2020",
@@ -21,6 +21,8 @@ internal static class ColorOptions
     private static readonly string[] s_ranges = ["unknown|unspecified", "tv|mpeg|limited", "pc|jpeg|full"];
     private static readonly string[] s_locations = ["unknown|unspecified", "left", "center", "topleft", "top", "bottomleft", "bottom"];
 
+    private static readonly string[] s_alphaModes = ["unknown|unspecified", "premultiplied", "straight"];
+
     /// <summary>The value of one of the options, null if it is not set.</summary>
     public static int? Get(CodecOptions options, string name)
     {
@@ -31,6 +33,7 @@ internal static class ColorOptions
             "color_trc" => (s_transfers, 1),
             "colorspace" => (s_spaces, 0),
             "color_range" => (s_ranges, 0),
+            "alpha_mode" => (s_alphaModes, 0),
             _ => (s_locations, 0),
         };
         for (int i = 0; i < names.Length; i++)
@@ -50,6 +53,7 @@ internal static class ColorOptions
         if (Get(options, "colorspace") is { } s) par.ColorSpace = s;
         if (Get(options, "color_range") is { } r) par.ColorRange = (ColorRange)r;
         if (Get(options, "chroma_sample_location") is { } l) par.ChromaLocation = l;
+        if (Get(options, "alpha_mode") is { } a) par.AlphaMode = a;
         return par;
     }
 

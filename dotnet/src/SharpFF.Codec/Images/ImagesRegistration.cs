@@ -16,7 +16,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("webp", CodecId.Webp, static (p, o) => new WebpDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("webp_anim", CodecId.Webp_anim, static (p, o) => new WebpAnimDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("tiff", CodecId.Tiff, static (p, o) => new TiffDecoder(p, o)) { IndependentFrames = true });
-        CodecRegistry.Add(new EncoderInfo("png", CodecId.Png, static (p, t, o) => new PngEncoder(p, t, o), PngEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("png", CodecId.Png, static (p, t, o) => new PngEncoder(p, t, o), PngEncoder.Formats) { AlphaModes = [2] });
         CodecRegistry.Add(new EncoderInfo("bmp", CodecId.Bmp, static (p, t, o) => new BmpEncoder(p, t, o), BmpEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("targa", CodecId.Targa, static (p, t, o) => new TargaEncoder(p, t, o), TargaEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("qoi", CodecId.Qoi, static (p, t, o) => new QoiEncoder(p, t, o), QoiEncoder.Formats));

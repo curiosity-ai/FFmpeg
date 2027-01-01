@@ -298,9 +298,9 @@ internal sealed partial class MovDemuxer
     }
 
     /// <summary>mov_add_stsd_side_data: palette and extradata changes.</summary>
-    private static void AddStsdSideData(MovTrack sc, SampleDescription? desc, Packet pkt)
+    private void AddStsdSideData(MovTrack sc, SampleDescription? desc, Packet pkt)
     {
-        if (desc is null || pkt.Size == 0) return;
+        if (desc is null || pkt.Size == 0 || (pkt.Flags & PacketFlags.Corrupt) != 0 && (FormatFlags & FormatFlags.DiscardCorrupt) != 0) return;
         if (desc.Palette is { } pal && pal != sc.LastPalette && (sc.LastPalette is null || !pal.AsSpan().SequenceEqual(sc.LastPalette)))
             pkt.SetSideData(PacketSideDataType.Palette, pal.AsSpan().ToArray());
         if (desc != sc.LastStsd)
@@ -437,28 +437,37 @@ internal sealed partial class MovDemuxer
         }
         if (!have)
         {
-            if (!IO.CanReach(e.Pos))
+            try
             {
-                if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
-                throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
+                if (!IO.CanReach(e.Pos))
+                {
+                    if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
+                    throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
+                }
+                if (e.Pos < 0) throw SharpFFException.InvalidData("invalid sample position");
+                IO.Seek(e.Pos);
+                if (st.DiscardLevel == 32 && (e.Flags & IndexFlags.Keyframe) == 0) return false;
+                if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
+                {
+                    if (!ReadEia608(IO, pkt, e.Size)) throw SharpFFException.InvalidData("invalid c608 sample");
+                }
+                else if (sc.Iamf is not null)
+                {
+                    FinalizePacket(st, sc, e, current.Index, trim, pkt);
+                    return ReadIamfSample(sc, pkt, e.Size);
+                }
+                else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
+                else
+                {
+                    int size = e.Size;
+                    if (st.Par.CodecId == CodecId.Apv && size > 4) size = (int)Math.Min(IO.ReadU32BE(), (uint)size - 4);
+                    if (!IO.ReadPacket(pkt, size)) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
+                }
             }
-            if (e.Pos < 0 || e.Size < 0) throw SharpFFException.InvalidData("invalid sample position");
-            IO.Seek(e.Pos);
-            if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
-            {
-                if (!ReadEia608(IO, pkt, e.Size)) throw SharpFFException.InvalidData("invalid c608 sample");
-            }
-            else if (sc.Iamf is not null)
-            {
-                FinalizePacket(st, sc, e, current.Index, trim, pkt);
-                return ReadIamfSample(sc, pkt, e.Size);
-            }
-            else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
-            else
-            {
-                int size = e.Size;
-                if (st.Par.CodecId == CodecId.Apv && size > 4) size = (int)Math.Min(IO.ReadU32BE(), (uint)size - 4);
-                if (!IO.ReadPacket(pkt, size)) throw new SharpFFException(ErrorCode.EndOfFile, "End of file");
+            catch (SharpFFException ex) when (ex.Code != ErrorCode.EndOfFile && !IO.Eof)
+            {   // should_retry: the next call tries the same sample again
+                sc.Current = current;
+                throw;
             }
         }
         if (bufferPreroll)

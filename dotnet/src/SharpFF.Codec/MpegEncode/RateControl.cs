@@ -117,7 +117,7 @@ internal abstract partial class MpvEnc
         return Math.Exp(q);
     }
 
-    private double RcQScale(in RcEntry r, double rateFactor)
+    private double RcQScale(in RcEntry r, double rateFactor, int frame)
     {
         int type = r.NewPictType;
         double mbNum = Main.MbNum;
@@ -149,6 +149,11 @@ internal abstract partial class MpvEnc
         bits *= rateFactor;
         if (bits < 0.0) bits = 0.0;
         bits += 1.0;
+        foreach (var o in Opt.RcOverride)
+        {
+            if (frame < o.Start || frame > o.End) continue;
+            if (o.QScale != 0) bits = Qp2Bits(r, o.QScale); else bits *= o.Factor;
+        }
         double q = Bits2Qp(r, bits);
         if (type == 1 && Opt.IQFactor < 0.0) q = -q * Opt.IQFactor + Opt.IQOffset;
         else if (type == 3 && Opt.BQFactor < 0.0) q = -q * Opt.BQFactor + Opt.BQOffset;
@@ -189,7 +194,7 @@ internal abstract partial class MpvEnc
             _bufferIndex = Opt.BufferSize / 2;
             for (int i = 0; i < n; i++)
             {
-                qscale[i] = RcQScale(_rcEntries[i], rateFactor);
+                qscale[i] = RcQScale(_rcEntries[i], rateFactor, i);
                 _lastQScaleFor[_rcEntries[i].PictType] = qscale[i];
             }
             for (int i = Math.Max(0, n - 300); i < n; i++) qscale[i] = DiffLimitedQ(_rcEntries[i], qscale[i]);
@@ -294,7 +299,7 @@ internal abstract partial class MpvEnc
                     r.PTexBits = (int)(bits * 0.9); // pict_type is still unset in C, so that every entry is treated as a P picture
                     r.MvBits = (int)(bits * 0.1);
                     CountEntry(r);
-                    RcQScale(r, _pass1WantedBits / _pass1RcEqSum);
+                    RcQScale(r, _pass1WantedBits / _pass1RcEqSum, i);
                     _pass1WantedBits += Opt.BitRate / Fps;
                 }
         }
@@ -408,7 +413,8 @@ internal abstract partial class MpvEnc
         {
             float nq = (float)(q * _cplxTab[i] / _bitsTab[i]);
             if (naq) nq *= bitsSum / cplxSum;
-            int iq = (int)(nq + 0.5);
+            double rounded = nq + 0.5; // naq can leave the range of int, which gives the smallest int in C
+            int iq = rounded is > -2147483649.0 and < 2147483648.0 ? (int)rounded : int.MinValue;
             s.LambdaTable[i % w + i / w * s.MbStride] = iq > qmax ? qmax : iq < qmin ? qmin : iq;
         }
 
@@ -465,7 +471,7 @@ internal abstract partial class MpvEnc
                 r.MvBits = (int)(bits * 0.1);
             }
             CountEntry(r);
-            q = (float)RcQScale(r, _pass1WantedBits / _pass1RcEqSum * comp);
+            q = (float)RcQScale(r, _pass1WantedBits / _pass1RcEqSum * comp, number);
             q = (float)DiffLimitedQ(r, q);
             if (type == 2 || IntraOnly)
             {

@@ -34,7 +34,7 @@ internal sealed partial class FlvDemuxer
     {
         foreach (var k in Metadata.Keys)
             if (k.Equals(key, StringComparison.OrdinalIgnoreCase)) { Metadata.Remove(k); break; }
-        Metadata[key] = value;
+        Meta.Set(Metadata, key, value);
     }
 
     private void AddKeyframesIndex()
@@ -73,7 +73,7 @@ internal sealed partial class FlvDemuxer
     private int ParseKeyframesIndex(long maxPos)
     {
         long initial = IO.Position;
-        if (_keyframeTimes is not null) return Ok;
+        if (_keyframeTimes is not null || (FormatFlags & FormatFlags.IgnoreIndex) != 0) return Ok;
         long[]? times = null, positions = null;
         int ret = Unsupported;
         bool valid = true;

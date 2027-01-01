@@ -187,6 +187,18 @@ public abstract partial class Demuxer
         return back ? posMin : posMax;
     }
 
+    /// <summary>A read error ends the search for a position like the end of the file.</summary>
+    private bool ReadOn(Packet pkt)
+    {
+        try { return ReadFrame(pkt); }
+        catch (SharpFFException e)
+        {
+            Log.Verbose($"reading ahead stopped: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
+    }
+
     private bool SeekGeneric(int stream, long ts, SeekFlags flags)
     {
         var st = Streams[stream];
@@ -203,7 +215,7 @@ public abstract partial class Demuxer
             else IO.Seek(DataOffset);
             int nonKey = 0;
             using var pkt = new Packet();
-            while (ReadFrame(pkt))
+            while (ReadOn(pkt))
             {
                 if (pkt.StreamIndex == stream && pkt.Dts > ts && (pkt.IsKey || nonKey++ > 1000 && st.Par.CodecId != CodecId.Cdgraphics)) break;
                 pkt.Unref();

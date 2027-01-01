@@ -71,8 +71,8 @@ public static class FlacPicture
         var st = newStream();
         (st.Par.CodecType, st.Par.CodecId, st.Par.Width, st.Par.Height) = (MediaType.Video, id, width, height);
         st.Disposition |= Disposition.AttachedPic;
-        st.Metadata["comment"] = PictureTypes[type];
-        if (desc is not null) st.Metadata["title"] = desc;
+        Meta.Set(st.Metadata, "comment", PictureTypes[type]);
+        if (desc is not null) Meta.Set(st.Metadata, "title", desc);
         pkt.StreamIndex = st.Index;
         pkt.Flags |= PacketFlags.Key;
         st.AttachedPic = pkt;

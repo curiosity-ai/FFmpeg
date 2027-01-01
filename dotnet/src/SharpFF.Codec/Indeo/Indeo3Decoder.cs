@@ -16,7 +16,7 @@ internal sealed class Indeo3Decoder : PictureDecoder
 {
     private const int StripWidthLuma = 40, StripWidthChroma = 10, MaxDepth = 20;
     /// <summary>Flags of a frame: BS_*.</summary>
-    private const int Pixels8Bit = 2, HalfVectors = 0x30, BufferShift = 9;
+    private const int Pixels8Bit = 2, KeyFrame = 4, NonReference = 1 << 8, HalfVectors = 0x30, BufferShift = 9;
 
     /// <summary>What the two bits of a tree node say. The last two mean something else in either part of the tree.</summary>
     private const int SplitHeight = 0, SplitWidth = 1, IntraOrCopy = 2, VectorOrData = 3;
@@ -142,6 +142,8 @@ internal sealed class Indeo3Decoder : PictureDecoder
         return true;
     }
 
+    protected override bool HandlesSkipFrame => true;
+
     /// <summary>decode_frame_headers: finds the data of the planes, relative to the second header; false if there is none.</summary>
     private bool ReadHeaders(ReadOnlySpan<byte> data, Span<int> starts, Span<int> ends)
     {
@@ -179,6 +181,7 @@ internal sealed class Indeo3Decoder : PictureDecoder
         r.Copy(_alternatives);
         if ((flags & Pixels8Bit) != 0) throw SharpFFException.NotSupported("8-bit pixel format");
         if ((flags & HalfVectors) != 0) throw SharpFFException.NotSupported("Halfpel motion vectors");
+        if ((flags & NonReference) != 0 && SkipFrame >= CodecOptions.DiscardNonRef || (flags & KeyFrame) == 0 && SkipFrame >= CodecOptions.DiscardNonKey) return false;
         _current = flags >> BufferShift & 1;
         return true;
     }

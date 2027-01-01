@@ -128,13 +128,18 @@ public static class OptionText
     public static long Long(this CodecOptions o, string name, long def, long min = long.MinValue, long max = long.MaxValue)
     {
         if (!o.TryGetValue(name, out var s)) return def;
-        if (!long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long v)) v = (long)ParseUtils.Number(s);
+        if (!long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long v)) v = (long)Math.Round(Expr.Parse(s).Eval());
         return v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
     }
 
     public static int Int(this CodecOptions o, string name, int def, int min = int.MinValue, int max = int.MaxValue) => (int)o.Long(name, def, min, max);
     /// <summary>AV_OPT_TYPE_DURATION: microseconds.</summary>
-    public static long Duration(this CodecOptions o, string name, long def) => o.TryGetValue(name, out var s) ? ParseUtils.Duration(s) : def;
+    public static long Duration(this CodecOptions o, string name, long def, long min = 0, long max = long.MaxValue)
+    {
+        if (!o.TryGetValue(name, out var s)) return def;
+        long v = ParseUtils.Duration(s);
+        return v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
+    }
 
     /// <summary>AV_OPT_TYPE_FLAGS: "a+b" replaces the default, "+a-b" changes it. Names are "name=value" pairs separated by blanks.</summary>
     public static int Flags(this CodecOptions o, string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
@@ -148,19 +153,35 @@ public static class OptionText
             while (p < s.Length && s[p] is not ('+' or '-')) p++;
             string word = s[start..p];
             int bits = 0;
-            bool found = int.TryParse(word, out bits);
+            bool found = false;
             foreach (var (n, value) in names)
                 if (n == word) (bits, found) = (value, true);
-            if (!found) throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{word}'");
+            if (!found) bits = Constant(word);
             v = op switch { '+' => v | bits, '-' => v & ~bits, _ => bits };
         }
         return v;
     }
 
+    /// <summary>The value of a name, or a number from the lowest to the highest value of the names and the default.</summary>
     public static int Enum(this CodecOptions o, string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
+    {
+        var (min, max) = (def, def);
+        foreach (var (_, value) in names) (min, max) = (Math.Min(min, value), Math.Max(max, value));
+        return o.Enum(name, def, (min, max), names);
+    }
+
+    public static int Enum(this CodecOptions o, string name, int def, (int Min, int Max) range, params ReadOnlySpan<(string Name, int Value)> names)
     {
         if (!o.TryGetValue(name, out var s)) return def;
         foreach (var (n, value) in names) if (n == s) return value;
-        return int.TryParse(s, out int v) ? v : throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{s}'");
+        int v = Constant(s);
+        return v >= range.Min && v <= range.Max ? v : throw SharpFFException.OutOfRange($"Value {v} for parameter '{name}' out of range [{range.Min} - {range.Max}]");
+    }
+
+    /// <summary>The value of an option with named constants that is not one of the names: a number in any form that av_expr_parse reads.</summary>
+    internal static int Constant(string s)
+    {
+        try { return (int)Math.Round(Expr.Parse(s).Eval()); }
+        catch (SharpFFException) { throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{s}'"); }
     }
 }

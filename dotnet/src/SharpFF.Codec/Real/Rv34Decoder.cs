@@ -146,6 +146,7 @@ internal sealed class Rv34Decoder : Decoder
     private int _lastPts, _nextPts;
     private long _pts, _duration, _position;
     private int _size;
+    private Packet? _packet;
     private PtsCorrection _ptsCorrection = new();
 
     public Rv34Decoder(CodecParameters par, CodecOptions options, bool rv30) : base(par, options)
@@ -185,6 +186,8 @@ internal sealed class Rv34Decoder : Decoder
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
+        f.Flags = f.Flags & ~FrameFlags.Discard | PacketDiscardFlag;
+        if (_packet is not null) CopySideData(f, _packet);
     }
 
     private void Emit(Frame src, long dts, MpvPicture? p = null)
@@ -193,7 +196,7 @@ internal sealed class Rv34Decoder : Decoder
         f.Ref(src);
         if (p is not null) SideDataExport.Add(f, _r.S, p, _exportVectors, _exportQuantisers);
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
     }
 
@@ -223,11 +226,14 @@ internal sealed class Rv34Decoder : Decoder
     private static int Distance(int a, int b) => a - b + 8192 & 0x1FFF;
 
     /// <summary>ff_rv34_decode_frame.</summary>
+    protected override bool HandlesSkipFrame => true;
+
     protected override void Decode(Packet packet)
     {
         var (r, a, si) = (_r, _avctx, _si);
         var s = r.S;
         (_pts, _duration, _position, _size) = (packet.Pts, packet.Duration, packet.Position, packet.Size);
+        _packet = packet;
         HPtr<byte> buf = packet.Pointer;
         int size = packet.Size;
         if (size == 0) return;
@@ -242,6 +248,7 @@ internal sealed class Rv34Decoder : Decoder
         InitGetBits8(r.Gb, buf + offset, size - offset);
         if (Rv34.ParseHeader(r, si) < 0 || si.Start != 0) throw SharpFFException.InvalidData("First slice header is incorrect");
         bool faultyB = s.LastPic.PtrOrNull is null && si.Type == AV_PICTURE_TYPE_B;
+        if (Skips((PictureType)si.Type)) return;
         if (r.MbNumLeft > 0) s.Er.FrameEnd(); // the last frame was not complete
         if (s.Width != si.Width || s.Height != si.Height)
         {

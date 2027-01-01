@@ -20,6 +20,7 @@ internal sealed class WebmChunkMuxer : Muxer
 
     public override void WriteHeader()
     {
+        if (Image2Demuxer.FrameFileName(Url, 0, false) is null) throw SharpFFException.InvalidArgument($"Invalid chunk filename template '{Url}'");
         if (Streams.Count != 1) throw SharpFFException.InvalidArgument("webm_chunk supports exactly one stream");
         string header = Options.Text("header") ?? throw SharpFFException.InvalidArgument("No header filename provided");
         (_duration, _index) = (Options.Int("audio_chunk_duration", 5000, 0), Options.Int("chunk_start_index", 0, 0));
@@ -69,7 +70,7 @@ internal sealed class WebmChunkMuxer : Muxer
             if (_prevPts != FFConst.NoPts) _written += MathUtil.RescaleQ(pkt.Pts - _prevPts, st.TimeBase, new(1, 1000));
             _prevPts = pkt.Pts;
         }
-        if (!_open || st.Par.CodecType == MediaType.Video && pkt.IsKey || audio && _written >= _duration)
+        if (!_open || st.Par.CodecType == MediaType.Video && pkt.IsKey || audio && (ulong)_written >= (ulong)_duration)
         {
             _written = 0;
             End(true);

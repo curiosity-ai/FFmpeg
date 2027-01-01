@@ -188,8 +188,8 @@ internal sealed class VobSubDemuxer : Demuxer
                     _queues.Add(new SubtitleQueue { SortByPosition = true, KeepDuplicates = true });
                     (st.Id, st.Par.CodecType, st.Par.CodecId) = (id, MediaType.Subtitle, CodecId.Dvd_subtitle);
                     st.SetTimeBase(1, 1000);
-                    st.Metadata["language"] = language;
-                    if (alt.Length > 0) st.Metadata["title"] = alt;
+                    Meta.Set(st.Metadata, "language", language);
+                    if (alt.Length > 0) Meta.Set(st.Metadata, "title", alt);
                 }
                 if (CScan.Scan(line[10..], "%02d:%02d:%02d:%03d, filepos: %llx"u8, a) != 5) throw SharpFFException.InvalidData($"Unable to parse timestamp line '{Utf8Text.Decode(line)}', abort parsing");
                 var e = _queues[st.Index].Insert(default(ReadOnlySpan<byte>));

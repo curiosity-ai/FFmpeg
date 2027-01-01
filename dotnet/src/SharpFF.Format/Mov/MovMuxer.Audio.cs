@@ -397,8 +397,14 @@ internal sealed partial class MovMuxer
             pb.WriteU32BE(0);
             pb.WriteU32LE(t.Tag);
             t.Par.CodecTag = BinaryPrimitives.ReverseEndianness((ushort)(t.Tag >> 16));
-            RiffWriter.WriteWavHeader(pb, t.Par);
-            End(pb, p);
+            bool ok = true;
+            try { RiffWriter.WriteWavHeader(pb, t.Par); }
+            catch (SharpFFException e) // C leaves the size at 0 and goes on
+            {
+                Log.Error(e.Message);
+                ok = false;
+            }
+            if (ok) End(pb, p);
         }
         pb.WriteU32BE(8);
         pb.WriteU32BE(0);
