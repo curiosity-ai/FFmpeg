@@ -93,7 +93,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         _tsId = Range("mpegts_transport_stream_id", 1, 1, 0xFFFF);
         _networkId = Range("mpegts_original_network_id", 0xFF01, 1, 0xFFFF);
         int serviceId = Range("mpegts_service_id", 1, 1, 0xFFFF);
-        _serviceType = Options.Enum("mpegts_service_type", 1, ("digital_tv", 1), ("digital_radio", 2), ("teletext", 3), ("advanced_codec_digital_radio", 0x0A),
+        _serviceType = Options.Enum("mpegts_service_type", 1, (1, 255), ("digital_tv", 1), ("digital_radio", 2), ("teletext", 3), ("advanced_codec_digital_radio", 0x0A),
             ("mpeg2_digital_hdtv", 0x11), ("advanced_codec_digital_sdtv", 0x16), ("advanced_codec_digital_hdtv", 0x19), ("hevc_digital_hdtv", 0x1F));
         if (_serviceType is < 1 or > 0xFF) throw SharpFFException.OutOfRange($"Value {_serviceType} for parameter 'mpegts_service_type' out of range [1 - 255]");
         int pmtPid = _m2ts ? 0x100 : Range("mpegts_pmt_start_pid", 0x1000, FirstPid, LastPid), startPid = Range("mpegts_start_pid", 0x100, FirstPid, LastPid);
