@@ -309,7 +309,7 @@ internal sealed partial class VvcDecoder : Decoder
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
-            frame.CompleteAt = 0;
+            (frame.CompleteAt, frame.MvRows, frame.PixelRows) = (0, 0, 0);
             (frame.Sps, frame.Pps) = (sps, pps);
 
             int slices = Math.Max(_pkt.Count, 1), ctus = (int)pps.CtbCount, mvf = ((pps.Width + 7) >> COL_MVF_LOG2) * ((pps.Height + 7) >> COL_MVF_LOG2);
