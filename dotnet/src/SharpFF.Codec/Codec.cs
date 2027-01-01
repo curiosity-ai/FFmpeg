@@ -18,6 +18,27 @@ public sealed class CodecOptions : Dictionary<string, string>
         : Evaluate(name, s, def) is var d && Math.Abs(d) < 9.3e18 ? (long)Math.Round(d) : throw OutOfRange(name, s);
     public double GetDouble(string name, double def) =>
         !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : Evaluate(name, s, def);
+    /// <summary>An option with limits and named values; the names stand for 0, 1, 2...</summary>
+    public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<string> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        int v = names.IndexOf(s);
+        if (v < 0) v = GetInt(name, def);
+        return v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+    }
+    /// <summary>AV_OPT_TYPE_BOOL; -1 stands for "auto" and is an error unless <paramref name="auto"/> is set.</summary>
+    public int GetBool(string name, int def, bool auto = false)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        int v = s.ToLowerInvariant() switch
+        {
+            "auto" => -1,
+            "true" or "y" or "yes" or "enable" or "enabled" or "on" => 1,
+            "false" or "n" or "no" or "disable" or "disabled" or "off" => 0,
+            _ => int.TryParse(s, CultureInfo.InvariantCulture, out int n) ? n : throw Unparsable(name, s),
+        };
+        return v is 0 or 1 || v == -1 && auto ? v : throw Unparsable(name, s);
+    }
     /// <summary>Like C, options take expressions and SI postfixes: 4M, 64*1024.</summary>
     private static double Evaluate(string name, string s, double def)
     {
@@ -258,6 +279,11 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     protected bool MoreInPacket { get; set; }
 
+    /// <summary>-flags2 skip_manual: the samples to skip become side data of the frames and stay in them.</summary>
+    protected bool SkipManual => _skipManual ??= Options.TryGetValue("flags2", out var s) && s.Contains("skip_manual");
+
+    private const int FrameSkipSamples = 9;
+    private bool? _skipManual;
     private byte[]? _skipData;
     private int _skipSamples;
     private bool _discard, _skipUsed;
@@ -288,6 +314,19 @@ public abstract partial class Decoder : IDisposable
             _skipUsed = true;
             _skipSamples = Math.Max(0, _skipSamples);
             if (!MoreInPacket) padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+        }
+        if (SkipManual)
+        {
+            if (_skipSamples > 0 || padding > 0 || _skipData is { Length: >= 10 })
+            {
+                var data = new byte[10];
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data, _skipSamples);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), padding);
+                _skipData?.AsSpan(8, 2).CopyTo(data.AsSpan(8));
+                (f.SideData ??= []).Add(new(FrameSkipSamples, data));
+                _skipSamples = 0;
+            }
+            return true;
         }
         if (_discard)
         {

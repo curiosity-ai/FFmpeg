@@ -323,8 +323,7 @@ internal sealed class Vp9HeaderReader : HeaderReader
 }
 
 /// <summary>
-/// AAC with ADTS headers, in LATM or with a configuration. Not read: channels that a program configuration element describes, and SBR that only
-/// the coded frames tell.
+/// AAC with ADTS headers, in LATM or with a configuration. Not read: SBR and parametric stereo that only the coded frames tell.
 /// </summary>
 internal sealed class AacHeaderReader : HeaderReader
 {
@@ -335,16 +334,49 @@ internal sealed class AacHeaderReader : HeaderReader
         Par.SampleFormat = par.SampleFormat = SampleFormat.FltP;
         if (Par.ExtraData.Length == 0) return;
         if (!Mpeg4AudioConfig.TryParse(Par.ExtraData, true, out var c)) throw SharpFFException.InvalidData("invalid AudioSpecificConfig");
-        Export(c);
+        Export(c, LayoutOf(Par.ExtraData, 0, c, out _));
     }
 
-    private void Export(in Mpeg4AudioConfig c)
+    /// <summary>A general audio configuration can describe its channels with a program configuration element.</summary>
+    /// <param name="end">The position after the configuration.</param>
+    private static ChannelLayout? LayoutOf(ReadOnlySpan<byte> data, int start, in Mpeg4AudioConfig c, out int end)
+    {
+        end = start + c.SpecificOffset;
+        if (c.ObjectType is not (AudioObjectType.AacMain or AudioObjectType.AacLc or AudioObjectType.AacSsr or AudioObjectType.AacLtp or AudioObjectType.ErAacLc or AudioObjectType.ErAacLd))
+            return LayoutOf(c.ChannelConfig);
+        var br = new BitReader(data);
+        br.Skip(end + 1);
+        if (br.ReadBit()) br.Skip(14); // coreCoderDelay
+        bool extension = br.ReadBit();
+        ChannelLayout? layout;
+        if (c.ChannelConfig != 0) layout = LayoutOf(c.ChannelConfig);
+        else
+        {
+            br.Skip(4); // element_instance_tag
+            layout = ReadLayout(c, ref br, start);
+        }
+        if (extension) br.Skip(1); // extensionFlag3
+        end = br.Position;
+        return layout;
+    }
+
+    private static ChannelLayout? ReadLayout(in Mpeg4AudioConfig c, ref BitReader br, int alignReference)
+    {
+        Span<LayoutTag> map = new LayoutTag[AacCommon.MaxElementId];
+        map = map[..AacLayout.ReadProgramConfig(c, map, ref br, alignReference)];
+        ulong mask = AacLayout.Sniff(map);
+        return mask != 0 ? ChannelLayout.FromMask(mask) : ChannelLayout.Unspecified(AacLayout.CountChannels(map));
+    }
+
+    private void Export(in Mpeg4AudioConfig c, ChannelLayout? layout)
     {
         bool sbr = c.Sbr == 1, doubled = sbr && c.ExtSampleRate > c.SampleRate;
-        Par.Profile = c.Ps == 1 ? 28 : sbr && c.ObjectType == AudioObjectType.AacLc ? 4 : (int)c.ObjectType - 1;
-        int rate = doubled ? c.ExtSampleRate : c.SampleRate;
+        Par.Profile = c.Ps == 1 ? 28 : sbr && c.ObjectType != AudioObjectType.ErAacEld ? 4 : (int)c.ObjectType - 1;
+        int rate = doubled ? c.SampleRate << 1 : c.SampleRate; // as the decoder, not the rate of the extension
         if (rate > 0) Par.SampleRate = rate;
-        if (LayoutOf(c.Ps == 1 && c.ChannelConfig == 1 ? 2 : c.ChannelConfig) is { } l) Par.ChannelLayout = l;
+        // HE-AAC in one channel can have parametric stereo
+        if (layout is { Channels: 1 } && (c.Ps == 1 || sbr && c.Ps == -1)) layout = layout == ChannelLayout.Mono ? ChannelLayout.Stereo : ChannelLayout.Unspecified(2);
+        if (layout is { Channels: > 0 } l) Par.ChannelLayout = l;
         int samples = c.FrameLength == 0 ? 1024 : c.FrameLength, preroll = c.ObjectType == AudioObjectType.ErAacEld ? samples * (sbr ? 4 : 3) : samples * (sbr ? 2 : 1);
         Par.SeekPreroll = Math.Max(Par.SeekPreroll, preroll << (doubled ? 1 : 0));
         _known = true;
@@ -362,7 +394,20 @@ internal sealed class AacHeaderReader : HeaderReader
         if (Par.CodecId == CodecId.Aac_latm) ReadLatm(packet);
         else if (AdtsHeader.TryParse(packet.Data, out var h))
         {
-            Export(new() { ObjectType = h.ObjectType, SampleRate = h.SampleRate, ChannelConfig = h.ChannelConfig });
+            Mpeg4AudioConfig c = new() { ObjectType = h.ObjectType, SampleRate = h.SampleRate, SamplingIndex = h.SamplingIndex, ChannelConfig = h.ChannelConfig };
+            var layout = LayoutOf(h.ChannelConfig);
+            int start = (h.HasCrc ? 9 : 7) * 8;
+            if (h.ChannelConfig == 0 && packet.Size * 8 > start)
+            {   // the frame starts with a program configuration element
+                var br = new BitReader(packet.PaddedData, packet.Size);
+                br.Skip(start);
+                if (br.Read(3) == (int)ElementType.Pce)
+                {
+                    br.Skip(4);
+                    layout = ReadLayout(c, ref br, start);
+                }
+            }
+            Export(c, layout);
             Par.FrameSize = 1024;
         }
         if (_known) CountFrame();
@@ -382,12 +427,13 @@ internal sealed class AacHeaderReader : HeaderReader
         if (br.Read(7) != 0) return; // several programs or layers
         if (version) Value(ref br);
         var copy = br;
+        int start = br.Position;
         Mpeg4AudioConfig c = default;
-        if (c.Read(ref copy, false) < 0 || c.ChannelConfig == 0 || c.ObjectType is not (AudioObjectType.AacMain or AudioObjectType.AacLc or AudioObjectType.AacLtp)) return;
-        int bits = c.SpecificOffset + 3;
+        if (c.Read(ref copy, false) < 0 || c.ObjectType is not (AudioObjectType.AacMain or AudioObjectType.AacLc or AudioObjectType.AacLtp)) return;
+        Export(c, LayoutOf(packet.Data, start, c, out int end));
+        int bits = end - start;
         var config = new byte[(bits + 7) / 8];
         for (int i = 0; i < config.Length; i++, bits -= 8) config[i] = bits >= 8 ? (byte)br.Read(8) : (byte)(br.Read(bits) << (8 - bits));
-        Export(c);
         Par.FrameSize = c.FrameLength << (c.Sbr == 1 && c.ExtSampleRate > c.SampleRate ? 1 : 0);
         Par.ExtraData = config;
 
@@ -433,23 +479,36 @@ internal sealed class DcaHeaderReader(CodecParameters par, CodecOptions options)
         if (parser.Par is not { SampleRate: > 0 } p) throw SharpFFException.InvalidData("invalid DTS header");
         (Par.SampleRate, Par.Profile) = (p.SampleRate, p.Profile);
         var data = packet.Data;
-        int channels = 0, bits = 24;
+        int channels = 0, bits = 24, mask = 0;
         if (DcaCoreHeader.TryParse(data, out var h))
         {
-            Span<int> remap = stackalloc int[32];
-            Par.ChannelLayout = DcaDsp.SetChannelLayout(remap, h.SpeakerMask | (h.ExtAudioPresent && h.ExtAudioType == 0 ? 1 << DcaConst.Cs : 0), false);
+            mask = h.SpeakerMask;
             int size = MathUtil.Align(h.FrameSize, 4);
+            if (h.ExtAudioPresent && h.ExtAudioType == 0) mask |= 1 << DcaConst.Cs;
+            if (h.ExtAudioPresent && h.ExtAudioType == 6 && DcaSpeakers.XxchMask(DcaSpeakers.FindXxch(data[..Math.Min(h.FrameSize, data.Length)]), mask) is not 0 and var all) mask = all;
             data = data.Length > size ? data[size..] : default;
             if (h.PcmrCode < 2) bits = 16;
         }
-        if (p.Profile >= DcaConst.ProfileMa)
+        if (p.Profile >= DcaConst.ProfileHra)
             try
             {
                 _exss.Parse(data, data.Length);
-                channels = _exss.A.ChannelsTotal;
+                ref var a = ref _exss.A;
+                channels = a.ChannelsTotal;
+                if ((a.ExtensionMask & DcaConst.ExssXll) != 0)
+                {
+                    if (DcaSpeakers.XllMask(data.Slice(a.XllOffset, a.XllSize), a.OneToOneMap, out int storage) is not 0 and var xll) mask = xll;
+                    if (storage != 0) bits = storage == 16 ? 16 : 24;
+                }
+                else if ((a.ExtensionMask & DcaConst.ExssXxch) != 0 && DcaSpeakers.XxchMask(data.Slice(a.XxchOffset, a.XxchSize), h.SpeakerMask) is not 0 and var xxch) mask = xxch;
             }
             catch (SharpFFException) { }
-        if (channels > Par.ChannelLayout.Channels)
+        if (mask != 0)
+        {
+            Span<int> remap = stackalloc int[32];
+            Par.ChannelLayout = DcaDsp.SetChannelLayout(remap, mask, false);
+        }
+        else if (channels > Par.ChannelLayout.Channels)
             Par.ChannelLayout = channels switch
             {
                 1 => ChannelLayout.Mono, 2 => ChannelLayout.Stereo, 6 => ChannelLayout.FromMask(0x60F), 7 => ChannelLayout.FromMask(0x70F), 8 => ChannelLayout.FromMask(0x63F),
@@ -458,7 +517,7 @@ internal sealed class DcaHeaderReader(CodecParameters par, CodecOptions options)
         bool lossless = p.Profile == DcaConst.ProfileMa;
         Par.SampleFormat = lossless ? bits == 16 ? SampleFormat.S16P : SampleFormat.S32P : SampleFormat.FltP;
         if (lossless) Par.BitsPerRawSample = bits;
-        Par.BitRate = p.Profile is DcaConst.ProfileDts or DcaConst.ProfileEs && h.SampleRate > 0 && DcaTables.DcaBitRates[h.BrCode] is > 3 and var rate ? rate : 0;
+        Par.BitRate = p.Profile is DcaConst.ProfileDts or DcaConst.ProfileEs or DcaConst.Profile9624 && h.SampleRate > 0 && DcaTables.DcaBitRates[h.BrCode] is > 3 and var rate ? rate : 0;
         CountFrame();
     }
 }

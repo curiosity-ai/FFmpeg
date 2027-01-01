@@ -154,7 +154,7 @@ internal sealed partial class AacDecoder
                     Span<LayoutTag> map = new LayoutTag[AacCommon.MaxElementId];
                     bool pushed = PushConfig();
                     if (pce && !pushed) throw SharpFFException.InvalidData("invalid program config element");
-                    map = map[..ReadProgramConfig(_oc.M4, map, ref br, alignment)];
+                    map = map[..AacLayout.ReadProgramConfig(_oc.M4, map, ref br, alignment)];
                     if (pce)
                     {
                         Log.Error("Not evaluating a further program_config_element as this construct is dubious at best.");
@@ -656,7 +656,7 @@ internal sealed partial class AacDecoder
         return n + bands;
     }
 
-    [GeneratedRegex(@"^libfaac \s*[+-]?\d+\.\s*[+-]?\d+")]
+    [GeneratedRegex(@"^libfaac[ \t-\r]*[+-]?[0-9]+\.[ \t-\r]*[+-]?[0-9]+")]
     private static partial Regex FaacVersion();
 
     /// <summary>decode_fill: libfaac writes its version, and needs 1024 samples skipped.</summary>

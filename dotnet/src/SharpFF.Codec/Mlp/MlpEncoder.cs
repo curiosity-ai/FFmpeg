@@ -139,13 +139,13 @@ internal sealed class MlpEncoder : Encoder
         _channels = Par.ChannelLayout.Channels;
         _info = 4 | (log == 2 ? 2 : 0) | (_channels <= 2 ? 1 : 0);
         _inputTiming = -_frameSize;
-        _interval = Math.Clamp(options.GetInt("max_interval", 16), 8, 128);
-        _precision = Math.Clamp(options.GetInt("lpc_coeff_precision", 15), 0, 15);
-        _search = Math.Clamp(options.GetInt("codebook_search", 3), 1, 100);
-        _rematrix = Math.Clamp(options.GetInt("rematrix_precision", 1), 0, 14);
-        _method = options.TryGetValue("prediction_order", out var m) && m is "search" or "4" ? Lpc.OrderSearch : Lpc.OrderEst;
-        _lpcType = options.TryGetValue("lpc_type", out var t) && t is "cholesky" or "3" ? Lpc.TypeCholesky : Lpc.TypeLevinson;
-        _lpcPasses = options.GetInt("lpc_passes", 2);
+        _interval = options.GetInt("max_interval", 16, 8, 128);
+        _precision = options.GetInt("lpc_coeff_precision", 15, 0, 15);
+        _search = options.GetInt("codebook_search", 3, 1, 100);
+        _rematrix = options.GetInt("rematrix_precision", 1, 0, 14);
+        _method = options.GetValueOrDefault("prediction_order") switch { "estimation" => Lpc.OrderEst, "search" => Lpc.OrderSearch, _ => options.GetInt("prediction_order", Lpc.OrderEst, Lpc.OrderEst, Lpc.OrderSearch) };
+        _lpcType = options.GetValueOrDefault("lpc_type") switch { "levinson" => Lpc.TypeLevinson, "cholesky" => Lpc.TypeCholesky, _ => options.GetInt("lpc_type", Lpc.TypeLevinson, Lpc.TypeLevinson, Lpc.TypeCholesky) };
+        _lpcPasses = options.GetInt("lpc_passes", 2, 1, int.MaxValue);
         if (mlp)
         {
             _arrangement = MlpLayout.IndexOf(mask);
@@ -689,9 +689,8 @@ internal sealed class MlpEncoder : Encoder
             w.Write(8, SyncTrueHd);
             w.Write(4, (uint)_rateCode);
             w.Write(4, 0);
-            w.Write(2, (uint)_presentation);
-            w.Write(2, (uint)_presentation);
-            w.Write(5, (uint)_arrangement & 31);
+            // the 8 bits of channel_arrangement go into a field of 5: with a back center channel C overwrites a bit before it
+            w.Write(9, (uint)(_presentation << 7 | _presentation << 5 | _arrangement & 0xff));
             w.Write(2, (uint)_presentation);
             w.Write(13, (uint)_arrangement);
         }

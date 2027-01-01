@@ -23,8 +23,8 @@ namespace SharpFF.Codec.Ac3
             }
             _opt.DrcScale = (float)Range("drc_scale", 1, 0, 6);
             _opt.TargetLevel = (int)Range("target_level", 0, -31, 0);
-            _opt.HeavyCompression = Range("heavy_compr", 0, 0, 1) != 0;
-            _opt.ConsistentNoise = Range("cons_noisegen", 0, 0, 1) != 0;
+            _opt.HeavyCompression = options.GetBool("heavy_compr", 0) != 0;
+            _opt.ConsistentNoise = options.GetBool("cons_noisegen", 0) != 0;
             _core = new(_opt) { Detect = Detect };
             Par.SampleFormat = SampleFormat.FltP;
             ApplyDownmix();

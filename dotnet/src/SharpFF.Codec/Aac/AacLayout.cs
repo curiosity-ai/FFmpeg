@@ -3,6 +3,11 @@ using SharpFF.Util;
 
 namespace SharpFF.Codec.Aac;
 
+internal enum ChannelPosition : byte { Off, Front, Side, Back, Lfe, Coupling }
+
+/// <summary>One entry of a layout map: element type, element id and position.</summary>
+internal record struct LayoutTag(ElementType Type, byte Id, ChannelPosition Position);
+
 internal static class AacLayout
 {
     private record struct Element(ulong AvPosition, LayoutTag Tag);
@@ -165,5 +170,79 @@ internal static class AacLayout
         for (int i = 0; i < a.Length; i++)
             if (a[i].Type == b[i].Type && count[(int)a[i].Type] == 1 && (a[i].Type is ElementType.Sce or ElementType.Cpe or ElementType.Lfe)) a[i].Id = b[i].Id;
         return !a.SequenceEqual(b);
+    }
+
+    private static void ReadChannelMap(scoped Span<LayoutTag> map, ChannelPosition position, ref BitReader br)
+    {
+        foreach (ref var t in map)
+        {
+            var type = ElementType.Lfe;
+            if (position == ChannelPosition.Coupling)
+            {
+                br.Skip(1);
+                type = ElementType.Cce;
+            }
+            else if (position != ChannelPosition.Lfe) type = (ElementType)br.ReadBit1();
+            t = new(type, (byte)br.Read(4), position);
+        }
+    }
+
+    /// <summary>decode_pce: program configuration element; returns the number of tags.</summary>
+    public static int ReadProgramConfig(in Mpeg4AudioConfig m4, scoped Span<LayoutTag> map, ref BitReader br, int alignReference)
+    {
+        br.Skip(2); // object type
+        int index = (int)br.Read(4);
+        if (m4.SamplingIndex != index) Log.Warn($"Sample rate index ({index}) in program config element does not match the sample rate index ({m4.SamplingIndex}) configured by the container.");
+        int front = (int)br.Read(4), side = (int)br.Read(4), back = (int)br.Read(4), lfe = (int)br.Read(2), assoc = (int)br.Read(3), cc = (int)br.Read(4);
+        if (br.ReadBit()) br.Skip(4); // mono_mixdown_tag
+        if (br.ReadBit()) br.Skip(4); // stereo_mixdown_tag
+        if (br.ReadBit()) br.Skip(3); // mixdown_coeff_index and pseudo_surround
+        if (br.BitsLeft < 5 * (front + side + back + cc) + 4 * (lfe + assoc + cc)) throw SharpFFException.InvalidData("program configuration element is too long");
+        int tags = 0;
+        Add(map, ref br, front, ChannelPosition.Front);
+        Add(map, ref br, side, ChannelPosition.Side);
+        Add(map, ref br, back, ChannelPosition.Back);
+        Add(map, ref br, lfe, ChannelPosition.Lfe);
+        br.Skip(4 * assoc);
+        Add(map, ref br, cc, ChannelPosition.Coupling);
+        br.Skip(alignReference - br.Position & 7);
+
+        int comment = (int)br.Read(8) * 8;
+        if (br.BitsLeft < comment) throw SharpFFException.InvalidData("program configuration element is too long");
+        int heights = front + side + back;
+        if (comment >= 16 + heights * 2 && br.Peek(8) == 0xAC)
+        {   // height extension: 0 = base, 1 = top, 2 = bottom
+            br.Skip(8);
+            Span<byte> height = stackalloc byte[heights];
+            bool invalid = false;
+            foreach (ref byte h in height)
+            {
+                h = (byte)br.Read(2);
+                invalid |= h > 2;
+            }
+            if (!invalid)
+            {
+                Span<LayoutTag> old = stackalloc LayoutTag[tags];
+                map[..tags].CopyTo(old);
+                int n = 0;
+                for (int layer = 0; layer < 3; layer++)
+                {
+                    for (int i = 0; i < heights; i++)
+                        if (height[i] == layer) map[n++] = old[i];
+                    if (layer != 0) continue;
+                    // LFE and CC elements belong to the base layer
+                    for (int i = heights; i < tags; i++) map[n++] = old[i];
+                }
+            }
+            comment -= 8 + heights * 2;
+        }
+        br.Skip(comment);
+        return tags;
+
+        void Add(scoped Span<LayoutTag> map, ref BitReader br, int count, ChannelPosition position)
+        {
+            ReadChannelMap(map.Slice(tags, count), position, ref br);
+            tags += count;
+        }
     }
 }

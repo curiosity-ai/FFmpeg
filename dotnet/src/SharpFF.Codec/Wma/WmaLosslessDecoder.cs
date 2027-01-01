@@ -220,7 +220,7 @@ internal sealed class WmaLosslessDecoder : Decoder
             uint quo = 0;
             for (; ; )
             {
-                int n = BitOperations.LeadingZeroCount(~gb.Peek(32));
+                int n = BitOperations.LeadingZeroCount(~gb.Peek(32)); // zero bits follow the end of the data
                 quo += (uint)n;
                 if (n < 32)
                 {
@@ -228,10 +228,9 @@ internal sealed class WmaLosslessDecoder : Decoder
                     break;
                 }
                 gb.Skip(32);
-                if (gb.Position >= _store.Bits) break;
             }
-            if (gb.Position > _store.Bits) // the C code gives up as well, and nobody looks at its result
-            {
+            if (quo != 0 && gb.Position == _store.Bits + 1)
+            {   // the ones reach the end of the frame: the other samples keep their old values
                 gb.Seek(_store.Bits);
                 break;
             }
@@ -758,7 +757,8 @@ internal sealed class WmaLosslessDecoder : Decoder
             }
             else
             {
-                data = data[..Math.Max(data.Length - _nextPacketStart, 0)];
+                if (data.Length < _nextPacketStart) throw SharpFFException.InvalidData("damaged WMA Lossless packet");
+                data = data[..(data.Length - _nextPacketStart)];
                 bitsEnd = data.Length * 8;
                 gb = new BitReader(data);
                 gb.Skip(_packetOffset);

@@ -19,7 +19,7 @@ internal sealed class WmaBitStore(int size)
 
     public BitReader Reader()
     {
-        var r = new BitReader(_data, (Bits + 7) >> 3);
+        var r = new BitReader(_data.AsSpan(0, (Bits + 7) >> 3));
         r.Skip(Position);
         return r;
     }

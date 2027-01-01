@@ -37,7 +37,7 @@ public sealed partial class Ac3Encoder
     }
 
     private static int FrameSize58(int size) => ((size >> 2) + (size >> 4)) << 1;
-    private static uint CrcInverse(int frameSize) => PowPoly(Crc16Poly >> 1, 8 * FrameSize58(frameSize) - 16);
+    private static uint CrcInverse(int frameSize) => PowPoly(Crc16Poly >> 1, (uint)(8 * FrameSize58(frameSize) - 16));
 
     private static uint MulPoly(uint a, uint b)
     {
@@ -51,7 +51,7 @@ public sealed partial class Ac3Encoder
         return c;
     }
 
-    private static uint PowPoly(uint a, int n)
+    private static uint PowPoly(uint a, uint n)
     {
         uint r = 1;
         for (; n != 0; n >>= 1)

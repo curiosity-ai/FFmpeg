@@ -156,7 +156,11 @@ public sealed class AacEncoder : Encoder
             _cfg.QScale = true;
             _cfg.GlobalQuality = (int)Math.Clamp(QpToLambda * Number(q), int.MinValue, int.MaxValue);
         }
-        else if (Option("global_quality") is { } gq) _cfg.GlobalQuality = (int)Math.Clamp(Number(gq), int.MinValue, int.MaxValue);
+        else
+        {
+            _cfg.QScale = Option("flags")?.Contains("qscale") == true;
+            if (Option("global_quality") is { } gq) _cfg.GlobalQuality = (int)Math.Clamp(Number(gq), int.MinValue, int.MaxValue);
+        }
         switch (Option("profile"))
         {
             case null or "aac_low" or "1" or "-99": break;
