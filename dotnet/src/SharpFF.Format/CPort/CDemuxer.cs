@@ -73,8 +73,8 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
     /// <summary>The code of an AVERROR; what has none of its own becomes <paramref name="other"/>.</summary>
     internal static ErrorCode CodeOf(int error, ErrorCode other) => error switch
     {
-        -1 => ErrorCode.Failed, -5 => ErrorCode.IO, -22 => ErrorCode.InvalidArgument, -27 => ErrorCode.FileTooLarge, -34 => ErrorCode.OutOfRange, -38 => ErrorCode.NotImplemented, -95 => ErrorCode.OperationNotSupported,
-        -1094995529 => ErrorCode.InvalidData, -1163346256 => ErrorCode.NotSupported, -541478725 => ErrorCode.EndOfFile, -558323010 => ErrorCode.Bug, _ => other,
+        -1 => ErrorCode.Failed, -5 => ErrorCode.IO, -12 => ErrorCode.NoMemory, -22 => ErrorCode.InvalidArgument, -27 => ErrorCode.FileTooLarge, -34 => ErrorCode.OutOfRange, -38 => ErrorCode.NotImplemented, -95 => ErrorCode.OperationNotSupported,
+        -1094995529 => ErrorCode.InvalidData, -1163346256 => ErrorCode.NotSupported, -541478725 => ErrorCode.EndOfFile, -558323010 => ErrorCode.Bug, -733130664 => ErrorCode.Experimental, _ => other,
     };
 
     /// <summary>Passes the changes that the translated code made to its structures on to the port's objects.</summary>
@@ -116,7 +116,8 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
                 if (IO.Position == pos && ++stalled > 1000) return false;
                 continue;
             }
-            if (ret < 0) return false;
+            if (ret < 0) // the error only matters to avformat_find_stream_info without streams
+                return Streams.Count == 0 && CodeOf(ret, ErrorCode.InvalidData) is not ErrorCode.EndOfFile and var code ? throw new SharpFFException(code, $"{f.p.name}: reading the first packet failed ({ret})") : false;
             break;
         }
         if ((uint)p.stream_index >= (uint)Streams.Count) return false;
