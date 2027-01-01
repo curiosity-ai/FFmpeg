@@ -74,7 +74,11 @@ namespace SharpFF.Codec.Mlp
         public MlpDecoder(CodecParameters par, CodecOptions options) : base(par, options)
         {
             _mlp = par.CodecId == CodecId.Mlp;
-            if (options.TryGetValue("downmix", out var s) && ChannelLayout.TryParse(s, out var l) && l.Mask is 3 or 0x60000000 or 0x607 or 0x60f) _downmix = l.Mask;
+            if (options.TryGetValue("downmix", out var s))
+            {
+                if (!ChannelLayout.TryParse(s, out var l)) throw SharpFFException.InvalidArgument($"Unable to parse \"downmix\" option value \"{s}\"");
+                if (l.Mask is 3 or 0x60000000 or 0x607 or 0x60f) _downmix = l.Mask; else Log.Warn("Invalid downmix layout");
+            }
         }
 
         private static SharpFFException Bad(string what) => SharpFFException.InvalidData("MLP: invalid " + what);

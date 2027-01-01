@@ -19,7 +19,18 @@ internal sealed partial class AacDecoder
 
     /// <summary>ff_aac_latm_decoder</summary>
     public static AacDecoder CreateLatm(CodecParameters par, CodecOptions options) =>
-        new(par, options) { _latm = new() { Initialized = par.ExtraData.Length > 0, Config = par.ExtraData } };
+        new(par, WithoutPrivate(options)) { _latm = new() { Initialized = par.ExtraData.Length > 0, Config = par.ExtraData } };
+
+    /// <summary>The LATM decoder of C has no private options: they stay zero, so that it always outputs both channels of dual mono.</summary>
+    private static CodecOptions WithoutPrivate(CodecOptions options)
+    {
+        var r = new CodecOptions();
+        foreach (var (k, v) in options) r[k] = v;
+        r.Remove("channel_order");
+        r.Remove("target_level");
+        r["dual_mono_mode"] = "0";
+        return r;
+    }
 
     /// <summary>latm_decode_frame</summary>
     private void DecodeLatm(LatmState l, Packet packet)

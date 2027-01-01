@@ -260,7 +260,7 @@ namespace SharpFF.Codec.Opus
 
         public OpusDecoder(CodecParameters par, CodecOptions options) : base(par, options)
         {
-            _applyPhaseInversion = options.GetInt("apply_phase_inv", 1) != 0;
+            _applyPhaseInversion = options.GetBool("apply_phase_inv", 1) != 0;
             Par.SampleFormat = SampleFormat.FltP;
             if (Par.SampleRate == 0) Par.SampleRate = 48000;
             Init(par.ExtraData);

@@ -1,4 +1,5 @@
 using System.Text;
+using SharpFF.Util;
 using static SharpFF.Tests.Reference;
 
 namespace SharpFF.Tests;
@@ -48,4 +49,50 @@ public class AudioReviewTests
     [InlineData("-aac_coder twoloop -flags +qscale -global_quality 60")]
     public void AacQualityFlag(string options) =>
         AssertSame(Media("review-pulses.wav", "-f lavfi -i aevalsrc=exprs='if(eq(mod(n\\,3000)\\,0)\\,1\\,0)|sin(n/20)/3':s=48000:d=1 -c:a pcm_f32le"), $"-c:a aac {options} -f framecrc", "-cpuflags 0");
+
+    private static string Tone => Media("review-51.wav", "-f lavfi -i aevalsrc=exprs='0.3*sin(n/20)|0.2*sin(n/35)|0.2*sin(n/9)|0.1*sin(n/400)|0.1*sin(n/50)|0.2*sin(n/77)':c=5.1:s=48000:d=0.5 -c:a pcm_s16le");
+
+    /// <summary>Generic options and boolean names that did not reach the encoder.</summary>
+    [Theory]
+    [InlineData("-c:a ac3_fixed -cutoff 9000")]
+    [InlineData("-c:a ac3 -cutoff 9000 -stereo_rematrixing off")]
+    [InlineData("-c:a ac3 -center_mixlev 1/2")]
+    [InlineData("-ac 2 -c:a vorbis -strict -2 -q:a -1")]
+    [InlineData("-ac 2 -c:a vorbis -strict -2 -flags qscale -global_quality 300")]
+    public void EncoderOptions(string options)
+    {
+        // pure tones: single mantissas of the float AC-3 encoder are at the mercy of the last bit (Ac3EncoderTests.Tones)
+        if (options.Contains("-c:a ac3 ")) Assert.Equal(Timing(Ref(Tone, options + " -f framecrc")), Timing(Net(Tone, options + " -f framecrc")));
+        else AssertSame(Tone, options + " -f framecrc", "-cpuflags 0");
+    }
+
+    /// <summary>A frame of two bytes: no endless loop, the error of C.</summary>
+    [Fact]
+    public void Eac3BitRateTooLow()
+    {
+        string[] args = ["-v", "error", "-i", Tone, "-c:a", "eac3", "-b:a", "1k", "-f", "null", "-"];
+        Assert.NotEqual(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code);
+        Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+    }
+
+    /// <summary>The LATM decoder of C has none of the options of the AAC decoder.</summary>
+    [Fact]
+    public void LatmOptions()
+    {
+        const string In = "-channel_order coded -dual_mono_mode main", Out = "-map 0:a -t 1 -f framecrc";
+        Assert.Equal(Timing(Ref(Fate("aac/latm_stereo_to_51.ts"), Out, In)), Timing(Net(Fate("aac/latm_stereo_to_51.ts"), Out, In)));
+    }
+
+    [Theory]
+    [InlineData("aac/foo.aac", "-dual_mono_mode 5")]
+    [InlineData("aac/foo.aac", "-target_level 1")]
+    [InlineData("dts/dts_es.dts", "-channel_order 2")]
+    [InlineData("dts/dts_es.dts", "-downmix nothing")]
+    [InlineData("truehd/atmos.thd", "-downmix nothing")]
+    public void InvalidOptions(string sample, string option)
+    {
+        string[] args = ["-v", "error", .. option.Split(' '), "-i", Fate(sample), "-f", "null", "-"];
+        Assert.NotEqual(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code);
+        Assert.Throws<SharpFFException>(() => Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
+    }
 }

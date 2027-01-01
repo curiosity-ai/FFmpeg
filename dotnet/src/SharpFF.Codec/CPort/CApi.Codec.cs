@@ -75,6 +75,7 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
         }
+        if (o.Type == "BOOL") return new() { i64 = new CodecOptions { [o.Name] = s }.GetBool(o.Name, 0, true) };
         // names such as "film3+": only flags are lists
         if (o.Type != "FLAGS" && o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named)
             return new() { i64 = Convert.ToInt64(named.Default), dbl = Convert.ToDouble(named.Default) };
@@ -84,7 +85,6 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             if (o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == part) is { } k) sum += Convert.ToInt64(k.Default);
             else if (part is "true" or "on" or "yes") sum |= 1;
             else if (part is "false" or "off" or "no") { }
-            else if (part == "auto" && o.Type == "BOOL") sum = -1;
             else if (double.TryParse(part, out double d)) { if (s == part) return new() { i64 = (long)d, dbl = d }; sum += (long)d; }
             else throw SharpFFException.InvalidArgument($"Unable to parse option value \"{s}\" for {o.Name}");
         }

@@ -69,7 +69,7 @@ internal sealed class CDecoder : Decoder
     internal static void Check(int ret, string what)
     {
         if (ret >= 0) return;
-        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
+        throw new SharpFFException(ret switch { -1094995529 => ErrorCode.InvalidData, -22 => ErrorCode.InvalidArgument, -1163346256 => ErrorCode.NotSupported, -1 => ErrorCode.Failed, _ => ErrorCode.InvalidData }, $"{what} failed ({ret})");
     }
 
     /// <summary>avcodec_parameters_from_context for what a decoder may change.</summary>
@@ -354,15 +354,27 @@ internal sealed class CEncoder : Encoder
         if (c.extradata_size > 0) Par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
     }
 
+    private static readonly (string, int)[] s_flags =
+    [
+        ("unaligned", 1), ("qscale", 1 << 1), ("mv4", 1 << 2), ("output_corrupt", 1 << 3), ("qpel", 1 << 4), ("recon_frame", 1 << 6), ("copy_opaque", 1 << 7),
+        ("frame_duration", 1 << 8), ("pass1", 1 << 9), ("pass2", 1 << 10), ("loop", 1 << 11), ("gray", 1 << 13), ("psnr", 1 << 15), ("ildct", 1 << 18),
+        ("low_delay", 1 << 19), ("global_header", 1 << 22), ("bitexact", 1 << 23), ("aic", 1 << 24), ("ilme", 1 << 29), ("cgop", 1 << 31),
+    ];
+
     /// <summary>Generic options (options_table.h).</summary>
     private void Generic(string k, string v)
     {
         var c = _c;
         switch (k)
         {
-            case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Bits(v); break;
+            case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Options.ContainsKey(k) ? Options.GetLong(k, 0) : Bits(v); break;
             case "g": c.gop_size = Options.GetInt(k, 0); break;
-            case "qscale" or "q" or "global_quality" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
+            case "qscale" or "q" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
+            case "global_quality": c.global_quality = Options.GetInt(k, 0); break;
+            case "flags":
+                c.flags |= Options.GetFlags(k, 0, s_flags);
+                break;
+            case "cutoff": c.cutoff = Options.GetInt(k, 0); break;
             case "qmin": c.qmin = Options.GetInt(k, 0); break;
             case "qmax": c.qmax = Options.GetInt(k, 0); break;
             case "keyint_min": c.keyint_min = Options.GetInt(k, 0); break;

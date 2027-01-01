@@ -1,4 +1,5 @@
 // Port of the output stream parts of fftools/ffmpeg_mux_init.c, ffmpeg_enc.c and ffmpeg_mux.c (LGPL-2.1-or-later).
+using System.Globalization;
 using SharpFF.Codec;
 using SharpFF.Filter;
 using SharpFF.Format;
@@ -94,7 +95,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (type != MediaType.Video && o.All("frames").Any(static x => x.Spec.Length == 0)) Log.Warn("Applying unspecific -frames to non video streams, maybe you meant -vframes ?");
         _filterSpec = For("bsf");
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
-        if (For("q") is { } qs) Options["q"] = qs;
+        if (For("q") is { } qs && !(double.TryParse(qs, CultureInfo.InvariantCulture, out double quality) && quality < 0)) Options["q"] = qs; // a negative value is the default, no quality scale
         if (For("profile") is { } profile) Options["profile"] = profile;
         foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix"])
             if (For(name) is { } v) Options[name] = v;
