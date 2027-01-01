@@ -203,7 +203,7 @@ internal sealed partial class H264Decoder
                     if (!UsableDefault(list)) return false;
                     e = DefaultRef[list];
                 }
-                if (e.Parent!.Gray && NonGray)
+                if (e.Parent!.Gray && NonGray && !_useGray)
                 {
                     for (int j = 0; j < sl.ListCount; j++)
                     {

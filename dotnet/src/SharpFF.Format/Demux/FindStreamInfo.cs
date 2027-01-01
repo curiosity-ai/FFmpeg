@@ -69,7 +69,9 @@ public abstract partial class Demuxer
         try
         {
             // the other decoder options do not matter for the parameters
-            CodecOptions? options = Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null;
+            CodecOptions? options = null;
+            foreach (string name in (ReadOnlySpan<string>)["err_detect", "flags2", "strict", "apply_defdispwin", "strict-displaywin"])
+                if (Options.TryGetValue(name, out var value)) (options ??= [])[name] = value;
             sti.Decoder = usable ? CodecRegistry.CreateDecoder(sti.Ctx, options) : HeaderReader.Create(sti.Ctx, options ?? []);
             sti.Decoder.ParametersOnly = true;
         }

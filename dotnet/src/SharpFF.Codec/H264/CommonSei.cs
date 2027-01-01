@@ -11,6 +11,8 @@ public sealed class CommonSei(bool hevc)
     private const int A53Cc = 1, Stereo3d = 2, Afd = 7, Mastering = 11, ContentLight = 14, Unregistered = 20, Ambient = 26, HdrPlusType = 17, VividType = 25, LcevcType = 28, App5Type = 32;
 
     public DisplayOrientation Orientation;
+    /// <summary>-strict strict or higher.</summary>
+    public bool Strict;
     private readonly List<SideData> _unregistered = [];
     private SideData? _ambient, _mastering, _light, _stereo;
     private int _masteringPresent, _lightPresent;
@@ -63,8 +65,6 @@ public sealed class CommonSei(bool hevc)
         (Grain, HasAomGrain) = (null, false);
     }
 
-    /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
-    internal bool Decode(int type, H264Bits gb, ReadOnlySpan<byte> d)
     /// <summary>What ff_h264_sei_uninit clears, but not ff_h2645_sei_reset.</summary>
     internal void ResetOrientation()
     {
@@ -72,6 +72,8 @@ public sealed class CommonSei(bool hevc)
         Orientation.Reset();
     }
 
+    /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
+    internal bool Decode(int type, H264Bits gb, ReadOnlySpan<byte> d)
     {
         switch (type)
         {
@@ -119,7 +121,7 @@ public sealed class CommonSei(bool hevc)
     private static SideData Same(SideData? old, int type, ReadOnlySpan<byte> d) => old is not null && old.Data.AsSpan().SequenceEqual(d) ? old : new(type, d.ToArray());
 
     /// <summary>AVMasteringDisplayMetadata; HEVC orders the primaries green, blue, red.</summary>
-    private static SideData CreateMastering(ReadOnlySpan<byte> d, SideData? old)
+    private SideData CreateMastering(ReadOnlySpan<byte> d, SideData? old)
     {
         Span<byte> m = stackalloc byte[88];
         ReadOnlySpan<byte> mapping = [2, 0, 1, 3];
@@ -138,7 +140,7 @@ public sealed class CommonSei(bool hevc)
         Put(m, 16, min); Put(m, 17, 10000);
         Put(m, 18, max); Put(m, 19, 10000);
         Put(m, 20, primaries ? 1u : 0);
-        Put(m, 21, max is >= 50000 and <= 100000000 && min <= 50000 && min < max ? 1u : 0);
+        Put(m, 21, max is >= 50000 and <= 100000000 && min <= 50000 && min < max && (!Strict || min > 0) ? 1u : 0);
         return Same(old, Mastering, m);
     }
 
@@ -176,10 +178,10 @@ public sealed class CommonSei(bool hevc)
             if (d.Length < 5) return false;
             return BinaryPrimitives.ReadUInt16BigEndian(d[3..]) != 1 || Dynamic(ref _app5, ref _app5Source, App5Type, d[5..], HdrApp5.Parse);
         }
-        if (provider != 0x31) return true;
-        if (d.Length < 7) return false;
         if (provider == 0x3B) // Dolby Vision, used for AV1 only
             return d.Length >= 7 && (BinaryPrimitives.ReadUInt32BigEndian(d[3..]) != 0x800 || d.Length > 7);
+        if (provider != 0x31) return true;
+        if (d.Length < 7) return false;
         var payload = d[7..];
         if (d.Slice(3, 4).SequenceEqual("DTG1"u8))
         {

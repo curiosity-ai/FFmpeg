@@ -19,6 +19,8 @@ internal sealed class H264PicContext
     public readonly H264ErrorResilience Er;
     /// <summary>-err_detect explode.</summary>
     public readonly bool Explode;
+    /// <summary>-ec: FF_EC_GUESS_MVS (1), FF_EC_DEBLOCK (2), FF_EC_FAVOR_INTER (256).</summary>
+    public readonly int Concealment;
     /// <summary>
     /// Damaged parts of a picture must be zero, as it depends on timing which buffer is recycled. Without threads they keep the content of
     /// the buffer, as in C.
@@ -28,9 +30,9 @@ internal sealed class H264PicContext
 
     public int MbBias => 2 * MbStride + 1;
 
-    public H264PicContext(int mbWidth, int mbHeight, bool explode, bool threaded)
+    public H264PicContext(int mbWidth, int mbHeight, bool explode, int concealment, bool threaded)
     {
-        (Explode, Threaded) = (explode, threaded);
+        (Explode, Concealment, Threaded) = (explode, concealment, threaded);
         (MbWidth, MbHeight, MbStride, BStride) = (mbWidth, mbHeight, mbWidth + 1, 4 * mbWidth);
         int n = MbStride * (MbHeight + 3) + 2;
         SliceTable = new ushort[n];

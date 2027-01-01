@@ -67,6 +67,7 @@ internal sealed class H264HeaderReader : HeaderReader
     private readonly H264Parser _parser = new();
     private readonly int[] _lastPocs = new int[H264ParamSets.MaxDpbFrames];
     private readonly int _callerWidth, _callerHeight;
+    private readonly bool _strict;
     private int _pictures, _x264Build = -1, _lastStructure = Pict.Frame, _lastFrameNum = -1;
 
     public H264HeaderReader(CodecParameters par, CodecOptions options) : base(par, options)
@@ -74,6 +75,8 @@ internal sealed class H264HeaderReader : HeaderReader
         (_callerWidth, _callerHeight) = (Par.Width, Par.Height);
         Par.PixelFormat = PixelFormat.None;
         _parser.Configure(Par);
+        _parser.SetOptions(options);
+        _strict = options.Strict >= 1;
         _lastPocs.AsSpan().Fill(int.MinValue);
     }
 
@@ -115,7 +118,7 @@ internal sealed class H264HeaderReader : HeaderReader
     private void UpdateDelay(H264Sps sps, int poc)
     {
         const int Max = H264ParamSets.MaxDpbFrames;
-        if (sps.BitstreamRestriction) Par.VideoDelay = Math.Max(Par.VideoDelay, sps.NumReorderFrames);
+        if (sps.BitstreamRestriction || _strict) Par.VideoDelay = Math.Max(Par.VideoDelay, sps.NumReorderFrames);
         int i;
         for (i = 0; i < Max && poc >= _lastPocs[i]; i++)
             if (i != 0) _lastPocs[i - 1] = _lastPocs[i];

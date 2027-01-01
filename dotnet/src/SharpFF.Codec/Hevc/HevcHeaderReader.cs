@@ -74,6 +74,7 @@ internal sealed class HevcHeaderReader : HeaderReader
     public HevcHeaderReader(CodecParameters par, CodecOptions options) : base(par, options)
     {
         Par.PixelFormat = PixelFormat.None;
+        _ps.IgnoreCrop = options.IgnoreCrop;
         if (Par.ExtraData.Length == 0) return;
         if (!HevcParseUtil.DecodeExtradata(Par.ExtraData, _ps, _sei, ref _isNalff, ref _nalLengthSize, false)) throw SharpFFException.InvalidData("Invalid extradata");
         if (Array.Find(_ps.Sps, static s => s is not null) is { } sps) HevcStreamInfo.Export(Par, sps);

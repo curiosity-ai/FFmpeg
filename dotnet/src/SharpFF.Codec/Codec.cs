@@ -53,6 +53,24 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    private bool HasFlag(string name, string flag)
+    {
+        if (!TryGetValue(name, out var s)) return false;
+        // the other names are checked elsewhere
+        int i = s.LastIndexOf(flag, StringComparison.Ordinal);
+        return i >= 0 && (i == 0 || s[i - 1] != '-');
+    }
+    private int Flags2 => TryGetValue("flags2", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v : 0;
+    /// <summary>AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool ShowAll => HasFlag("flags2", "showall") || (Flags2 & 1 << 22) != 0;
+    /// <summary>AV_CODEC_FLAG_OUTPUT_CORRUPT or AV_CODEC_FLAG2_SHOW_ALL.</summary>
+    public bool OutputCorrupt => HasFlag("flags", "output_corrupt") || ShowAll || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 8) != 0);
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop => HasFlag("flags2", "ignorecrop") || (Flags2 & 1 << 16) != 0;
+
+    /// <summary>strict_std_compliance.</summary>
+    public int Strict => !TryGetValue("strict", out var s) ? 0 : s switch { "very" => 2, "strict" => 1, "normal" => 0, "unofficial" => -1, "experimental" => -2, _ => GetInt("strict", 0) };
+
     private static SharpFFException OutOfRange(string name, string s) => SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range");
     private static SharpFFException Unparsable(string name, string s) => SharpFFException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
     /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>

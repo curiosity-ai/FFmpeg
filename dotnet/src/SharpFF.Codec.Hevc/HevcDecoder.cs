@@ -67,7 +67,7 @@ internal sealed class HevcDecoder : Decoder
 
     private bool _isNalff;
     private int _nalLengthSize;
-    private readonly bool _outputCorrupt;
+    private readonly bool _outputCorrupt, _applyDisplayWindow;
     private int _nalType, _temporalId, _firstNalType, _sliceIdx;
     private int _poc, _pocTid0, _recoveryPoc = RecoveryUnspecified;
     private bool _eos = true, _lastEos, _noRaslOutput, _skippingFrame, _sliceInitialized;
@@ -86,8 +86,11 @@ internal sealed class HevcDecoder : Decoder
         _jobs = new HevcJob[FrameThreadCount];
         for (int i = 0; i < _jobs.Length; i++) _jobs[i] = new(this, _sliceThreads, HasFrameThreads || _sliceThreads is not null);
         for (int i = 0; i < _rps.Length; i++) _rps[i] = new();
-        _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
-            (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
+        _outputCorrupt = options.OutputCorrupt;
+        _ps.IgnoreCrop = options.IgnoreCrop;
+        _sei.Common.Strict = options.Strict >= 1;
+        // two names of one option
+        _applyDisplayWindow = (options.GetInt("apply_defdispwin", 0) != 0 || options.GetInt("strict-displaywin", 0) != 0) && !_ps.IgnoreCrop;
         if (options.TryGetValue("view_ids", out var views) && views.Length > 0)
             _viewIds = [.. views.Split(',').Select(v => int.TryParse(v, out int id) && id >= -1 ? id : throw SharpFFException.InvalidArgument($"invalid view_ids '{views}'"))];
         _ps.Detect = Detect;
@@ -102,7 +105,7 @@ internal sealed class HevcDecoder : Decoder
     /// <summary>hevc_decode_extradata: the first SPS already determines the stream parameters.</summary>
     private void DecodeExtradata(byte[] data, bool first)
     {
-        if (!HevcParseUtil.DecodeExtradata(data, _ps, _sei, ref _isNalff, ref _nalLengthSize, false))
+        if (!HevcParseUtil.DecodeExtradata(data, _ps, _sei, ref _isNalff, ref _nalLengthSize, _applyDisplayWindow))
             throw SharpFFException.InvalidData("Invalid extradata");
         foreach (var sps in _ps.Sps)
             if (first && sps is not null)
@@ -324,7 +327,7 @@ internal sealed class HevcDecoder : Decoder
         switch (nal.Type)
         {
             case NalUnit.Vps: return _ps.DecodeVps(_pkt.Payload(nal), _pkt.Raw(nal));
-            case NalUnit.Sps: return _ps.DecodeSps(_pkt.Payload(nal), _pkt.Raw(nal), nal.LayerId, false);
+            case NalUnit.Sps: return _ps.DecodeSps(_pkt.Payload(nal), _pkt.Raw(nal), nal.LayerId, _applyDisplayWindow);
             case NalUnit.Pps: return _ps.DecodePps(_pkt.Payload(nal), _pkt.Raw(nal));
             case NalUnit.SeiPrefix or NalUnit.SeiSuffix:
                 return _sei.Decode(_pkt.Payload(nal), _ps, nal.Type == NalUnit.SeiPrefix) ? 0 : Err.InvalidData;

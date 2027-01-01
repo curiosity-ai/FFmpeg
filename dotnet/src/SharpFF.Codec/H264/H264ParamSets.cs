@@ -80,6 +80,10 @@ public sealed class H264ParamSets
     public const int MaxSps = 32, MaxPps = 256, MaxDpbFrames = 16;
 
     public readonly H264Sps?[] SpsList = new H264Sps?[MaxSps];
+    /// <summary>AV_CODEC_FLAG2_IGNORE_CROP.</summary>
+    public bool IgnoreCrop;
+    /// <summary>-strict strict or higher.</summary>
+    public bool Strict;
     public readonly H264Pps?[] PpsList = new H264Pps?[MaxPps];
     public H264Pps? Pps;
     public H264Sps? Sps;
@@ -329,6 +333,7 @@ public sealed class H264ParamSets
             int stepX = s.ChromaFormatIdc is 1 or 2 ? 2 : 1;
             int stepY = (2 - s.FrameMbsOnly) << (s.ChromaFormatIdc == 1 ? 1 : 0);
             uint maxX = (uint)(int.MaxValue / 4 / stepX), maxY = (uint)(int.MaxValue / 4 / stepY);
+            if (IgnoreCrop) (l, r, t, b) = (0, 0, 0, 0);
             if (l > maxX || r > maxX || t > maxY || b > maxY ||
                 (l + r) * (uint)stepX >= (uint)(16 * s.MbWidth) || (t + b) * (uint)stepY >= (uint)(16 * s.MbHeight)) return false;
             s.CropLeft = (int)l * stepX;
@@ -341,7 +346,7 @@ public sealed class H264ParamSets
         if (gb.Left < 0 && !ignoreTruncation) return false;
 
         // derive the maximum delay from the level if it is not stored
-        if (!s.BitstreamRestriction && s.RefFrameCount != 0)
+        if (!s.BitstreamRestriction && (s.RefFrameCount != 0 || Strict))
         {
             s.NumReorderFrames = MaxDpbFrames - 1;
             for (int i = 0; i < LevelMaxDpbMbs.Length; i += 2)
