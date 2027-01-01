@@ -327,30 +327,36 @@ public sealed class FilterGraph : IDisposable
             var ready = new List<Filter>();
             foreach (var f in pending)
             {
+                if (f.KnownInputFormats is { } known && f.Inputs[0]!.Out.Formats is not null) f.Inputs[0]!.In.Formats ??= ValueSet<int>.Of(known);
                 if (!f.FormatsReady) continue;
                 Query(f);
                 ready.Add(f);
             }
-            if (ready.Count == 0) throw SharpFFException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
             pending.RemoveAll(ready.Contains);
-            MergeLinks(pending);
+            if (!MergeLinks(pending) && ready.Count == 0) throw SharpFFException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
         }
     }
 
-    /// <summary>Merges link by link in filter order, inserting converters where the lists have nothing in common.</summary>
-    private void MergeLinks(List<Filter> pending)
+    /// <summary>Merges link by link in filter order, inserting converters where the lists have nothing in common. True if a list of a pending filter was merged.</summary>
+    private bool MergeLinks(List<Filter> pending)
     {
-        while (MergeUntilConversion(pending)) { }
+        bool early = false;
+        while (MergeUntilConversion(pending, ref early)) { }
+        return early;
     }
 
     /// <summary>As in C, everything starts again after an insertion: what the converters do not convert is merged then.</summary>
-    private bool MergeUntilConversion(List<Filter> pending)
+    private bool MergeUntilConversion(List<Filter> pending, ref bool early)
     {
         foreach (var f in _filters)
             foreach (var input in f.Inputs)
             {
                 var l = input!;
-                if (pending.Count > 0 && (pending.Contains(l.Src) || pending.Contains(l.Dst))) continue;
+                if (pending.Count > 0 && (pending.Contains(l.Src) || pending.Contains(l.Dst)))
+                {
+                    if (l.Out.Formats is { } offered && l.In.Formats is { } taken && offered.Root != taken.Root && FormatLists.CanMergePixelFormats(offered, taken)) early |= ValueSet<int>.Merge(offered, taken);
+                    continue;
+                }
                 bool formats = TryMergeFormats(l, false), alpha = TryMergeAlpha(l, false);
                 if (formats && alpha)
                 {

@@ -138,6 +138,24 @@ public class VideoReviewTests
         finally { File.Delete(file); }
     }
 
+    /// <summary>The scopes choose their output from what the filters before them offer, which another filter may narrow down first.</summary>
+    [Fact]
+    public void ScopeFormats() => VideoGraph.Run("""
+        format=yuv420p10,lut,waveform
+        format=yuv420p,lut,waveform=filter=flat
+        format=gbrp10,lut,waveform=input=all
+        format=yuv420p,lut,vectorscope
+        format=yuv444p10,lut,histogram
+        ! format=yuv420p16,lut,waveform
+        """);
+
+    /// <summary>With a padding larger than the width nothing is output before the end.</summary>
+    [Fact]
+    public void TiltAndShiftPadding() => VideoGraph.Run("""
+        scale=40:24,format=yuv444p,tiltandshift=pad=42
+        scale=40:24,format=yuv420p,tiltandshift=pad=40
+        """);
+
     /// <summary>A command changes what a filter computed from its options.</summary>
     [Fact]
     public void Commands() => VideoGraph.Run("""
