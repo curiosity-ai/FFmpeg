@@ -654,4 +654,31 @@ public class LosslessReviewTests
         AssertSame(file, "-c copy -f framecrc", "-f rw2_pipe");
         File.Delete(file);
     }
+
+    /// <summary>The same decoders as in C accept a stream without a number of channels.</summary>
+    [Fact]
+    public void ChannelConfiguration()
+    {
+        List<string> wrong = [];
+        foreach (var d in CodecRegistry.Decoders.Where(static d => CodecDescriptors.TryGet(d.Id) is { Type: MediaType.Audio }))
+        {
+            string help = System.Text.Encoding.UTF8.GetString(FFmpeg("-hide_banner", "-h", "decoder=" + d.Name));
+            if (!help.Contains("General capabilities")) continue; // not in this build
+            if (help.Contains(" chconf") != d.FindsChannels) wrong.Add(d.Name);
+        }
+        Assert.True(wrong.Count == 0, string.Join(", ", wrong));
+    }
+
+    [Theory]
+    [InlineData(6, "on2avc")]
+    [InlineData(6, "cook")]
+    public void UnsupportedChannels(int channels, string decoder)
+    {
+        string file = Temp($"{decoder}-channels.avi", UnknownAvi(channels, 0, 0, 304, 16, 1));
+        string[] args = ["-v", "error", "-max_error_rate", "1", "-c:a", decoder, "-i", file, "-f", "framecrc", "-"];
+        int expected = ExecAny(Path.Combine(RefDir, "ffmpeg"), args).Code;
+        Assert.NotEqual(0, expected);
+        Assert.Equal(expected, ExecAny("dotnet", [Path.Combine(AppContext.BaseDirectory, "sff.dll"), .. args]).Code);
+        File.Delete(file);
+    }
 }

@@ -521,8 +521,22 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public Func<CodecParameters, CodecOptions, Decoder> Create { get; } = (par, options) =>
     {
         CodecPolicy.Demand(Id);
+        if (par.CodecType == MediaType.Audio && par.ChannelLayout.Channels == 0 && !s_channelsFromStream.Contains(Name))
+            throw SharpFFException.InvalidArgument("Decoder requires channel layout to be set");
         return Create(par, options);
     };
+
+    /// <summary>The decoders with AV_CODEC_CAP_CHANNEL_CONF, which find the number of channels in the data.</summary>
+    private static readonly HashSet<string> s_channelsFromStream =
+    [
+        "aac", "aac_fixed", "aac_latm", "ac3", "ac3_fixed", "adpcm_adx", "g722", "g726", "g726le", "adpcm_vima", "ahx", "alac", "amrnb", "amrwb",
+        "atrac9", "bmv_audio", "comfortnoise", "dolby_e", "ds2", "dsicinaudio", "dss_sp", "dca", "eac3", "evrc", "flac", "g728", "gsm", "gsm_ms",
+        "ilbc", "imc", "metasound", "misc4", "mlp", "mp1", "mp1float", "mp2", "mp2float", "mp3float", "mp3", "mp3adufloat", "mp3adu", "mp3on4float",
+        "mp3on4", "als", "msnsiren", "mpc8", "nellymoser", "opus", "osq", "pcm_bluray", "pcm_dvd", "pcm_dvda", "qcelp", "qdm2", "qdmc", "qoa",
+        "real_144", "real_288", "ralf", "rka", "s302m", "sbc", "shorten", "sipr", "siren", "speex", "tak", "truehd", "tta", "twinvq", "vorbis",
+        "wavpack", "ws_snd1",
+    ];
+    internal bool FindsChannels => s_channelsFromStream.Contains(Name);
 
     /// <summary>
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.

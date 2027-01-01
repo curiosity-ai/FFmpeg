@@ -97,15 +97,18 @@ internal sealed record AVOption(string Name, string Type, object? Default, strin
             }
             return new() { i64 = flags, dbl = flags };
         }
-        if (long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long whole)) return new() { i64 = whole, dbl = whole };
+        if (Named(table, o, s) is null && long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long whole)) return new() { i64 = whole, dbl = whole };
         double d = Value(table, o, s);
         return new() { i64 = (long)Math.Round(d), dbl = d };
     }
 
+    /// <summary>The constant of that name, which can be a number: codec2 has modes such as 1300.</summary>
+    private static AVOption? Named(AVOption[] table, AVOption o, string s) =>
+        o.Unit is null ? null : Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s);
+
     /// <summary>A name of the option's unit, a number or an expression.</summary>
     private static double Value(AVOption[] table, AVOption o, string s) =>
-        o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named ? Convert.ToDouble(named.Default)
-        : CodecOptions.Number(o.Name, s, o.Default is null or string ? 0 : Convert.ToDouble(o.Default), o.Min, o.Max);
+        Named(table, o, s) is { } named ? Convert.ToDouble(named.Default) : CodecOptions.Number(o.Name, s, o.Default is null or string ? 0 : Convert.ToDouble(o.Default), o.Min, o.Max);
 }
 
 internal sealed class AVChannelLayout_u { public ulong mask; }
