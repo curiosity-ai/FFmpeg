@@ -313,7 +313,11 @@ internal static partial class Lib
     /// <summary>ff_set_dimensions.</summary>
     public static int SetDimensions(AvCtx a, int w, int h)
     {
-        if (w <= 0 || h <= 0 || (long)(w + 128) * (h + 128) >= int.MaxValue / 8) return ErrInval;
+        if (w <= 0 || h <= 0 || (long)(w + 128) * (h + 128) >= int.MaxValue / 8)
+        {
+            a.Width = a.Height = a.CodedWidth = a.CodedHeight = 0;
+            return ErrInval;
+        }
         (a.Width, a.Height, a.CodedWidth, a.CodedHeight) = (w, h, w, h);
         return 0;
     }
