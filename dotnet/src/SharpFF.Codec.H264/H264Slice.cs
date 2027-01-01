@@ -481,7 +481,13 @@ internal sealed partial class H264Slice
             InitCabacStates();
             complete = _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
         }
-        else complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        else
+        {
+            Gb.RunOn();
+            if (DpbAvailable) GbDpb.RunOn();
+            if (DpcAvailable) GbDpc.RunOn();
+            complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        }
         if (_runCount != 0) EndRun();
         return complete;
     }

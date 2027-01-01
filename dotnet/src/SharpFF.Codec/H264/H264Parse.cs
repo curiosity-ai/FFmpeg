@@ -223,7 +223,7 @@ public sealed class H264Sei
     /// <summary>ff_h264_sei_process_picture_timing.</summary>
     public bool ProcessPictureTiming(H264Sps sps)
     {
-        var gb = new H264Bits(_timing, 0, _timingSize * 8);
+        var gb = new H264Bits(_timing, 0, _timingSize * 8, true); // may read what an earlier, longer message left
         if (sps.NalHrd || sps.VclHrd)
         {
             gb.GetLong(sps.CpbRemovalDelayLength);
