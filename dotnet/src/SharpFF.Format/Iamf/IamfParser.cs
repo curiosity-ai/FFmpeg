@@ -56,7 +56,7 @@ internal static class IamfParser
         while (true)
         {
             var head = io.Peek((int)Math.Min(IamfContext.MaxHeaderSize, max));
-            if (head.IsEmpty) throw SharpFFException.InvalidData("IAMF descriptors without audio frames");
+            if (head.IsEmpty) throw new SharpFFException(ErrorCode.EndOfFile, "IAMF descriptors without audio frames");
             int len = ParseHeader(head, out var h);
             if (len < 0) throw SharpFFException.InvalidData("Failed to read obu header");
             if (h.Size > max) return;
@@ -65,7 +65,7 @@ internal static class IamfParser
             if (h.Type <= IamfContext.MixPresentationObu)
             {
                 var d = io.ReadBytes(h.Size);
-                if (d.Length < h.Size) throw SharpFFException.InvalidData("truncated IAMF descriptor");
+                if (d.Length < h.Size) throw new SharpFFException(d.Length == 0 ? ErrorCode.EndOfFile : ErrorCode.InvalidData, "truncated IAMF descriptor");
                 if (h.Type == IamfContext.CodecConfigObu) ParseConfig(c, d);
                 else if (h.Type == IamfContext.AudioElementObu) ParseElement(c, d);
                 else ParseMix(c, d);
