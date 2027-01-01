@@ -76,4 +76,14 @@ public class VpxTests
     {
         foreach (string f in new[] { "anim_rgb_yuv", "anim_yuv_rgb", "rgba_q80", "rgb_q80", "rgba_lossless" }) Fuzz.Run(Reference.Fate($"webp/{f}.webp"), 60, maxFrames: 20);
     }
+
+    /// <summary>A vector with six tap filter in a block one sample right of the top left corner of a plane.</summary>
+    [Fact]
+    public void DamagedVp8AtOrigin() => Reference.AssertDamagedSame("vp8_alpha/vp8_video_with_alpha.webm", "4759:178", "-frames:v 30 -f framecrc");
+
+    /// <summary>The first is a transform of ten coefficients that overflows, the second a key frame that fails after the size is set.</summary>
+    [Theory]
+    [InlineData("flash-vp6/clip1024.flv", "298:172 2989:59 4875:20", "-frames:v 20 -f framecrc")]
+    [InlineData("vp6/interlaced32x32.avi", "8214:8", "-max_error_rate 1 -f framecrc")]
+    public void DamagedVp6(string file, string errors, string args) => Reference.AssertDamagedSame(file, errors, args);
 }
