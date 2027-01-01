@@ -308,7 +308,7 @@ public sealed class ToolOptions
         if (n != value.Length) throw SharpFFException.InvalidArgument($"Expected number for {given} but found: {value}");
         if ((kind & Kind.Int) != 0 && v is < int.MinValue or > int.MaxValue) throw SharpFFException.InvalidArgument($"The value for {given} was {value} which is not within {int.MinValue} - {int.MaxValue}");
         if ((kind & Kind.Real) == 0 && !(Math.Truncate(v) == v && Math.Abs(v) <= long.MaxValue)) throw SharpFFException.InvalidArgument($"Expected int64 for {given} but found {value}");
-        return (kind & Kind.Real) != 0 ? value : v >= long.MaxValue ? "9223372036854775807" : ((long)v).ToString(CultureInfo.InvariantCulture);
+        return (kind & Kind.Real) != 0 ? v.ToString("R", CultureInfo.InvariantCulture) : v >= long.MaxValue ? "9223372036854775807" : ((long)v).ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>write_option and the opt_... functions.</summary>

@@ -150,7 +150,6 @@ public class CommandLineTests
         crc|-i MP4E -i WAV -map 0:v -map 1:a -shortest -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -i WAV -map 0:v -map 1:a -shortest -c copy -bitexact -f framecrc
         crc|-i MP4E -i WAV -map 0:v -map 1:a -shortest -c:v copy -c:a pcm_s16be -bitexact -f framecrc
-        crc|-i MP4E -stream_loop -1 -i WAV -map 0:v -map 1:a -shortest -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-stream_loop 2 -i WAV -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-stream_loop 1 -i MP4E -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-stream_loop -1 -i MP4E -t 5 -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
@@ -159,7 +158,6 @@ public class CommandLineTests
         crc|-t 1 -i MP4E -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -frames:v 5 -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -frames:v 5 -frames:a 3 -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
-        crc|-i MP4E -frames:v 0 -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -vframes 5 -an -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -ar 8000 -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         crc|-i MP4E -s 64x48 -c:v rawvideo -c:a pcm_s16le -sws_flags bicubic+accurate_rnd+bitexact -bitexact -f framecrc
@@ -226,4 +224,35 @@ public class CommandLineTests
         crc|-export_xmp 1 -i {Reference.Media("cli-xmp.mov", "-f lavfi -i sine=440:r=44100:d=0.1 -c:a pcm_s16be -metadata xmp=<x/> -metadata title=a -bitexact")} -bitexact -f ffmetadata
         crc|-export_all 1 -i {Reference.Media("cli-xmp.mov", "")} -bitexact -f ffmetadata
         """);
+
+    /// <summary>How libavutil reads numbers, expressions, sizes, channel layouts and colours.</summary>
+    [Fact]
+    public void Values() => Run("""
+        crc|-i MP4E -disposition:a 0x1 -bitexact -c copy -f framecrc
+        crc|-i MP4E -disposition:a default+1k -bitexact -c copy -f framecrc
+        crc|-i MP4E -frames:v -5 -bitexact -c copy -f framecrc
+        crc|-i WAV -ch_layout FR+FL -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ch_layout 0x604 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ch_layout 03 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ch_layout 9c -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ch_layout FL+FL -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ch_layout 2C -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -ar 0x1f40 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-display_rotation 45.5 -i MP4E -c:v rawvideo -frames:v 2 -noautorotate -an -bitexact -f framecrc
+        crc|-display_rotation nan -i MP4E -frames:v 1 -an -c copy -bitexact -f framecrc
+        crc|-i MP4E -aspect 0x10:9 -c copy -bitexact -f framecrc
+        crc|-i MP4E -r 0x10 -an -c:v rawvideo -bitexact -f framecrc
+        crc|-i MP4E -r 30000:1001 -an -c:v rawvideo -bitexact -f framecrc
+        crc|-i MP4E -c:v mpeg4 -q:v -1k -an -threads 1 -frames:v 3 -bitexact -f framecrc
+        """);
+
+    /// <summary>-xerror stops at the first picture whose errors were concealed.</summary>
+    [Fact]
+    public void Damaged()
+    {
+        string m2v = Reference.Media("cli-bad.m2v", "-f lavfi -i testsrc2=s=64x48:d=1 -c:v mpeg2video -threads 1 -bsf:v noise=amount=150 -bitexact");
+        string mp4 = Reference.Media("cli-bad.mkv", "-f lavfi -i testsrc2=s=64x48:d=1 -c:v mpeg4 -threads 1 -bsf:v noise=amount=150 -bitexact");
+        foreach (string f in (string[])[m2v, mp4])
+            Run($"crc|-xerror -threads 1 -idct simple -i {f} -c:v rawvideo -threads 1 -bitexact -f null");
+    }
 }

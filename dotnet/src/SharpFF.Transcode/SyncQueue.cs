@@ -39,10 +39,10 @@ internal abstract class SyncQueue<T>(double bufferSeconds) where T : class
 
     public int Add(bool limiting, long maxFrames = long.MaxValue)
     {
-        var s = new Stream { Limiting = limiting, FramesMax = maxFrames };
+        var s = new Stream { Limiting = limiting, FramesMax = maxFrames < 0 ? long.MaxValue : maxFrames };
         _haveLimiting |= limiting;
         _streams.Add(s);
-        if (maxFrames <= 0) Finish(_streams.Count - 1);
+        if (maxFrames == 0) Finish(_streams.Count - 1);
         return _streams.Count - 1;
     }
 

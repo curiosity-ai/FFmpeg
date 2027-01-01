@@ -164,6 +164,19 @@ public sealed class StreamSpecifier
         };
     }
 
+    private static readonly string[] s_dispositions =
+    [
+        "default", "dub", "original", "comment", "lyrics", "karaoke", "forced", "hearing_impaired", "visual_impaired", "clean_effects", "attached_pic", "timed_thumbnails",
+        "non_diegetic", "captions", "descriptions", "metadata", "dependent", "still_image", "multilayer", "max", "min", "none", "all",
+    ];
+    private static readonly double[] s_dispositionValues =
+    [
+        (double)Disposition.Default, (double)Disposition.Dub, (double)Disposition.Original, (double)Disposition.Comment, (double)Disposition.Lyrics, (double)Disposition.Karaoke,
+        (double)Disposition.Forced, (double)Disposition.HearingImpaired, (double)Disposition.VisualImpaired, (double)Disposition.CleanEffects, (double)Disposition.AttachedPic,
+        (double)Disposition.TimedThumbnails, (double)Disposition.NonDiegetic, (double)Disposition.Captions, (double)Disposition.Descriptions, (double)Disposition.Metadata,
+        (double)Disposition.Dependent, (double)Disposition.StillImage, (double)Disposition.Multilayer,
+    ];
+
     /// <summary>The disposition option of AVStream: "default+forced", "+dub-default", or a number.</summary>
     public static Disposition ParseDisposition(string s, Disposition current)
     {
@@ -175,15 +188,10 @@ public sealed class StreamSpecifier
             int e = s.AsSpan(p).IndexOfAny('+', '-');
             string name = e < 0 ? s[p..] : s[p..(p + e)];
             p += name.Length;
-            var v = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? (Disposition)n : name switch
-            {
-                "default" => Disposition.Default, "dub" => Disposition.Dub, "original" => Disposition.Original, "comment" => Disposition.Comment, "lyrics" => Disposition.Lyrics,
-                "karaoke" => Disposition.Karaoke, "forced" => Disposition.Forced, "hearing_impaired" => Disposition.HearingImpaired, "visual_impaired" => Disposition.VisualImpaired,
-                "clean_effects" => Disposition.CleanEffects, "attached_pic" => Disposition.AttachedPic, "timed_thumbnails" => Disposition.TimedThumbnails, "non_diegetic" => Disposition.NonDiegetic,
-                "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata, "dependent" => Disposition.Dependent,
-                "still_image" => Disposition.StillImage, "multilayer" => Disposition.Multilayer,
-                _ => throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{name}'"),
-            };
+            int k = Array.IndexOf(s_dispositions, name);
+            double x = k >= 0 && k < s_dispositionValues.Length ? s_dispositionValues[k] : Expr.Evaluate(name, s_dispositions, [.. s_dispositionValues, 0, 0, 0, -1]);
+            if (!(x >= 0 && x <= uint.MaxValue || x == -1) || x != Math.Truncate(x)) throw SharpFFException.OutOfRange($"Value {x} for parameter 'disposition' is not within 0 - {uint.MaxValue}");
+            var v = (Disposition)(int)(long)x;
             if (op == '-') d &= ~v; else d |= v;
         }
         return d;
