@@ -188,7 +188,8 @@ internal interface IFirst { object First { get; } }
 /// <summary>Base class of all translated modules: the C, libavutil and libavcodec functions they call, under their C names.</summary>
 internal abstract partial class CLib
 {
-    internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw new SharpFFException(ErrorCode.NoMemory, "allocation is too large");
+    /// <summary>C fails above INT_MAX; the sizes below it that are refused here are larger than the file, which C finds out when it reads.</summary>
+    internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw new SharpFFException(bytes is > 0 and <= int.MaxValue ? ErrorCode.InvalidData : ErrorCode.NoMemory, "allocation is too large");
 
     /// <summary>(T *)o for an untyped pointer to a structure</summary>
     public static T As<T>(object? o) where T : class
