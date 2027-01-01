@@ -23,6 +23,7 @@ internal static partial class AvOptions
         {
             var t = Table(options);
             foreach (string n in names.Split(',')) byName.TryAdd(n, t);
+            byName.TryAdd(names, t);
             foreach (var (k, v) in t) all.TryAdd(k, v);
         }
         return (byName, all);

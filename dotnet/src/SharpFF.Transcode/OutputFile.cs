@@ -211,7 +211,8 @@ internal sealed class OutputFile : IDisposable
             if (r == FrameSyncQueue.Again) break;
             if (r == FrameSyncQueue.Eof)
             {
-                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is not null) x.Encode(null);
+                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is null) throw SharpFFException.InvalidArgument("Could not open encoder before EOF");
+                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0) x.Encode(null);
                 break;
             }
             var target = ByQueue(r, true);
