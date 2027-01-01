@@ -28,7 +28,12 @@ internal abstract partial class CLib
         int i = d.Items.FindIndex(x => string.Equals(x.Key, key, (flags & 1) != 0 ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase));
         if (i >= 0 && (flags & 16) != 0) return 0; // AV_DICT_DONT_OVERWRITE
         d.Version++;
-        if (i >= 0) d.Items.RemoveAt(i);
+        if (i >= 0)
+        {   // the last entry takes the place of the old one, and the new one goes to the end
+            if (value is not null && (flags & 32) != 0) value = d.Items[i].Value + value; // AV_DICT_APPEND
+            d.Items[i] = d.Items[^1];
+            d.Items.RemoveAt(d.Items.Count - 1);
+        }
         if (value is not null) d.Items.Add(new(key, value));
         return 0;
     }
@@ -134,7 +139,7 @@ internal abstract partial class CLib
                 case 'f': { double x = ScanDouble(t, i, out i); v = x; break; }
                 default:
                 {
-                    PS8 p = S(t) + i, e = default;
+                    PS8 p = S(width > 0 && width < t.Length - i ? t.Substring(i, width) : t[i..]), e = default;
                     v = strtol(p, ref e, 10);
                     i += e.IsNull ? 0 : e - p;
                     break;
@@ -197,16 +202,20 @@ internal abstract partial class CLib
     public static int sscanf(PS8 s, string f, PS8 a) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); return r.Count; }
     public static int sscanf(PS8 s, string f, PS8 a, PS8 b) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); if (r.Count > 1) Put(b, r[1]); return r.Count; }
 
-    /// <summary>%d with optional zero padding and width.</summary>
+    /// <summary>%d and %u with optional zero padding, width and precision.</summary>
     public static int snprintf(PS8 d, ulong n, string f, params ReadOnlySpan<long> v)
     {
         var b = new System.Text.StringBuilder();
         for (int i = 0, k = 0; i < f.Length; i++)
         {
             if (f[i] != '%') { b.Append(f[i]); continue; }
-            int w = 0;
-            for (i++; char.IsAsciiDigit(f[i]); i++) w = w * 10 + f[i] - '0';
-            b.Append(v[k++].ToString("D" + w, System.Globalization.CultureInfo.InvariantCulture));
+            int width = 0, digits = 1;
+            bool zero = f[++i] == '0';
+            for (; char.IsAsciiDigit(f[i]); i++) width = width * 10 + f[i] - '0';
+            if (f[i] == '.') for (i++, digits = 0, zero = false; char.IsAsciiDigit(f[i]); i++) digits = digits * 10 + f[i] - '0';
+            while (f[i] == 'l') i++;
+            long x = v[k++];
+            b.Append(x.ToString("D" + (zero ? Math.Max(digits, x < 0 ? width - 1 : width) : digits), System.Globalization.CultureInfo.InvariantCulture).PadLeft(width));
         }
         av_strlcpy(d, Utf8(b.ToString()), n);
         return b.Length;
