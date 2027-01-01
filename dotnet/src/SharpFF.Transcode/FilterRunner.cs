@@ -330,7 +330,6 @@ internal sealed class FilterRunner : IDisposable
         _graph?.Dispose();
         var g = _graph = new FilterGraph { AutoConvert = !Outputs.Exists(static x => x.NoConversion) };
         if (_simple) (g.ScaleOptions, g.ResampleOptions) = (Outputs[0].ScaleOptions, _resample);
-        ApplyDownmix(g);
         g.Parse(_description);
         var (inputs, outputs) = (g.OpenInputs, g.OpenOutputs);
         bool shown = g.HasMonitor; // then the graph must have the same filters under the same names as in C
@@ -357,7 +356,10 @@ internal sealed class FilterRunner : IDisposable
             if (trim is not null) Append(g, ref head, ref last, i.Type == MediaType.Video ? "trim" : "atrim", trim, (i.Type == MediaType.Video ? "trim_in_" : "trim for input stream ") + i.Name);
             i.Trim = trim is null ? null : (ITrim)last!;
             if (last is not null) FilterGraph.Connect(last, 0, dst, dstPad);
-            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head ?? dst, head is null ? dstPad : 0,
+            List<SideData>? sides = null;
+            if (i.Downmix is { } info) (sides ??= []).Add(new(DownmixInfo.SideDataType, info));
+            if (i.DownmixMatrix is { } downmix) (sides ??= []).Add(new(DownmixInfo.MatrixSideDataType, downmix));
+            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate) { SideData = sides }, head ?? dst, head is null ? dstPad : 0,
                 i.Type == MediaType.Video ? $"graph {Index} input from stream {i.Name}" : $"graph_{Index}_in_{i.Name}");
             if (shown) g.MoveTo(i.Source, count);
         }
@@ -416,19 +418,6 @@ internal sealed class FilterRunner : IDisposable
         }
     }
 
-    /// <summary>The mix levels of the source, as config_output of af_aresample.c applies them to a stereo or mono output.</summary>
-    private void ApplyDownmix(FilterGraph g)
-    {
-        if (_simple && Inputs[0] is { Type: MediaType.Audio, DownmixMatrix: { } m }) g.DownmixMatrix = DownmixInfo.Matrix(m);
-        if (!_simple || Inputs[0] is not { Type: MediaType.Audio, Downmix: { } data }) return;
-        var list = new List<SideData> { new(DownmixInfo.SideDataType, data) };
-        if (DownmixInfo.From(list) is not { } d) return;
-        bool stereo = Outputs[0].Layouts is [var l, ..] && l == ChannelLayout.Stereo, ltrt = stereo && d.Preferred is (DownmixType.LtRt or DownmixType.ProLogic2);
-        string s = FormattableString.Invariant($"center_mix_level={(ltrt ? d.CenterLtRt : d.Center):R}:surround_mix_level={(ltrt ? d.SurroundLtRt : d.Surround):R}:lfe_mix_level={d.Lfe:R}");
-        if (ltrt) s += d.Preferred == DownmixType.LtRt ? ":matrix_encoding=dolby" : ":matrix_encoding=dplii";
-        g.ResampleOptions = _resample.Length > 0 ? s + ":" + _resample : s;
-    }
-
     // ----- frames -----
 
     public void Send(FilterInput i, Frame f)
@@ -437,7 +426,11 @@ internal sealed class FilterRunner : IDisposable
         var (matrix, downmix) = (DisplayMatrix.Of(f), DownmixOf(f));
         bool changed = Changed(i, f, matrix, downmix);
         if (changed && _graph is not null && i.DropChanged) { f.Unref(); return; }
-        if (!i.Reinit && _graph is not null) changed = false;
+        if (!i.Reinit && _graph is not null)
+        {
+            changed = false;
+            if (!f.IsVideo && !i.Source!.Accepts(f)) throw SharpFFException.InvalidArgument("Changing audio frame properties on the fly is not supported.");
+        }
         if (changed) SetParameters(i, f, matrix, downmix);
         if (changed || _graph is null)
         {

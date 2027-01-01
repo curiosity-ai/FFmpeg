@@ -22,6 +22,8 @@ public sealed class Link
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate;
     public ChannelLayout Layout;
+    /// <summary>AVFilterLink.side_data: what the source says about the downmix of all its frames (set before ConfigureOutput).</summary>
+    public List<SideData>? SideData;
 
     /// <summary>Frames that have passed, not counting the one being processed.</summary>
     public long FrameCount;

@@ -89,7 +89,22 @@ public sealed class AResampleFilter : Filter
     protected internal override void ConfigureOutput(Link o)
     {
         o.TimeBase = new(1, o.SampleRate);
-        if (Graph.DownmixMatrix is { } m && o.Layout == ChannelLayout.Stereo && In.Layout.Channels * 2 == m.Length) _opts = _opts with { Matrix = m };
+        if (In.SideData is { } sides)
+        {   // over the options of the user, as in C
+            bool stereo = o.Layout == ChannelLayout.Stereo;
+            if (stereo && sides.Find(static s => s.Type == DownmixInfo.MatrixSideDataType) is { } data && DownmixInfo.Matrix(data.Data) is { } m && In.Layout.Channels * 2 == m.Length)
+                _opts = _opts with { Matrix = m };
+            if (DownmixInfo.From(sides) is { } d)
+            {
+                bool ltrt = stereo && d.Preferred is (DownmixType.LtRt or DownmixType.ProLogic2);
+                _opts = _opts with
+                {
+                    CenterMixLevel = (float)(ltrt ? d.CenterLtRt : d.Center), SurroundMixLevel = (float)(ltrt ? d.SurroundLtRt : d.Surround), LfeMixLevel = (float)d.Lfe,
+                    MatrixEncoding = !ltrt ? MatrixEncoding.None : d.Preferred == DownmixType.LtRt ? MatrixEncoding.Dolby : MatrixEncoding.DolbyProLogic2,
+                };
+            }
+            if (o.Layout != In.Layout) o.SideData = null;
+        }
         _swr = new(new(In.Layout, In.SampleFormat, In.SampleRate, o.Layout, o.SampleFormat, o.SampleRate, _opts), _free);
     }
 

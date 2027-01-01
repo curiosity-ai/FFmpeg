@@ -19,8 +19,6 @@ public sealed class FilterGraph : IDisposable
     /// <summary>Options for scale filters that do not set them (e.g. "sws_flags=bilinear").</summary>
     public string ScaleOptions { get; set; } = "";
     public string ResampleOptions { get; set; } = "";
-    /// <summary>The stereo downmix matrix in the side data of the input, for the conversions of its layout.</summary>
-    public double[]? DownmixMatrix { get; set; }
     /// <summary>avfilter_graph_set_auto_convert.</summary>
     public bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;
@@ -550,7 +548,7 @@ public sealed class FilterGraph : IDisposable
             ConfigureLinks(l.Src);
             if (l.Src.Inputs.Length > 0 && l.Src.Inputs[0] is { } i)
             {
-                (l.TimeBase, l.FrameRate) = (i.TimeBase, i.FrameRate);
+                (l.TimeBase, l.FrameRate, l.SideData) = (i.TimeBase, i.FrameRate, i.SideData);
                 if (l.Type == MediaType.Video && i.Type == MediaType.Video) (l.Width, l.Height, l.Sar) = (i.Width, i.Height, i.Sar);
             }
             if (l.Type == MediaType.Audio && l.Src.Inputs.Length > 0) l.TimeBase = l.Src.Inputs[0]!.TimeBase;
