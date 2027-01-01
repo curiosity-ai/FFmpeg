@@ -68,7 +68,7 @@ public sealed class ReadVitcFilter : VideoFilter
         }
         return group == 9 && Crc(_data) == _data[8];
 
-        static int Average(ReadOnlySpan<byte> s, int x) => (s[x - 1] + s[x] + (x + 1 < s.Length ? s[x + 1] : 0)) / 3;
+        static int Average(ReadOnlySpan<byte> s, int x) => (s[x - 1] + (x < s.Length ? s[x] : 0) + (x + 1 < s.Length ? s[x + 1] : 0)) / 3; // C reads the padding of the row
     }
 
     protected override void OnFrame(int pad, Frame f)
