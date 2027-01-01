@@ -208,6 +208,8 @@ public sealed class ThresholdFilter : RowSyncFilter
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector256<T> Do(Vector256<T> a, Vector256<T> b, Vector256<T> c, Vector256<T> d) => Vector256.ConditionalSelect(Vector256.Equals(Vector256.Min(a, b), a), c, d);
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class VideoMultiplyFilter : RowSyncFilter

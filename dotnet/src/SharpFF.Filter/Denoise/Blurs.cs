@@ -319,9 +319,11 @@ public sealed class YaepBlurFilter : VideoFilter
     private int _radius;
     private ulong[] _sat = [], _square = [];
 
+    private void SetRadius(Link l) => _radius = Math.Min(Options.I("radius"), (Math.Min(l.Width, l.Height) + 1) >> 1);
+
     protected internal override void ConfigureInput(Link l)
     {
-        _radius = Math.Min(Options.I("radius"), (Math.Min(l.Width, l.Height) + 1) >> 1);
+        SetRadius(l);
         _sat = new ulong[(l.Width + 1) * (l.Height + 1)];
         _square = new ulong[_sat.Length];
     }
@@ -370,7 +372,7 @@ public sealed class YaepBlurFilter : VideoFilter
         }
     }
 
-    protected override void OnOptionsChanged() => _radius = Options.I("radius");
+    protected override void OnOptionsChanged() => SetRadius(In);
 }
 
 public sealed class AverageBlurFilter : VideoFilter

@@ -337,14 +337,14 @@ public sealed class BlendFilter : SyncFilter
     {
         _temporal = Name == "tblend";
         SetInputs(_temporal ? 1 : 2);
-        ParseExpressions();
+        for (int i = 0; i < 4; i++) ParseExpression(i);
     }
 
     protected internal override void QueryFormats() => SetFormats(List("blend.pix_fmts"));
 
     protected internal override void ConfigureOutput(Link o)
     {
-        SetBlend();
+        for (int i = 0; i < 4; i++) SetBlend(i);
         if (_temporal) return;
         var b = Inputs[1]!;
         if (In.Width != b.Width || In.Height != b.Height) throw Invalid($"First input link top parameters (size {In.Width}x{In.Height}) do not match the corresponding second input link bottom parameters (size {b.Width}x{b.Height})");
@@ -436,30 +436,29 @@ public sealed class BlendFilter : SyncFilter
     }
 
     /// <summary>The options for all planes overwrite those of each plane, but an expression only where there was none.</summary>
-    private void ParseExpressions()
+    private void ParseExpression(int i)
     {
-        for (int i = 0; i < 4; i++)
-        {
-            if (Options.Get($"c{i}_expr") is null && Options.Get("all_expr") is { } all) Options.Set(Name, $"c{i}_expr", all);
-            if (Options.Get($"c{i}_expr") is { } e) _expr[i] = Expr.Parse(e, s_vars);
-        }
+        if (Options.Get($"c{i}_expr") is null && Options.Get("all_expr") is { } all) Options.Set(Name, $"c{i}_expr", all);
+        _expr[i] = null;
+        if (Options.Get($"c{i}_expr") is { } e) _expr[i] = Expr.Parse(e, s_vars);
     }
 
-    private void SetBlend()
+    private void SetBlend(int i)
     {
         int all = Options.I("all_mode");
         double opacity = Options.D("all_opacity");
-        for (int i = 0; i < 4; i++)
-        {
-            if (all >= 0) Options.SetValue($"c{i}_mode", all);
-            if (opacity < 1) Options.SetValue($"c{i}_opacity", opacity);
-            _blend[i] = new((BlendMode)Options.I($"c{i}_mode"), Options.D($"c{i}_opacity"), Depth);
-        }
+        if (all >= 0) Options.SetValue($"c{i}_mode", all);
+        if (opacity < 1) Options.SetValue($"c{i}_opacity", opacity);
+        _blend[i] = new((BlendMode)Options.I($"c{i}_mode"), Options.D($"c{i}_opacity"), Depth);
     }
 
+    /// <summary>Plane by plane as config_params: after a wrong expression that plane uses its mode and the next ones are as before.</summary>
     protected override void OnOptionsChanged()
     {
-        SetBlend();
-        ParseExpressions();
+        for (int i = 0; i < 4; i++)
+        {
+            SetBlend(i);
+            ParseExpression(i);
+        }
     }
 }

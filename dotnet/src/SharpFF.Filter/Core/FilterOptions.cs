@@ -102,6 +102,12 @@ public sealed partial class FilterOptions
         return true;
     }
 
+    /// <summary>Takes back the value of an option that had none.</summary>
+    internal void Unset(string key)
+    {
+        if (_alias.TryGetValue(key, out var name)) _values.Remove(name);
+    }
+
     /// <summary>All values that are set, in option order.</summary>
     public IEnumerable<(string Name, string Value)> Values => _order.Where(_values.ContainsKey).Select(k => (k, _values[k]));
     public bool IsKnown(string key) => _alias.ContainsKey(key);

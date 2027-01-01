@@ -10,17 +10,20 @@ public sealed class FillBordersFilter : VideoFilter
 
     protected internal override void ConfigureInput(Link l)
     {
-        (_left, _right, _top, _bottom, _mode) = (Options.I("left"), Options.I("right"), Options.I("top"), Options.I("bottom"), Options.I("mode"));
+        var (left, right, top, bottom, mode) = (Options.I("left"), Options.I("right"), Options.I("top"), Options.I("bottom"), Options.I("mode"));
         int w = l.Width, h = l.Height;
-        long w2 = 2L * Math.Max(_left, _right), h2 = 2L * Math.Max(_top, _bottom);
-        if (w < (long)_left + _right || w <= _left || w <= _right || h < (long)_top + _bottom || h <= _top || h <= _bottom || w < w2 || h < h2) throw Invalid("Borders are bigger than input frame size.");
-        if (_mode == 3 && (w <= w2 || h <= h2)) throw Invalid("Borders must be smaller than half the input frame size in reflect mode.");
+        long w2 = 2L * Math.Max(left, right), h2 = 2L * Math.Max(top, bottom);
+        if (w < (long)left + right || w <= left || w <= right || h < (long)top + bottom || h <= top || h <= bottom || w < w2 || h < h2) throw Invalid("Borders are bigger than input frame size.");
+        if (mode == 3 && (w <= w2 || h <= h2)) throw Invalid("Borders must be smaller than half the input frame size in reflect mode.");
+        (_left, _right, _top, _bottom, _mode) = (left, right, top, bottom, mode);
         uint c = Options.Color("color");
         int r = (int)(c >> 24), g = (int)(c >> 16 & 255), b = (int)(c >> 8 & 255);
         var d = l.Desc;
         if (d.Has(PixFmtFlags.Rgb)) for (int i = 0; i < d.NbComponents; i++) _fill[d.Comp[i].Plane] = (byte)(c >> 24 - 8 * i);
         else (_fill[0], _fill[1], _fill[2], _fill[3]) = ((byte)Pix.RgbToYCcir(r, g, b), (byte)Pix.RgbToUCcir(r, g, b), (byte)Pix.RgbToVCcir(r, g, b), (byte)c);
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 
     protected override void OnFrame(int pad, Frame f)
     {
