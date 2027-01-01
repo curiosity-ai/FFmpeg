@@ -621,7 +621,6 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         while (src.Length > 0 && !_streamEnd)
         {
             var st = _inflate.Decompress(src, _buffer.AsSpan(_filled), out int used, out int written);
-            if (st == OperationStatus.InvalidData) throw SharpFFException.InvalidData("PNG: inflate returned an error");
             src = src[used..];
             _filled += written;
             int pos = 0;
@@ -638,6 +637,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                 _buffer.AsSpan(pos, _filled - pos).CopyTo(_buffer);
                 _filled -= pos;
             }
+            if (st == OperationStatus.InvalidData) throw SharpFFException.InvalidData("PNG: inflate returned an error"); // after the complete rows before it
             if (st == OperationStatus.Done) _streamEnd = true;
             else if (used == 0 && written == 0) break;
         }

@@ -514,9 +514,12 @@ internal sealed partial class TiffDecoder(CodecParameters par, CodecOptions o) :
                 return complete;
             case Lzw:
                 var dst = Buffer(ref _strip, checked(width * rows));
-                have = _lzw.Decode(src, 8, true, dst) / width;
+                int got = _lzw.Decode(src, 8, true, dst), rest = got % width;
+                have = got / width;
                 data = dst;
                 complete = have == rows;
+                // C decodes into the picture, where the start of a line stays
+                if (rest != 0 && !yuv && !gray12) dst.Slice(have * width, rest).CopyTo(Target(f, plane, y + have, width));
                 break;
             case AdobeDeflate or Deflate:
                 dst = Buffer(ref _strip, checked(width * rows));
