@@ -715,7 +715,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     /// <summary>mpeg_field_start.</summary>
     private void FieldStart(int bufSize)
     {
-        if (_mbWidth * _mbHeight * 11L / (33 * 2 * 8) > bufSize) throw SharpFFException.InvalidData("packet too small for a picture");
+        if (!Options.Chunks && _mbWidth * _mbHeight * 11L / (33 * 2 * 8) > bufSize) throw SharpFFException.InvalidData("packet too small for a picture");
         bool secondField = false;
         if (_firstField || _pictureStructure == PictFrame)
         {

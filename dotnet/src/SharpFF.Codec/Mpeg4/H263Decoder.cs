@@ -228,7 +228,7 @@ internal class H263Decoder : MpvDecoder
             }
             QScale = (int)gb.Read(5);
         }
-        if (!ValidSize(Width, Height) || Width * Height / 256 / 8 > gb.BitsLeft) return -1;
+        if (!ValidSize(Width, Height) || !Options.Chunks && Width * Height / 256 / 8 > gb.BitsLeft) return -1;
         _gobIndex = GobHeight(Height);
         if (_pbFrame != 0) gb.Skip(_customPcf ? 7 : 5);
 

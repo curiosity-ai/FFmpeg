@@ -73,6 +73,7 @@ public class VideoDecoderOptionTests
     [InlineData("h261.nut", "-skip_idct nokey")]
     [InlineData("vc1/SA10143.vc1", "-skip_loop_filter nokey")]
     [InlineData("vc1/SMM0015.rcv", "-skip_loop_filter all")]
+    [InlineData("vc1/SA00050.vc1", "-flags low_delay")]
     [InlineData("prores/gray.mov", "-flags +gray")]
     public void Other(string clip, string options) => Same(clip, options);
 
@@ -86,6 +87,31 @@ public class VideoDecoderOptionTests
         // a few changed bytes in the middle of every packet
         string damaged = Media($"decopt-dmg-{clip}", $"-i {Clip(clip)} -c copy -bsf:v noise=amount=3000");
         AssertSame(damaged, "-fps_mode passthrough -f framecrc", $"-threads 1 -ec {ec}");
+    }
+
+    /// <summary>Packets with only the first slice are refused unless -flags2 +chunks is given.</summary>
+    [Fact]
+    public void Chunks()
+    {
+        byte[] d = File.ReadAllBytes(Media("decopt-chunks.m2v", "-f lavfi -i color=gray:s=1280x720:r=25 -frames:v 6 -c:v mpeg2video -bf 0 -qscale 31"));
+        var o = new List<byte>();
+        bool keep = true;
+        for (int i = 0, pictures = 0; i < d.Length; i++)
+        {
+            if (i + 3 < d.Length && d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1)
+            {
+                if (d[i + 3] == 0) pictures++;
+                keep = pictures < 2 || d[i + 3] is < 2 or > 0xaf;
+            }
+            if (keep) o.Add(d[i]);
+        }
+        string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"chunks-{Guid.NewGuid():N}.m2v");
+        try
+        {
+            File.WriteAllBytes(file, [.. o]);
+            AssertSame(file, "-fps_mode passthrough -f framecrc", "-threads 1 -flags2 +chunks");
+        }
+        finally { File.Delete(file); }
     }
 
     /// <summary>The blocks before the error in the last macroblock stay.</summary>

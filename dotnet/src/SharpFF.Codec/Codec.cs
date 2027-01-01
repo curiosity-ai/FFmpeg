@@ -53,6 +53,9 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    /// <summary>-flags2 +chunks: packets may hold parts of a picture.</summary>
+    public bool Chunks => TryGetValue("flags2", out var f) && f.Contains("chunks") && !f.Contains("-chunks");
+
     public bool LowDelay => HasFlag("flags", "low_delay") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 19) != 0);
     /// <summary>AV_CODEC_FLAG_GRAY: only the decoders of which the C version looks at it without CONFIG_GRAY.</summary>
     internal bool Gray => HasFlag("flags", "gray") || (TryGetValue("flags", out var s) && int.TryParse(s, CultureInfo.InvariantCulture, out int v) && (v & 1 << 13) != 0);
