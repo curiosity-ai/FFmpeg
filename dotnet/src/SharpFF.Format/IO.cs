@@ -29,8 +29,21 @@ public sealed class IOReader : IDisposable
     }
 
     public static IOReader OpenFile(string path) =>
-        path is "-" or "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
+        path is "-" or "fd:" ? OpenStandardInput() :
+        path is "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
         new(new FileStream(LocalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+
+    /// <summary>fd_open: a file that is redirected to the standard input can be searched, unlike with the pipe protocol.</summary>
+    private static IOReader OpenStandardInput()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            var f = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0, false), FileAccess.Read, 1);
+            if (f.CanSeek) return new(f);
+            f.Dispose();
+        }
+        return new(Console.OpenStandardInput());
+    }
 
     /// <summary>The path of a URL with or without file:. Other protocols do not exist.</summary>
     internal static string LocalPath(string url)

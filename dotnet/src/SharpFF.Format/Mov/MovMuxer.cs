@@ -448,10 +448,9 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
             IO.WriteTag("mdat");
         }
 
-        if (Meta.Get(Metadata, "creation_time") is { } time)
+        if (FormatUtil.CreationTime(Metadata) is { } time)
         {
-            if (DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)) _time = (date - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond;
-            else Log.Warn($"Failed to parse creation_time {time}");
+            _time = time / 1_000_000;
             if (_time != 0) _time += 0x7C25B080; // since 1904
         }
         if (_chapterTrack != 0) CreateChapterTrack();

@@ -69,6 +69,7 @@ internal sealed partial class FlvMuxer
             Number("audiocodecid", a.CodecTag);
         }
         if (_data is not null) Number("datastream", 0);
+        FormatUtil.StandardizeCreationTime(Metadata);
         foreach (var (k, value) in RiffWriter.MuxMetadata(this))
         {
             if (k is "width" or "height" or "videodatarate" or "framerate" or "videocodecid" or "audiodatarate" or "audiosamplerate" or "audiosamplesize" or "stereo" or "audiocodecid" or

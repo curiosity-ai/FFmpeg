@@ -35,6 +35,38 @@ public class FormatOptionTests
     }
 
     [Fact]
+    public void CreationTime() => Run("""
+        flv|-i MP4 -c copy -bitexact -metadata creation_time=2021-02-03T04:05:06Z
+        flv|-i MP4 -c copy -bitexact -metadata creation_time=20210203T040506
+        mov|-i MP4 -c copy -bitexact -metadata creation_time=2021-02-03T04:05:06.5-0230
+        mkv|-i MP4 -c copy -bitexact -metadata creation_time=2021-02-31T04:05:06+05
+        mkv|-i MP4 -c copy -bitexact -metadata creation_time=2021/02/03
+        caf|-i WAV -c copy -bitexact -metadata creation_time=2021-02-03T04:05:06Z
+        asf|-i MP4 -c copy -bitexact -metadata creation_time=2021-02-03T04:05:06Z
+        """);
+
+    [Fact]
+    public void DiscardLevels() => Run("""
+        crc|-discard:v nokey -i MP4 -map 0 -c copy -bitexact -f framecrc
+        crc|-discard:v bidir -i MP4 -map 0 -c copy -bitexact -f framecrc
+        """);
+
+    /// <summary>Standard input from a file is searched like the file, and the chunk sizes of a short AVI header reach a pipe.</summary>
+    [Fact]
+    public void StandardStreams()
+    {
+        string mp4 = CliTests.Input("MP4"), mpeg = CliTests.Input("MPG2"), mkv = CliTests.Input("MKV");
+        foreach (string line in (string[])[$"-i - -c copy -f framecrc - < {mp4}", $"-ss 1 -i - -c copy -f framecrc - < {mpeg}", $"-ss 1 -i pipe: -c copy -f framecrc - < {mkv}", $"-i {mpeg} -map 0 -c copy -f avi - | cat"])
+        {
+            string args = line.Replace("-c copy", "-c copy -bitexact");
+            byte[] c = Shell($"'{Path.Combine(Reference.RefDir, "ffmpeg")}' -v quiet {args}"), port = Shell($"dotnet '{typeof(Tool.Program).Assembly.Location}' -v quiet {args}");
+            Assert.True(c.AsSpan().SequenceEqual(port), $"{line}: {c.Length} bytes, port {port.Length}");
+        }
+
+        static byte[] Shell(string command) => Reference.ExecAny("/bin/sh", "-c", command).Output;
+    }
+
+    [Fact]
     public void FormatFlags() => Run("""
         crc|-fflags +genpts -i MPG2 -map 0 -c copy -bitexact -f framecrc
         crc|-fflags +genpts -i MKV -map 0 -c copy -bitexact -f framecrc

@@ -30,7 +30,7 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
-    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV and ASF demuxers skip frames for it, as in C.</summary>
+    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV, ASF, MOV, NUT and RM demuxers skip frames for it, as in C.</summary>
     public int DiscardLevel;
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;

@@ -195,8 +195,8 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         Ebml.String(io, MkvId.Muxingapp, ident);
         Ebml.String(io, MkvId.Writingapp, BitExact ? ident : Meta.Get(Metadata, "encoding_tool") ?? ident);
         if (!BitExact && !webm) Ebml.Binary(io, MkvId.Segmentuid, _segmentUid);
-        if (Meta.Get(Metadata, "creation_time") is { } time && DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
-            Ebml.Binary(io, MkvId.Dateutc, BitConverter.GetBytes(BinaryPrimitives.ReverseEndianness((date - new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc)).Ticks * 100)));
+        if (FormatUtil.CreationTime(Metadata) is { } time)
+            Ebml.Binary(io, MkvId.Dateutc, BitConverter.GetBytes(BinaryPrimitives.ReverseEndianness(unchecked((time - 978307200000000) * 1000))));
         _durationOffset = io.Position;
         if (!_live)
         {

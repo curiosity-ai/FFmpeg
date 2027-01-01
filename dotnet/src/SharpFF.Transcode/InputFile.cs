@@ -72,7 +72,7 @@ internal sealed class InputFile : IDisposable
                 if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
         Demuxer = global.Job is { } job && job.Sources.TryGetValue(o.Url, out var source) ? FormatRegistry.Open(source, o.Url, opts)
             : global.Job is { } j && j.Streams.TryGetValue(o.Url, out var stream) ? FormatRegistry.Open(stream, format, opts)
-            : FormatRegistry.Open(o.Url == "-" ? "pipe:" : o.Url, format, opts);
+            : FormatRegistry.Open(o.Url == "-" ? "fd:" : o.Url, format, opts);
         try
         {
             if (LacksData) throw IndexAtEnd();

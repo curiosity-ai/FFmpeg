@@ -446,6 +446,7 @@ internal sealed partial class MovDemuxer
                 }
                 if (e.Pos < 0) throw SharpFFException.InvalidData("invalid sample position");
                 IO.Seek(e.Pos);
+                if (st.DiscardLevel == 32 && (e.Flags & IndexFlags.Keyframe) == 0) return false;
                 if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
                 {
                     if (!ReadEia608(IO, pkt, e.Size)) throw SharpFFException.InvalidData("invalid c608 sample");

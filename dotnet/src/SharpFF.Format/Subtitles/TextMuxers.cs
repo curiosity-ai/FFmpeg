@@ -206,8 +206,7 @@ internal sealed class LrcMuxer() : SubtitleMuxer(CodecId.Subrip, CodecId.Text)
         if (_precision is < 1 or > 6) throw SharpFFException.InvalidArgument("lrc: precision must be 1 to 6");
         for (int i = 0; i < _precision; i++) _fraction *= 10;
         st.SetTimeBase(1, 1000000);
-        if (Meta.Get(Metadata, "creation_time") is { } time && DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date))
-            Meta.Set(Metadata, "creation_time", date.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture));
+        FormatUtil.StandardizeCreationTime(Metadata);
         LrcDemuxer.ConvertKeys(Metadata, toNative: true);
         if (BitExact) Meta.Remove(Metadata, "ve");
         else Meta.Set(Metadata, "ve", "63.24.100");

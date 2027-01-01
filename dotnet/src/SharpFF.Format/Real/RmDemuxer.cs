@@ -628,7 +628,7 @@ public sealed class RmDemuxer : RealDemuxer
                 if ((flags & 2) != 0 && (seq & 0x7F) == 1) AddIndexEntry(st, pos, timestamp, 0, 0, IndexFlags.Keyframe);
                 if (res != Parsed.Packet) continue;
             }
-            if (!st.Discard) return true;
+            if (!st.Discard && (st.DiscardLevel < 32 || (flags & 2) != 0)) return true;
             pkt.Unref();
         }
     }
