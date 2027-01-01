@@ -275,8 +275,15 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             g.SampleRates = [rate];
         }
         else if (enc.SampleRates is { Length: > 0 } r) g.SampleRates = r;
-        if (For("ch_layout") is { } cl) g.Layouts = [ChannelLayout.TryParse(cl, out var l) ? l : throw SharpFFException.InvalidArgument($"Unknown channel layout: {cl}")];
-        else if (For("ac") is { } ac && ToolOptions.ParseInt(ac) is > 0 and var n) g.Layouts = [enc.ChannelLayouts is { } a && Array.Find(a, x => x.Channels == n) is { Channels: > 0 } known ? known : ChannelLayout.Default(n)];
+        ChannelLayout wanted = default; // set_channel_layout
+        if (For("ch_layout") is { } cl) { if (!ChannelLayout.TryParse(cl, out wanted)) throw SharpFFException.InvalidArgument($"Unknown channel layout: {cl}"); }
+        else if (For("ac") is { } ac && ToolOptions.ParseInt(ac) is > 0 and var n) wanted = ChannelLayout.Unspecified(n);
+        if (wanted.Channels > 0)
+        {
+            if (wanted.Order == ChannelOrder.Unspecified)
+                wanted = enc.ChannelLayouts is { } a && Array.Find(a, x => x.Channels == wanted.Channels) is { Channels: > 0 } known ? known : ChannelLayout.Default(wanted.Channels);
+            g.Layouts = [wanted];
+        }
         else if (enc.ChannelLayouts is { Length: > 0 } e) g.Layouts = e;
     }
 
