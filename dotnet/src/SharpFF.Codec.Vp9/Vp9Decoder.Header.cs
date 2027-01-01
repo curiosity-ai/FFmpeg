@@ -70,8 +70,10 @@ internal sealed partial class Vp9Decoder
 
     private static void ReadColorSpace(ref BitReader b, Header h)
     {
-        var c = Vp9ColorConfig.Read(ref b, h.Profile);
+        var c = Vp9ColorConfig.Read(ref b, h.Profile, out string? error);
+        // an unsupported format is known from here on, so that later frames do not match their references
         (h.SsH, h.SsV, h.Bpp, h.Format, h.ColorSpace, h.ColorRange) = (c.SsH, c.SsV, c.Bpp, c.Format, c.ColorSpace, c.ColorRange);
+        if (error is not null) throw SharpFFException.InvalidData(error);
     }
 
     private static void SyncAndCheck(ref BitReader b)
@@ -80,13 +82,12 @@ internal sealed partial class Vp9Decoder
     }
 
     /// <summary>
-    /// decode_frame_header. Returns the size of both headers, or sets <paramref name="show"/> to the reference to show. Headers that
-    /// libavcodec's bitstream reader (cbs_vp9) refuses leave the state unchanged.
+    /// decode_frame_header. Returns the size of both headers, or sets <paramref name="show"/> to the reference to show. See
+    /// <see cref="CheckHeader"/> for headers that are not complete.
     /// </summary>
     private int ReadHeader(ReadOnlySpan<byte> data, int size, out int show)
     {
         show = -1;
-        _saved.CopyFrom(_h);
         var h = _h;
         var b = new BitReader(data, size);
         if (b.Read(2) != 2) throw SharpFFException.InvalidData("Invalid frame marker");
@@ -97,7 +98,6 @@ internal sealed partial class Vp9Decoder
         if (b.ReadBit())
         {
             show = (int)b.Read(3);
-            CheckHeaderEnd(ref b);
             return 0;
         }
         bool lastInvisible = h.Invisible;
@@ -185,7 +185,6 @@ internal sealed partial class Vp9Decoder
         else if (h.IntraOnly && h.ResetCtx == 2) ResetContext(ctx);
 
         int size2 = (int)b.Read(16);
-        CheckHeaderEnd(ref b);
         int pos = b.Position + 7 >> 3;
         if (size2 > size - pos) throw SharpFFException.InvalidData("Invalid compressed header size");
         _racBuffer.Reset(size, 1 + (1 << h.Log2TileCols + h.Log2TileRows));
@@ -194,15 +193,6 @@ internal sealed partial class Vp9Decoder
         _counts.AsSpan(intra ? Vp9Tables.CCoef : 0).Clear();
         ReadCompressedHeader(ref c, h, ctx, intra);
         return pos + size2;
-    }
-
-    /// <summary>The header must be complete and padded with zero bits.</summary>
-    private void CheckHeaderEnd(ref BitReader b)
-    {
-        int pad = -b.Position & 7;
-        if (b.BitsLeft >= 0 && b.Read(pad) == 0) return;
-        (_h, _saved) = (_saved, _h);
-        throw SharpFFException.InvalidData("Failed to read frame header");
     }
 
     private void ReadFilterAndQuantizer(ref BitReader b, Header h, bool intra)

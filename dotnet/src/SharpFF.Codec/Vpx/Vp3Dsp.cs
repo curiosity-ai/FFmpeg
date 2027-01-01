@@ -125,6 +125,59 @@ internal static class Vp3Dsp
         PutRows(dst, o + two, stride, r6, r7);
     }
 
+    /// <summary>ff_vp3dsp_idct10_put and _add: reads the first four coefficients of the first four rows only. C has no SIMD version of it, so large
+    /// coefficients of damaged streams wrap at 16 bits between the passes instead of saturating.</summary>
+    public static void Idct10(byte[] dst, int o, int stride, Span<short> block, bool add)
+    {
+        var s = block[..64];
+        var mask = Vector128.Create(-1, -1, -1, -1, 0, 0, 0, 0);
+        Vector128<short> r0 = Vector128.Create(s) & mask, r1 = Vector128.Create(s[8..]) & mask, r2 = Vector128.Create(s[16..]) & mask, r3 = Vector128.Create(s[24..]) & mask;
+        var large = Vector128.Max(Vector128.Max(Vector128.Max(r0, r1), Vector128.Max(r2, r3)), ~Vector128.Min(Vector128.Min(r0, r1), Vector128.Min(r2, r3)));
+        if (Vector128.GreaterThanAny(large, Vector128.Create((short)1023)))
+        {
+            Idct10Wide(dst, o, stride, s, add);
+            return;
+        }
+        r0.CopyTo(s);
+        r1.CopyTo(s[8..]);
+        r2.CopyTo(s[16..]);
+        r3.CopyTo(s[24..]);
+        Idct(dst, o, stride, s, add);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Idct10Wide(byte[] dst, int o, int stride, Span<short> s, bool add)
+    {
+        Span<int> v = stackalloc int[8];
+        for (int i = 0; i < 4; i++)
+        {
+            Pass10(s[i], s[8 + i], s[16 + i], s[24 + i], 0, v);
+            for (int k = 0; k < 8; k++) s[8 * k + i] = (short)v[k];
+        }
+        for (int i = 0; i < 8; i++)
+        {
+            Pass10(s[8 * i], s[8 * i + 1], s[8 * i + 2], s[8 * i + 3], 8, v);
+            for (int k = 0; k < 8; k++)
+            {
+                ref byte d = ref dst[o + k * stride + i];
+                d = (byte)Math.Clamp((add ? d : 128) + (v[k] >> 4), 0, 255);
+            }
+        }
+        s.Clear();
+    }
+
+    private static void Pass10(int i0, int i1, int i2, int i3, int round, Span<int> v)
+    {
+        static int M(int m, int x) => m * x >> 16;
+        int a = M(64277, i1), b = M(12785, i1), c = M(54491, i3), d = -M(36410, i3);
+        int ad = M(46341, a - c), bd = M(46341, b - d), e = M(46341, i0) + round, g = M(60547, i2), h = M(25080, i2);
+        (c, d) = (a + c, b + d);
+        (v[0], v[7]) = (e + g + c, e + g - c);
+        (v[1], v[2]) = (e + ad + bd + h, e + ad - bd - h);
+        (v[3], v[4]) = (e - g + d, e - g - d);
+        (v[5], v[6]) = (e - ad + bd - h, e - ad - bd + h);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddRows(byte[] d, int o, int stride, Vector128<short> v0, Vector128<short> v1)
     {

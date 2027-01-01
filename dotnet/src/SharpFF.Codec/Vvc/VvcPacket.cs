@@ -248,6 +248,7 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
     /// <summary>cbs_read_fragment_content: parses the headers of all units.</summary>
     public void Parse()
     {
+        _seiMessages = 0;
         for (int i = 0; i < Count; i++)
         {
             int ret = Parse(Units[i]);
@@ -327,9 +328,12 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
                 s.Sps = cbs.Sps[s.Pps.PpsSeqParameterSetId];
                 s.HeaderSize = gb.Index >> 3;
                 return 0;
+            case VVC_PREFIX_SEI_NUT or VVC_SUFFIX_SEI_NUT when !HeadersOnly: return H266ReadSei(cbs, gb, _seiHeader, u.Type, ref _seiMessages);
             default: return 0;
         }
     }
+    private readonly H266RawNALUnitHeader _seiHeader = new();
+    private int _seiMessages;
 
     /// <summary>ff_cbs_h2645_read_more_rbsp_data.</summary>
     internal static bool MoreRbspData(BitCtx gb)

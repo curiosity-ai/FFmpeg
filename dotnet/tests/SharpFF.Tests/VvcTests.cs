@@ -123,6 +123,15 @@ public class VvcTests
     [InlineData("SUBPIC_A_3", "68473:201 106751:211 110850:2 125537:115")]
     public void DamagedSameAsC(string name, string errors) => Reference.AssertDamagedSame($"vvc-conformance/{name}.bit", errors, "-f framecrc");
 
+    /// <summary>An error in an SEI unit (size, hash type, trailing bits) makes the whole packet invalid, other values of a message do not.</summary>
+    [Theory]
+    [InlineData("9390:200")]
+    [InlineData("9391:255")]
+    [InlineData("9782:150")]
+    [InlineData("9400:255")]
+    [InlineData("9389:4")]
+    public void DamagedSei(string errors) => Reference.AssertDamagedSame("vvc-conformance/PHSH_B_1.bit", errors, "-f framecrc");
+
     /// <summary>The slice data ends early, and the CABAC decoder reads the same bytes after it as in C.</summary>
     [Fact]
     public void DamagedReadsPastTheEnd()

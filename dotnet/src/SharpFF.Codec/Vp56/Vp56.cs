@@ -440,18 +440,18 @@ internal static partial class Vp56
 
     internal static void Vp56IdctPut(Vp56Ctx s, HPtr<byte> dest, int stride, HPtr<short> block, int selector)
     {
-        // the C transform for up to 10 coefficients reads a 4x4 corner; zigzag position 10 lies outside of it
-        if (selector is <= 10 and not 1)
-            block[4] = 0;
-        Vp56Dsp.IdctPut(dest, stride, block);
+        if (selector is > 10 or 1)
+            Vp56Dsp.IdctPut(dest, stride, block);
+        else
+            Vp56Dsp.Idct10Put(dest, stride, block);
     }
 
     internal static void Vp56IdctAdd(Vp56Ctx s, HPtr<byte> dest, int stride, HPtr<short> block, int selector)
     {
-        if (selector is > 1 and <= 10)
-            block[4] = 0;
-        if (selector > 1)
+        if (selector > 10)
             Vp56Dsp.IdctAdd(dest, stride, block);
+        else if (selector > 1)
+            Vp56Dsp.Idct10Add(dest, stride, block);
         else
             Vp56Dsp.IdctDcAdd(dest, stride, block);
     }
