@@ -50,8 +50,7 @@ public sealed class GuidedFilter : SyncFilter
         if (In.Width != Inputs[1]!.Width || In.Height != Inputs[1]!.Height) throw Invalid("Width and height of input videos must be same.");
         ConfigureAll(SyncExtend.Infinity, SyncExtend.Infinity);
         Sync[0].Sync = 2;
-        Sync.Configure(null);
-        o.TimeBase = Sync.TimeBase;
+        Sync.Configure(null); // C copies the time base before this, when it is not known yet: that of the first input stays
     }
 
     protected override void OnFrame(int pad, Frame f)
