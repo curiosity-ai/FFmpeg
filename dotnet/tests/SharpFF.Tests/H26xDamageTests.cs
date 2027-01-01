@@ -126,9 +126,22 @@ public sealed class H26xDamageTests
     }
 
     /// <summary>Encrypted streams without a key: no picture can be decoded, and the output still has the size and format that the analysis found.</summary>
-    [Theory]
-    [InlineData("mov/mov-3elist-encrypted.mov")]
-    public void NothingDecoded(string sample) => AssertSame(Fate(sample), Decode);
+    [Fact]
+    public void NothingDecoded()
+    {
+        string output = Path.Combine(Path.GetTempPath(), $"nothing-{Guid.NewGuid():N}.crc");
+        string[] args = ["-v", "quiet", "-nostdin", "-bitexact", "-i", Fate("mov/mov-3elist-encrypted.mov"), "-bitexact", "-f", "framecrc", "-y", output];
+        try
+        {
+            int code = ExecTo(output, Path.Combine(RefDir, "ffmpeg"), args).Code;
+            string expected = File.ReadAllText(output);
+            File.Delete(output);
+            Assert.Equal(code, Tool.Program.Main(args));
+            Assert.Contains("640x480", expected);
+            Assert.Equal(expected, File.ReadAllText(output));
+        }
+        finally { File.Delete(output); }
+    }
 
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
