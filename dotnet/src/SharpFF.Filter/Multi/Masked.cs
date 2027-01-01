@@ -285,6 +285,7 @@ public sealed class MidEqualizerFilter : SyncFilter
         (_hist[0], _hist[1], _change) = (new float[n], new float[n], new int[n]);
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()

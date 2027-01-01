@@ -69,6 +69,7 @@ public abstract class CompareFilter : SyncFilter
         CheckSize();
         SetUp(In.Desc);
         Sync.ConfigureDual(In, Inputs[1]!, Options);
+        if (this is not Ssim360Filter) o.TimeBase = Sync.TimeBase;
     }
 
     protected void CheckSize()

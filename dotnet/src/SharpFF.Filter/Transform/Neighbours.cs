@@ -135,6 +135,7 @@ public sealed class HysteresisFilter : SyncFilter
         if (In.Width != Inputs[1]!.Width || In.Height != Inputs[1]!.Height) throw Invalid("First input link parameters do not match the corresponding second input link parameters");
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(Options);
+        o.TimeBase = Sync.TimeBase;
         (_seen, _stack) = (new bool[In.Width * In.Height], new int[In.Width * In.Height]);
     }
 

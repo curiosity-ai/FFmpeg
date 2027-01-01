@@ -122,6 +122,7 @@ public sealed class XMedianFilter : SyncFilter
             if (Inputs[i]!.Width != In.Width || Inputs[i]!.Height != In.Height) throw Invalid($"Input {i} size ({Inputs[i]!.Width}x{Inputs[i]!.Height}) does not match input 0 size ({In.Width}x{In.Height}).");
         ConfigureAll(SyncExtend.Stop, SyncExtend.Infinity);
         Sync.Configure(Options);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()
@@ -364,6 +365,7 @@ public sealed class MixFilter : SyncFilter
             (Sync[i].TimeBase, Sync[i].Sync, Sync[i].Before, Sync[i].After) = (l.TimeBase, 1, SyncExtend.Stop, d == 1 || d == 2 && i == 0 ? SyncExtend.Stop : SyncExtend.Infinity);
         }
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()

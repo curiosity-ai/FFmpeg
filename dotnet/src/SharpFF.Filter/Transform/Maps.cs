@@ -34,6 +34,7 @@ public abstract class MapFilter : SyncFilter
         ConfigureAll(SyncExtend.Null, SyncExtend.Infinity);
         (Sync[0].Sync, Sync[0].Before, Sync[0].After) = (2, SyncExtend.Stop, SyncExtend.Stop);
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 }
 

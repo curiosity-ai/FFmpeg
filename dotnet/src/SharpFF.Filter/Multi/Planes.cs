@@ -262,8 +262,9 @@ public sealed class PremultiplyFilter : SyncFilter
 
     protected override void OnEvent()
     {
-        var o = Process(Sync.Peek(0)!, Sync.Peek(1)!);
-        o.Pts = SyncPts;
+        var b = Sync.Peek(0)!;
+        var o = Process(b, Sync.Peek(1)!);
+        o.Pts = Rescale(b.Pts, Sync.TimeBase, Out.TimeBase); // the time of the frame, not of the event
         Send(0, o);
     }
 

@@ -51,6 +51,7 @@ public sealed class GuidedFilter : SyncFilter
         ConfigureAll(SyncExtend.Infinity, SyncExtend.Infinity);
         Sync[0].Sync = 2;
         Sync.Configure(null);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -190,6 +191,7 @@ public sealed class VariableBlurFilter : SyncFilter
         else if (Depth <= 16) _sat64 = new ulong[n];
         else _satF = new double[n];
         Sync.ConfigureDual(In, Inputs[1]!, Options);
+        o.TimeBase = Sync.TimeBase;
     }
 
     protected override void OnEvent()
