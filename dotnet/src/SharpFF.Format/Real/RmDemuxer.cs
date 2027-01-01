@@ -200,7 +200,11 @@ public abstract class RealDemuxer : Demuxer
         st.SetTimeBase(1, 1000);
         long pos = IO.Position;
         uint v = IO.ReadU32BE();
-        if (v == 0x2E7261FD) ReadAudioInfo(st, false);
+        if (v == 0x2E7261FD)
+        {
+            try { ReadAudioInfo(st, false); }
+            catch (SharpFFException e) when (e.Code != ErrorCode.Failed) { throw new SharpFFException(ErrorCode.Failed, e.Message, e); } // C: return -1
+        }
         else if (v == 0x4C53443A) // LSD:
         {
             IO.Skip(-4);
@@ -259,7 +263,6 @@ public abstract class RealDemuxer : Demuxer
         int count = IO.ReadU16BE();
         for (int i = 0; i < count; i++)
         {
-            if (IO.Eof) throw SharpFFException.InvalidData("truncated stream header");
             var st2 = st;
             if (i > 0)
             {
