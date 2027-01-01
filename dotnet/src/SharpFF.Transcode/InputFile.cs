@@ -23,7 +23,7 @@ internal sealed class InputFile : IDisposable
     private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
     private int _loop;
-    private long _offsetDiscont, _lastTs = FFConst.NoPts, _duration;
+    private long _offsetDiscont, _lastTs, _duration; // like C, the first packet is compared with 0
     private Rational _durationTb = new(1, 1);
     private (long Ts, Rational Tb) _maxPts = (FFConst.NoPts, new(1, 1)), _minPts = (FFConst.NoPts, new(1, 1));
     private readonly Packet _pkt = new(), _filtered = new();
