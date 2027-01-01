@@ -299,7 +299,12 @@ internal sealed partial class HlsDemuxer
                         break;
                     case "#EXT-X-KEY" when colon > 0:
                         var k = Attributes(arg);
-                        keyType = k.GetValueOrDefault("METHOD") switch { "AES-128" => KeyType.Aes128, "SAMPLE-AES" => KeyType.SampleAes, _ => KeyType.None };
+                        keyType = k.GetValueOrDefault("METHOD") switch
+                        {
+                            "AES-128" => KeyType.Aes128,
+                            { } m when m.StartsWith("SAMPLE-AES", StringComparison.Ordinal) => KeyType.SampleAes, // C keeps ten characters, so SAMPLE-AES-CTR is the same
+                            _ => KeyType.None,
+                        };
                         iv = k.GetValueOrDefault("IV", "").StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? Hex(k["IV"].AsSpan(2), 16) : null;
                         key = k.GetValueOrDefault("URI", "");
                         break;
