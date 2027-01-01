@@ -113,4 +113,50 @@ public class AudioReviewTests
         asendcmd=c='0.1 acrusher mix 0.2;0.3 acrusher samples 20',acrusher=lfo=1:lforange=50
         asendcmd=c='0.2 acrusher samples 30',acrusher=samples=5
         """, Compare);
+
+    /// <summary>The text of a layout, parsed and written again; empty when it is refused.</summary>
+    [Fact] public void LayoutStrings() => Run("""
+        FL@left+FR@right
+        FL+FR@x
+        FL@+FR
+        @a
+        FL+
+        FL++FR
+        FR+FL
+        FL@0123456789abcdefXYZ+FR
+        2 channels (FL@a+FR)
+        3 channels (FL+FR)
+        2 channels (FL+FR)x
+        ambisonic 1
+        ambisonic 0x1
+        ambisonic 1+FR+FL
+        ambisonic 1+5.1
+        ambisonic 1+FL@a+FR
+        ambisonic 1+AMBI0
+        AMBI0+AMBI1+AMBI2+AMBI3+FL+FR
+        AMBI0+AMBI1+AMBI2+AMBI3+FR+FL
+        AMBI1+AMBI0
+        UNK+UNK+UNK+UNK+UNK+UNK+UNK+UNK+UNK
+        UNSD+FL
+        USR63
+        USR0x10
+        010
+        0x3f
+        6c
+        9c
+        6 c
+        65c
+        9C
+        9 channels
+        """, static line =>
+    {
+        var (code, output, _) = Reference.ExecAny(Path.Combine(Reference.RefDir, "ffmpeg"), ["-v", "quiet", "-nostdin", "-f", "lavfi", "-i", $"anullsrc=cl={line}:d=0.01", "-f", "framecrc", "-"]);
+        string expected = code != 0 ? "" : System.Text.Encoding.UTF8.GetString(output).Split('\n').Single(static l => l.StartsWith("#channel_layout_name 0: "))[24..];
+        Assert.Equal(expected, SharpFF.Util.ChannelLayout.TryParse(line, out var l) ? l.Describe() : "");
+    });
+
+    [Fact] public void LabelledChannels() => Run("""
+        asplit[a][b];[a][b]join=channel_layout=FL@a+FL@b:map=0.1-@a|1.0-FL@b
+        asplit[a][b];[a][b]join=channel_layout=BL@b+FL@a:map=0.1-@a
+        """, Compare);
 }
